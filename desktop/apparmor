@@ -1,0 +1,7 @@
+# Ubuntu blocks the sandbox of WebKit without this. The sandbox keeps the content of mails away from the system.
+abi <abi/4.0>,
+include <tunables/global>
+profile sheaf /usr/bin/sheaf flags=(unconfined) {
+  userns,
+  include if exists <local/sheaf>
+}

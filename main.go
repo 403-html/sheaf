@@ -26,6 +26,9 @@ import (
 	"github.com/403-html/sheaf/internal/web"
 )
 
+// version comes from tools/desktop.
+var version = "dev"
+
 const (
 	service  = "sheaf"
 	homePort = 8425 // always the same, so a bookmark works
@@ -55,11 +58,16 @@ func run() error {
 	port := flag.Int("port", homePort, "port of the local page (0 picks a free one; demo always does)")
 	noOpen := flag.Bool("no-open", false, "only start the server of the page, for tests")
 	hidden := flag.Bool("hidden", false, "start in the background, without showing the window")
+	showVersion := flag.Bool("version", false, "print the version")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: sheaf [flags] [scan|demo] [file.sheaf]\n\n  (none)  open the app\n  scan    scan all accounts and apply approved rules, without the app\n  demo    open the app with made-up mail\n\nFlags:")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("sheaf", version)
+		return nil
+	}
 	cmd := flag.Arg(0)
 	args, given := flag.Args(), ""
 	if n := len(args); n > 0 && strings.EqualFold(filepath.Ext(args[n-1]), ".sheaf") {
@@ -126,7 +134,7 @@ func run() error {
 	} else if token, err = pageKey(); err != nil {
 		return err
 	}
-	desk := &web.Desk{Open: openBrowser, Folder: downloads}
+	desk := &web.Desk{Open: openBrowser, Folder: downloads, Ready: func() { fmt.Println("Window ready") }}
 	var show func(string) error
 	if hasWindow && !*noOpen {
 		show = newWindow(st, desk, isDemo, *hidden, given)

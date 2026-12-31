@@ -1,0 +1,67 @@
+#!/bin/sh
+# Makes the downloads in dist/: tools/package linux|windows|mac. "mac" works only on a Mac.
+# VERSION is a version such as 0.1.0. The program for macOS has no paid signature, only a local one.
+set -e
+cd "$(dirname "$0")/.."
+VERSION=${VERSION:-0.0.0} id=io.github._403_html.Sheaf root=$PWD
+export VERSION
+temp=$(mktemp -d) && trap 'rm -rf "$temp" "$root"/rsrc_windows_*.syso' EXIT
+mkdir -p dist
+case $1 in
+linux)
+  for cpu in amd64 arm64; do
+    built=$(tools/desktop linux $cpu) to=$temp/$cpu
+    install -Dm755 "$built" "$to/usr/bin/sheaf"
+    install -Dm644 "desktop/$id.desktop" "$to/usr/share/applications/$id.desktop"
+    install -Dm644 desktop/icon.png "$to/usr/share/icons/hicolor/512x512/apps/$id.png"
+    install -Dm644 internal/web/static/logo.svg "$to/usr/share/icons/hicolor/scalable/apps/$id.svg"
+    install -Dm644 desktop/sheaf-mime.xml "$to/usr/share/mime/packages/$id.xml"
+    install -Dm644 desktop/apparmor "$to/etc/apparmor.d/sheaf"
+    mkdir "$to/DEBIAN" && echo /etc/apparmor.d/sheaf > "$to/DEBIAN/conffiles"
+    printf '#!/bin/sh\n! aa-enabled --quiet 2> /dev/null || apparmor_parser -r -T -W /etc/apparmor.d/sheaf || true\n' > "$to/DEBIAN/postinst"
+    printf '#!/bin/sh\n[ "$1" != remove ] || ! aa-enabled --quiet 2> /dev/null || apparmor_parser -R /etc/apparmor.d/sheaf || true\n' > "$to/DEBIAN/prerm"
+    chmod 755 "$to/DEBIAN/postinst" "$to/DEBIAN/prerm"
+    cat > "$to/DEBIAN/control" <<END
+Package: sheaf
+Version: $VERSION
+Architecture: $cpu
+Maintainer: 403-html <57900160+403-html@users.noreply.github.com>
+Installed-Size: $(du -sk "$to/usr" | cut -f1)
+Depends: libgtk-4-1, libwebkitgtk-6.0-4, xdg-utils
+Recommends: gnome-keyring | kwalletmanager
+Section: mail
+Priority: optional
+Homepage: https://github.com/403-html/sheaf
+Description: Mail client that groups look-alike mail
+ One decision works for many mails.
+END
+    chmod -R go-w "$to"
+    dpkg-deb --root-owner-group --build "$to" "dist/sheaf-$VERSION-linux-$cpu.deb"
+  done ;;
+windows)
+  # The icon, the version and the settings for sharp text go into the program file.
+  go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64,arm64 --manifest gui --icon desktop/icon.png \
+    --product-name Sheaf --file-description "Sheaf mail client" --product-version "$VERSION" --file-version "$VERSION"
+  for cpu in amd64 arm64; do
+    built=$(tools/desktop windows $cpu)
+    mkdir "$temp/$cpu" && cp "$built" "$temp/$cpu/Sheaf.exe"
+    rm -f "dist/sheaf-$VERSION-windows-$cpu.zip"
+    name=$root/dist/sheaf-$VERSION-windows-$cpu.zip
+    (cd "$temp/$cpu" && if command -v zip > /dev/null; then zip -q "$name" Sheaf.exe; else 7z a -tzip "$name" Sheaf.exe > /dev/null; fi)
+  done ;;
+mac)
+  app=$temp/Sheaf.app icons=$temp/sheaf.iconset
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
+  lipo -create -output "$app/Contents/MacOS/sheaf" "$(tools/desktop darwin arm64)" "$(tools/desktop darwin amd64)"
+  sed "s/>VERSION</>$VERSION</" desktop/Info.plist > "$app/Contents/Info.plist"
+  for n in 16 32 128 256; do
+    sips -z $n $n desktop/icon.png --out "$icons/icon_${n}x$n.png" > /dev/null
+    sips -z $((n * 2)) $((n * 2)) desktop/icon.png --out "$icons/icon_${n}x$n@2x.png" > /dev/null
+  done
+  iconutil -c icns "$icons" -o "$app/Contents/Resources/sheaf.icns"
+  codesign --force --sign - "$app" && codesign --verify --strict "$app"
+  rm -f "dist/sheaf-$VERSION-mac.zip"
+  ditto -c -k --keepParent "$app" "dist/sheaf-$VERSION-mac.zip" ;;
+*) echo "tools/package linux|windows|mac" >&2; exit 2 ;;
+esac
+ls -l dist

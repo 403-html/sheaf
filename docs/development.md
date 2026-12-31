@@ -16,6 +16,16 @@ e2e/run basics find                     # only these page tests
 
 Before the first page test: `cd e2e && npm install && npx playwright install chromium`.
 
+## Downloads
+
+`tools/package linux`, `windows` or `mac` makes the files in `dist/`. `mac` needs a Mac. On GitHub, the "build" workflow makes all of them, starts the programs for Linux, Windows and macOS with made-up mail, and keeps a picture of each window for 3 days.
+
+It runs when a build file changes, or by hand. macOS minutes count ten times in a private repository. A version tag also puts the files on the Releases page:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
 ## Where to look
 
 | Folder | Content |

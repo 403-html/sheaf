@@ -8,6 +8,7 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - Check before each commit: `tools/check` (format, vet for Linux, Windows and macOS, tests)
 - The real program: `tools/desktop` builds it, `tools/install` puts it in the app menu. A plain `go build` has no window and is only for tests.
 - Page tests: `go build -o sheaf . && e2e/run`, or `e2e/run <name>` for one. Results are in `e2e/out/`.
+- Downloads for each system: `tools/package`, and the "build" workflow. A tag `v1.2.3` makes a release. Tag only when the user asks for it.
 - After you clone: `git config core.hooksPath tools/hooks`
 
 ## Text

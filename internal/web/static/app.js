@@ -1281,7 +1281,7 @@ function nothing() {
 
 // ---- views ----
 
-function render() { visit(); renderSide(); renderTop(); renderList(); renderRead(); }
+function render() { visit(); renderSide(); renderTop(); renderList(); renderRead(); dragged?.mark(); }
 
 // Lines of the menu that the user can switch off. The groups always stay.
 const MENU = () => [["inbox", "inbox", tr("whole-inbox")], ["unread", "unread", tr("unread")], ["starred", "star", tr("starred")], ...PLACES.map((p) => [p, ROLES[p], roleName(p)]), ["unsub", "leave", tr("unsubscribe")], ["folders", "folder", tr("folders")]];
@@ -1683,10 +1683,17 @@ function setOrder(list, id, at) {
 function grip(list, id, name) {
   id = String(id);
   const drop = () => unitsOf(list).forEach((u) => u.classList.remove("lifted", "drop-before", "drop-after"));
+  const mark = () => {
+    drop();
+    if (dragged.at === undefined) return;
+    const all = unitsOf(list), rest = all.filter((u) => u.dataset.id !== id), next = rest.find((u) => u.dataset.id === dragged.at);
+    all.find((u) => u.dataset.id === id)?.classList.add("lifted");
+    next ? next.classList.add("drop-before") : rest.at(-1)?.classList.add("drop-after");
+  };
   const down = (e) => {
     if (e.button) return;
     e.preventDefault(); e.currentTarget.focus();
-    dragged = { list, id, at: undefined };
+    dragged = { list, id, at: undefined, mark };
     const stop = new AbortController(), on = (type, f) => window.addEventListener(type, f, { signal: stop.signal, capture: true });
     const end = (save) => { const d = dragged; dragged = null; stop.abort(); drop(); document.body.classList.remove("dragging"); if (save && d.at !== undefined) { setOrder(list, id, d.at); focusGrip(list, id); } };
     on("pointermove", (m) => {
@@ -1694,10 +1701,9 @@ function grip(list, id, name) {
       if (!box) return end(false);
       document.body.classList.add("dragging");
       if (m.clientY < box.top + 40) $("#list .scroll").scrollTop -= 12; else if (m.clientY > box.bottom - 40) $("#list .scroll").scrollTop += 12;
-      const all = unitsOf(list), rest = all.filter((u) => u.dataset.id !== id), next = rest.find((u) => { const r = u.getBoundingClientRect(); return m.clientY < r.top + r.height / 2; });
-      drop(); all.find((u) => u.dataset.id === id)?.classList.add("lifted");
+      const next = unitsOf(list).filter((u) => u.dataset.id !== id).find((u) => { const r = u.getBoundingClientRect(); return m.clientY < r.top + r.height / 2; });
       dragged.at = next ? next.dataset.id : null;
-      next ? next.classList.add("drop-before") : rest.at(-1)?.classList.add("drop-after");
+      mark();
     });
     on("pointerup", () => end(true)); on("pointercancel", () => end(false)); on("blur", (x) => x.target === window && end(false)); // a redraw also blurs the handle
     on("keydown", (k) => { if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); end(false); } });

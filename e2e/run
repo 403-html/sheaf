@@ -29,4 +29,5 @@ if [ "$1" = -part ]; then
   set -- $(ls *.mjs | sed 's/\.mjs$//' | awk -v p="$part" -v n="$of" 'NR % n == p % n')
 fi
 [ $# -gt 0 ] || set -- $(ls *.mjs | sed 's/\.mjs$//')
-printf '%s\n' "$@" | xargs -P 4 -n 1 ./run -one
+cores=$(getconf _NPROCESSORS_ONLN 2> /dev/null || echo 2)
+printf '%s\n' "$@" | xargs -P $((cores < 4 ? cores : 4)) -n 1 ./run -one

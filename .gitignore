@@ -1,6 +1,8 @@
 /sheaf
 /sheaf.exe
 /build/
+/dist/
+*.syso
 *.db
 *.db-shm
 *.db-wal

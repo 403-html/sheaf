@@ -26,6 +26,7 @@ type Desk struct {
 	Start    func() bool            // nil: this program cannot start with the computer
 	SetStart func(on bool) error    // starts Sheaf with the computer, or not
 	Folder   func() (string, error) // for files that the user saves
+	Ready    func()                 // the page in the window has its first data
 	News     func(n int)            // new mails since the user looked at the window; 0: the user looks now
 	Given    func() string          // a .sheaf file that the user opened in the system, one time
 }

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Starts a built program with made-up mail and waits for the page in its window: tools/try <program> [picture]
+said=$(mktemp)
+"$1" demo > "$said" 2>&1 & program=$!
+for _ in $(seq 60); do
+  sleep 1
+  ! grep -q '^Window ready' "$said" || break
+  kill -0 $program 2> /dev/null || break
+done
+sleep 5 # the first scan
+if [ -n "$2" ]; then
+  case $(uname) in
+  Darwin) screencapture -x "$2" ;;
+  Linux) import -window root "$2" ;;
+  *) powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; \$s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; \$b = New-Object Drawing.Bitmap \$s.Width, \$s.Height; [Drawing.Graphics]::FromImage(\$b).CopyFromScreen(0, 0, 0, 0, \$b.Size); \$b.Save('$2')" ;;
+  esac || echo "no picture"
+fi
+kill -0 $program 2> /dev/null; alive=$?
+kill $program 2> /dev/null
+sed 's/?t=.*//' "$said"
+grep -q '^Window ready' "$said" && [ $alive = 0 ] && echo "ok   the window works" && exit
+echo "FAIL the window does not work"; exit 1

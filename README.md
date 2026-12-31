@@ -37,20 +37,29 @@ Most mail comes from machines, and only a number, a name or a date changes. Shea
 
 ## Install
 
-There are no ready downloads yet. You need [Go](https://go.dev/dl/), and no C compiler.
+Get the file for your system from [Releases](https://github.com/403-html/sheaf/releases). No release there yet? Build it [from the source](#from-the-source).
+
+| System | File | How |
+|---|---|---|
+| Linux (Ubuntu 24.04, Debian 13 or newer) | `linux-amd64.deb`, `linux-arm64.deb` | `sudo apt install ./sheaf-*.deb` |
+| Windows 10 or 11 | `windows-amd64.zip`, `windows-arm64.zip` | Unpack it and start `Sheaf.exe` |
+| macOS 12 or newer | `mac.zip` | Unpack it and move Sheaf to Applications |
+
+The programs have no paid signature yet, so Windows and macOS warn you at the first start:
+
+- **Windows:** choose "More info", then "Run anyway".
+- **macOS:** open Sheaf one time, then choose "Open Anyway" in System Settings > Privacy & Security.
+
+### From the source
+
+You need [Go](https://go.dev/dl/), and no C compiler. On Linux, this puts Sheaf in your app menu:
 
 ```sh
 git clone https://github.com/403-html/sheaf.git && cd sheaf
 tools/install
 ```
 
-This builds Sheaf and puts it in your app menu. `tools/install remove` takes it out again, and your mail and settings stay.
-
-| System | State |
-|---|---|
-| Linux | Works. Needs GTK 4 and WebKitGTK 6.0 (Ubuntu: `libgtk-4-1 libwebkitgtk-6.0-4`) |
-| Windows | Builds with `tools/desktop windows amd64`. Not tested yet |
-| macOS | Builds with `tools/desktop darwin arm64`. Not tested yet |
+`tools/install remove` takes it out again, and your mail and settings stay. On other systems, `tools/desktop` builds the program. Ubuntu 24.04 blocks the window of a program from the source, so make the package there: `tools/package linux`.
 
 ### Commands
 

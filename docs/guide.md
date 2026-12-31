@@ -89,7 +89,7 @@ The list shows senders that you can leave, from the inbox and from spam.
 
 ## Take your settings with you
 
-Settings > Transfer makes a `.sheaf` file with your settings, groups and rules. It has no mail, no accounts and no passwords, but it has the addresses in your rules. Import adds a file to what you have, and shows the changes first. A double click on a `.sheaf` file opens the import.
+Settings > Transfer makes a `.sheaf` file with your settings, groups and rules. It has no mail, no accounts and no passwords, but it has the addresses in your rules. Import adds a file to what you have, and shows the changes first. On Linux, a double click on a `.sheaf` file opens the import.
 
 ## The window
 

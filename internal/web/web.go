@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/403-html/sheaf/internal/app"
@@ -94,9 +95,13 @@ func routes(a *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux {
 	mux := http.NewServeMux()
 	files, _ := fs.Sub(static, "static")
 	mux.Handle("GET /", http.FileServerFS(files))
+	var ready sync.Once
 	window := func(r *http.Request) any {
 		if desk == nil || !inWindow(r) {
 			return nil
+		}
+		if desk.Ready != nil {
+			ready.Do(desk.Ready)
 		}
 		return map[string]bool{"canStart": desk.Start != nil, "start": desk.Start != nil && desk.Start()}
 	}
