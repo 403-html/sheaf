@@ -1,0 +1,23 @@
+#!/bin/sh
+# Writes the licenses of everything inside Sheaf to internal/web/licenses.txt. Run it after a change in go.mod.
+cd "$(dirname "$0")/.." || exit 1
+out=internal/web/licenses.txt
+part() { printf '\n\n======== %s ========\n\n' "$1"; cat "$2"; }
+{
+  echo "Sheaf uses the software, fonts and icons below. Sheaf itself has the Apache License 2.0."
+  part "Go" "$(go list -m -f "{{.Dir}}" golang.org/x/net)/LICENSE" # the same text as the one of Go
+  for system in linux windows darwin; do
+    GOOS=$system CGO_ENABLED=0 go list -tags desktop,production,purego -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' .
+  done | sort -u | while read -r path version dir; do
+    [ -n "$path" ] || continue
+    up=$dir # a module inside a repository can have the license one folder up
+    file=$(ls "$up"/LICENSE* "$up"/COPYING* 2> /dev/null | head -n 1)
+    [ -n "$file" ] || { echo "no license: $path" >&2; exit 1; }
+    part "$path $version" "$file"
+    for more in "$dir"/NOTICE*; do [ ! -f "$more" ] || cat "$more"; done
+  done || exit 1
+  part "Schibsted Grotesk" internal/web/static/fonts/schibsted-grotesk-OFL.txt
+  part "Geist Mono" internal/web/static/fonts/geist-mono-OFL.txt
+  part "Fluent (@fluent/bundle), Copyright Mozilla Foundation and others" LICENSE
+  part "Lucide icons" tools/lucide.txt
+} > "$out.new" && tr -d '\r' < "$out.new" > "$out"; rm -f "$out.new"

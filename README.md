@@ -91,4 +91,6 @@ tools/install
 
 ## License
 
-Sheaf has no license yet, so all rights are reserved.
+[Apache License 2.0](LICENSE). Copyright 2026 403-html.
+
+Sheaf contains other open source software. [`licenses.txt`](internal/web/licenses.txt) has its licenses, and `sheaf -licenses` prints them.
