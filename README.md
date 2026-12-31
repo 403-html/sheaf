@@ -25,7 +25,7 @@ Most mail comes from machines, and only a number, a name or a date changes. Shea
 - **Suspicious mail.** Fake senders get a warning, and no links or files that you can click.
 - **Undo for each move.** Nothing is deleted for good. A log shows each move and can take it back.
 - **All your accounts together.** One rule can work for all of them.
-- **No AI, no telemetry.** Sheaf talks to your mail servers, and passwords stay in the system keyring.
+- **No AI, no telemetry.** Sheaf talks to your mail servers, asks GitHub for new versions, and passwords stay in the system keyring.
 
 ## How it works
 
@@ -50,6 +50,8 @@ The programs have no paid signature yet, so Windows and macOS warn you at the fi
 
 - **Windows:** choose "More info", then "Run anyway".
 - **macOS:** open Sheaf one time, then choose "Open Anyway" in System Settings > Privacy & Security.
+
+Sheaf tells you when there is a new version, and can [update itself](docs/guide.md#the-window). Only the `.deb` needs a new download.
 
 To remove Sheaf on Windows, open Settings > Apps > Installed apps. Your settings, rules and passwords stay on the computer.
 

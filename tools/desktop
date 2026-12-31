@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds the program with its own window: tools/desktop [system] [processor]. No C compiler is needed.
-# VERSION is the version that the program shows.
+# VERSION is the version that the program shows. FLAGS are more linker flags, for tests.
 cd "$(dirname "$0")/.." || exit 1
 system=${1:-$(go env GOOS)} processor=${2:-$(go env GOARCH)}
-tags=desktop,production,purego flags="-s -w -X main.version=${VERSION:-dev}" end=
+tags=desktop,production,purego flags="-s -w -X main.version=${VERSION:-dev} $FLAGS" end=
 [ "$system" != windows ] || { tags=desktop,production; flags="$flags -H windowsgui"; end=.exe; }
 out=build/sheaf-$system-$processor$end
 GOOS=$system GOARCH=$processor CGO_ENABLED=0 go build -trimpath -tags "$tags" -ldflags "$flags" -o "$out" . && echo "$out"

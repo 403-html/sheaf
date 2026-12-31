@@ -43,7 +43,9 @@ LangString KIND ${LANG_ENGLISH} "Sheaf settings and rules"
 LangString KIND ${LANG_POLISH} "Ustawienia i reguły Sheaf"
 
 ; Windows does not let anyone write to the file of a program that runs.
+; It can also hold the file for a moment longer, so this tries for 5 seconds before it asks.
 !macro WaitForClose
+  StrCpy $1 0
   ${Do}
     ${IfNot} ${FileExists} "$INSTDIR\Sheaf.exe"
       ${Break}
@@ -53,6 +55,11 @@ LangString KIND ${LANG_POLISH} "Ustawienia i reguły Sheaf"
     ${IfNot} ${Errors}
       FileClose $0
       ${Break}
+    ${EndIf}
+    ${If} $1 < 10
+      IntOp $1 $1 + 1
+      Sleep 500
+      ${Continue}
     ${EndIf}
     ${If} ${Cmd} `MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(RUNS)" /SD IDCANCEL IDCANCEL`
       SetErrorLevel 2
@@ -109,6 +116,7 @@ SectionEnd
 Section Uninstall
   !insertmacro WaitForClose
   Delete "$INSTDIR\Sheaf.exe"
+  Delete "$INSTDIR\Sheaf.exe.old.*" ; from an update
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Sheaf.lnk"

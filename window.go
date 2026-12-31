@@ -102,6 +102,7 @@ func newWindow(st *store.Store, desk *web.Desk, dir string, demo, hidden bool, g
 			return app.Autostart.EnableWithOptions(application.AutostartOptions{Identifier: appID, Arguments: []string{"-hidden"}})
 		}
 	}
+	keepNew(app, desk, demo, func() bool { return prefs()["update"] == "1" })
 	var round atomic.Int64 // a newer title stops the blinking of the older one
 	desk.News = func(n int) {
 		mine := round.Add(1)

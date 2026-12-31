@@ -20,8 +20,8 @@ cmd /c "start try.sheaf"; sleep 8; ok "a double click on a .sheaf file starts it
 taskkill /IM Sheaf.exe > /dev/null; for _ in $(seq 20); do runs || break; sleep .5; done; ok "closes" "! runs"
 cmd /c "start try.sheaf"; sleep 10; ok "starts again directly after it closed" runs
 "$1" /S; ok "does not install while Sheaf is open" "[ $? = 2 ]"
-"$home/Uninstall.exe" /S; sleep 5; ok "does not uninstall while Sheaf is open" "[ -f '$home/Sheaf.exe' ]"; stop
-"$1" /S; ok "installs over the old one" "[ $? = 0 ]"
+"$home/Uninstall.exe" /S; sleep 10; ok "does not uninstall while Sheaf is open" "[ -f '$home/Sheaf.exe' ]"; stop
+"$1" /S; code=$?; runs && echo "Sheaf still runs"; ok "installs over the old one (code $code)" "[ $code = 0 ]"
 
 mkdir -p "$data" && echo stays > "$data/try.txt"
 reg add "$run" /v io.github._403_html.Sheaf /d try /f > /dev/null

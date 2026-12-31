@@ -1,0 +1,47 @@
+#!/bin/bash
+# Tests a real update: an old program finds a new one on a local release page, swaps itself and starts again.
+# The new program starts without "demo", so run this only on GitHub or with an own home and D-Bus session: OWN=1.
+[ "$CI" = true ] || [ "$OWN" = 1 ] || { echo "only for GitHub, or with OWN=1" >&2; exit 2; }
+cd "$(dirname "$0")/.." || exit 1
+temp=$(mktemp -d) port=8497 bad=0
+trap 'kill $web $old 2> /dev/null; [ "$system" != windows ] || taskkill //F //IM Sheaf.exe > /dev/null 2>&1; rm -rf "$temp" dist/sheaf-0.0.[12]-* dist/update.txt' EXIT
+ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
+python=$(command -v python3 || command -v python)
+UPDATE_KEY=$(go run ./tools/sign key 2> "$temp/public") PUBLIC=$(sed 's/^Public key: //' "$temp/public") SOME=1
+export UPDATE_KEY PUBLIC SOME
+export FLAGS="-X main.updateHome=http://127.0.0.1:$port -X main.updatePubKey=$PUBLIC"
+case $(uname) in Darwin) system=mac ;; Linux) system=linux ;; *) system=windows ;; esac
+VERSION=0.0.1 tools/package $system > /dev/null && VERSION=0.0.2 tools/package $system > /dev/null || exit 1
+mkdir -p "$temp/home" "$temp/web/latest/download" "$temp/web/download/v0.0.2"
+case $system in
+linux) tar -xzf "dist/sheaf-0.0.1-linux-$(go env GOARCH).tar.gz" -C "$temp/home"; program=$temp/home/sheaf ;;
+windows) 7z x -o"$temp/home" "dist/sheaf-0.0.1-windows-$(go env GOARCH).zip" > /dev/null; program=$temp/home/Sheaf.exe ;;
+mac) ditto -x -k dist/sheaf-0.0.1-mac.zip "$temp/home"; program=$temp/home/Sheaf.app/Contents/MacOS/sheaf ;;
+esac
+cp dist/sheaf-0.0.2-* "$temp/web/download/v0.0.2/"
+go run ./tools/sign 0.0.2 dist && cp dist/update.txt "$temp/web/latest/download/" || exit 1
+"$python" -m http.server $port --bind 127.0.0.1 --directory "$temp/web" > /dev/null 2>&1 & web=$!
+
+ok "the old program has the old version" "[ \"\$('$program' -version)\" = 'sheaf 0.0.1' ]"
+"$program" demo > "$temp/said" 2>&1 & old=$!
+for _ in $(seq 40); do grep -q '^Window ready' "$temp/said" && break; sleep 1; done
+url=$(sed -n 's/^Open //p' "$temp/said" | tr -d '\r') site=${url%/\?*}
+curl -s -o /dev/null -c "$temp/jar" "$url&window"
+ask() { curl -s -b "$temp/jar" -H "Origin: $site" -H "Content-Type: application/json" "$site/api/$1" ${2:+-d "$2"}; }
+step() { ask state | grep -o '"step":"[a-z]*"'; }
+for _ in $(seq 40); do step | grep -q new && break; sleep 1; done
+ok "finds the new version, but does not download it" "step | grep -q new"
+ask window/update '{"Do":"restart"}' > /dev/null; ok "does not restart without it" "kill -0 $old"
+ask window/update '{"Do":"get"}' > /dev/null; ok "gets the new version after a click" "step | grep -q ready"
+ask window/update '{"Do":"restart"}' > /dev/null
+for _ in $(seq 40); do kill -0 $old 2> /dev/null || break; sleep .5; done
+ok "the old program ends" "! kill -0 $old 2> /dev/null"
+sleep 8
+ok "the program has the new version" "[ \"\$('$program' -version)\" = 'sheaf 0.0.2' ]"
+case $system in
+windows) ok "the new program runs" "tasklist //FI 'IMAGENAME eq Sheaf.exe' | grep -q Sheaf.exe" ;;
+linux) pkill -f "^$temp/home/sheaf" ;; # it can lack a keyring here, so only the file counts
+mac) ok "the new program runs" "pgrep -f '$temp/home/Sheaf.app' > /dev/null"; pkill -f "$temp/home/Sheaf.app" ;;
+esac
+ok "nothing is left next to it" "! ls -A '$temp/home' | grep -qE '\.bak|\.old|sheaf-try'"
+exit $bad

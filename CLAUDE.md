@@ -35,7 +35,7 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - Never move, delete or send mail in the real accounts of the user for a test. Read real data only read-only, or on a copy that you delete.
 - Never clean the undo log of the user.
 - Passwords go only in the system keyring. The user types them. Never ask for one.
-- Sheaf connects only to the mail servers of the user. Each other connection is off until the user switches it on, and `docs/privacy.md` names it.
+- Sheaf connects only to the mail servers of the user. The one other connection that is on at the start is the check for a new version at GitHub, without any data. All others are off until the user switches them on, and `docs/privacy.md` names it.
 
 ## Rules for changes
 

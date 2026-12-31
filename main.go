@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/emersion/go-imap/v2"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/zalando/go-keyring"
 
 	"github.com/403-html/sheaf/internal/app"
@@ -48,6 +49,7 @@ func (demoSecrets) Set(string, string) error   { return nil }
 func (demoSecrets) Delete(string) error        { return nil }
 
 func main() {
+	updater.HandleHelperMode() // after an update, this start only swaps the program. It must not touch the mail or the keyring
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "sheaf:", err)
 		os.Exit(1)
@@ -134,7 +136,7 @@ func run() error {
 	} else if token, err = pageKey(); err != nil {
 		return err
 	}
-	desk := &web.Desk{Open: openBrowser, Folder: downloads, Ready: func() { fmt.Println("Window ready") }}
+	desk := &web.Desk{Open: openBrowser, Folder: downloads, Tell: a.Tell, Ready: func() { fmt.Println("Window ready") }}
 	var show func(string) error
 	if hasWindow && !*noOpen {
 		show = newWindow(st, desk, dir, isDemo, *hidden, given)

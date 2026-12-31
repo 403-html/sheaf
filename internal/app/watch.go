@@ -89,10 +89,16 @@ func (a *App) unwatchOne(id int64) {
 	}
 }
 
+// Tell makes the page read the state again.
+func (a *App) Tell() { a.tell() }
+
 func (a *App) tell() {
 	w := &a.watch
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.news == nil { // no page asked yet
+		return
+	}
 	w.n++
 	close(w.news)
 	w.news = make(chan struct{})

@@ -1306,9 +1306,36 @@ function renderSide() {
 }
 // The button in the top bar: when the last scan was, what the app does now, or what went wrong. A click scans.
 let doing = "";
-const status = el("button", { type: "button", id: "status", onclick: () => scan() }), signal = el("div", { id: "signal" }, toastBox, status); // messages cover the button
+const status = el("button", { type: "button", id: "status", onclick: () => scan() }), renewal = el("span", { id: "renewal" }), signal = el("div", { id: "signal" }, toastBox, renewal, status); // messages cover the buttons
+// The button for a new version of Sheaf. It shows only if there is one.
+function tellNew() {
+  const u = state.window?.update, step = u?.step ?? "", key = step + u?.version;
+  if (renewal.dataset.key === key) return;
+  renewal.dataset.key = key;
+  const tip = step && tr(step === "new" && u.byHand ? "update-page" : "update-" + step, { version: u.version });
+  renewal.replaceChildren(...!step ? [] : step === "loading" ? [el("span", { class: "ib", role: "status", "aria-label": tip, "data-tip": tip }, iconSpin())] : [iconBtn("update", tip, step === "ready" ? restart : getNew, "lit")]);
+}
+// A scan can replace the state during the wait, so the answer goes into the newest one.
+const renew = async (Do) => { const u = await api("window/update", { Do }); state.window.update = u; tellNew(); return u; };
+async function getNew() {
+  const u = state.window.update;
+  if (!u.byHand) { state.window.update = { ...u, step: "loading" }; tellNew(); }
+  try {
+    const now = await renew("get");
+    if (now.step === "ready") toast(tr("update-ready", { version: now.version }), { stay: true, act: [tr("restart"), restart] });
+  } catch (e) { state.window.update = u; tellNew(); toast(srv(e.message), { bad: true }); }
+}
+// Nothing gets lost: an open mail asks first, and moves in the queue go out before the restart.
+async function restart() {
+  if (compose && !await leaveCompose()) return;
+  toast(tr("update-restart"), { stay: true });
+  if (queue.length) await drain();
+  while (queuing() || busy || scanning) await sleep(200);
+  try { await renew("restart"); } catch (e) { toast(srv(e.message), { bad: true }); }
+}
 function tell(text) { doing = text; tellFresh(); }
 function tellFresh() {
+  tellNew();
   const mine = state.accounts.filter((a) => !account || a.id === account), on = scanning || busy > 0, set = (cls, text, tip) => { status.className = cls; status.dataset.tip = tip; status.setAttribute("aria-label", on ? text : `${text}. ${tr("scan")}`); };
   status.hidden = !state.accounts.length; status.disabled = on;
   if (on) {
@@ -1946,12 +1973,20 @@ function layout() {
     state.window && section(tr("window"),
       state.window.canStart && option(tr("window-start"), toggle(state.window.start, tr("window-start"), startSwitch, { "data-word": "window-start" }), tr("window-start-about")),
       option(tr("window-keep"), toggle(state.prefs.keep === "1", tr("window-keep"), (on) => { pref("keep", on ? "1" : ""); render(); document.querySelector('#list [data-word="window-keep"]')?.focus(); }, { "data-word": "window-keep" }), tr("window-keep-about"))),
+    state.window?.update && section(tr("updates"), option(tr("update-auto"), toggle(state.prefs.update === "1", tr("update-auto"), updateSwitch, { "data-word": "update", disabled: state.window.update.byHand }),
+      [el("div", {}, tr(state.window.update.byHand ? "update-by-hand" : "update-about")), el("div", {}, tr("update-now", { version: state.window.update.now }))])),
     section(tr("safety"), option(tr("sites"), toggle(state.sites.on, tr("sites"), sitesSwitch, { "data-word": "sites" }), sitesAbout())),
     section(tr("keyboard"), option(tr("shortcuts"), el("button", { type: "button", class: "btn quiet", onclick: showKeys }, el("kbd", {}, "?"), " ", tr("show")))));
 }
 async function startSwitch(on) {
   try { await api("window/start", { On: on }); state.window.start = on; } catch (e) { toast(srv(e.message), { bad: true }); }
   renderList(); document.querySelector('#list [data-word="window-start"]')?.focus();
+}
+// The switch also starts the download of a version that waits.
+async function updateSwitch(on) {
+  state.prefs.update = on ? "1" : ""; renderList(); document.querySelector('#list [data-word="update"]')?.focus();
+  try { await api("pref", { Name: "update", Value: state.prefs.update }); } catch (e) { return toast(srv(e.message), { bad: true }); }
+  if (on && state.window.update.step === "new") getNew();
 }
 // The list of dangerous websites comes to this computer. Links are never sent anywhere.
 async function sitesSwitch(on) {

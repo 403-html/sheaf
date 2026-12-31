@@ -1,10 +1,10 @@
 #!/bin/sh
 # The same checks as on GitHub, except the page tests: tools/check [vet|test]. GitHub runs the two parts apart.
 cd "$(dirname "$0")/.." || exit 1
-bad=$(gofmt -l ./*.go internal)
+bad=$(gofmt -l ./*.go internal tools)
 [ -z "$bad" ] || { echo "Run gofmt on: $bad" >&2; exit 1; }
 for file in internal/web/static/*.js; do node --input-type=module --check < "$file" || exit 1; done
-[ "$1" = test ] || for system in linux windows darwin; do GOOS=$system CGO_ENABLED=0 go vet . ./internal/... & all="$all $!"; done
+[ "$1" = test ] || for system in linux windows darwin; do GOOS=$system CGO_ENABLED=0 go vet ./... & all="$all $!"; done
 [ "$1" = test ] || for system in linux windows darwin; do GOOS=$system CGO_ENABLED=0 go vet -tags desktop,production,purego . & all="$all $!"; done
 [ "$1" = vet ] || go test ./... || bad=1
 for one in $all; do wait "$one" || bad=1; done

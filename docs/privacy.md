@@ -8,6 +8,7 @@
 - The app reads a mail body when you open the mail, and keeps it in memory only.
 - Mail HTML runs in a sandbox without scripts. Remote images load only when you ask, because they tell the sender that you read the mail.
 - Suspicious mail and spam have no links, remote images or downloads.
+- A Sheaf from the Releases page asks GitHub for a new version at the start and once a day. The request has no data about you, your mail or your version. As with each request, GitHub sees your IP address. Sheaf downloads the new version only if you click the button or switch on "Update automatically".
 - There is no AI and no telemetry.
 - On your computer, passwords are in the system keyring. Headers, rules and the undo log are in `sheaf.db` in your user config folder (Linux: `~/.config/sheaf`).
 - The window talks to a small server inside Sheaf. It listens only on this computer (port 8425, `-port` changes it) and needs a key from the system keyring.

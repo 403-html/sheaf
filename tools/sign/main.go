@@ -1,0 +1,79 @@
+// Command sign makes update.txt, the signed list of the files of a release.
+//
+//	go run ./tools/sign key           a new private key; the public key goes to the error output
+//	go run ./tools/sign 0.2.0 dist    signs dist/ with the private key in UPDATE_KEY
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/403-html/sheaf/internal/update"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "sign:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	text := base64.StdEncoding
+	if len(args) == 1 && args[0] == "key" {
+		pub, key, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			return err
+		}
+		fmt.Print(text.EncodeToString(key.Seed()))
+		fmt.Fprintln(os.Stderr, "Public key:", text.EncodeToString(pub))
+		return nil
+	}
+	if len(args) != 2 {
+		return errors.New("sign key, or sign <version> <folder>")
+	}
+	seed, err := text.DecodeString(strings.TrimSpace(os.Getenv("UPDATE_KEY")))
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return errors.New("UPDATE_KEY has no private key")
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	version, dir := args[0], args[1]
+	l := update.List{Version: version, Files: map[string]update.File{}}
+	for system, end := range map[string]string{
+		"linux/amd64": "linux-amd64.tar.gz", "linux/arm64": "linux-arm64.tar.gz",
+		"windows/amd64": "windows-amd64.zip", "windows/arm64": "windows-arm64.zip",
+		"darwin/amd64": "mac.zip", "darwin/arm64": "mac.zip",
+	} {
+		name := "sheaf-" + version + "-" + end
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, os.ErrNotExist) && os.Getenv("SOME") != "" { // a test has the file of one system
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(b)
+		l.Files[system] = update.File{Name: name, Size: int64(len(b)), Sum: hex.EncodeToString(sum[:])}
+	}
+	out, err := update.Sign(l, key)
+	if err != nil {
+		return err
+	}
+	// A wrong private key must stop the release, because no installed program would take it.
+	if want := os.Getenv("PUBLIC"); want == "" {
+		_, err = update.Read(out, update.PubKey)
+	} else {
+		_, err = update.Read(out, want)
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, update.ListName), out, 0o644)
+}

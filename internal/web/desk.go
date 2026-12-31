@@ -2,11 +2,13 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,7 +19,9 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/403-html/sheaf/internal/app"
 	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/update"
 )
 
 // Desk is what the computer does for the page in its own window. A window cannot open tabs or save files itself.
@@ -29,6 +33,33 @@ type Desk struct {
 	Ready    func()                 // the page in the window has its first data
 	News     func(n int)            // new mails since the user looked at the window; 0: the user looks now
 	Given    func() string          // a .sheaf file that the user opened in the system, one time
+	Tell     func()                 // the page must read the state again
+	// Update looks for new versions of Sheaf. nil: this program does not.
+	Update     *update.Keeper
+	UpdatePage string // where the user gets a new version by hand
+}
+
+// renew does what a click on the update button asks for.
+func (d *Desk) renew(a *app.App, do string) (any, error) {
+	if d.Update == nil {
+		return nil, errors.New("Unknown setting")
+	}
+	switch s := d.Update.State(); {
+	case do == "restart" && s.Step == update.Ready:
+		a.Flush() // mails that wait for their undo time go out first
+		if err := d.Update.Engine.Restart(context.Background()); err != nil {
+			log.Print("update: ", err)
+			return nil, errors.New("Cannot start the new version. Sheaf stays as it is")
+		}
+	case do == "get" && s.ByHand:
+		d.Open(d.UpdatePage)
+	case do == "get":
+		if err := d.Update.Get(context.Background()); err != nil {
+			log.Print("update: ", err)
+			return nil, errors.New("Cannot download the new version. Try again later")
+		}
+	}
+	return d.Update.State(), nil
 }
 
 // windowCookie marks the page in the window. The same page in a browser does not have it.

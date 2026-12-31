@@ -103,7 +103,11 @@ func routes(a *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux {
 		if desk.Ready != nil {
 			ready.Do(desk.Ready)
 		}
-		return map[string]bool{"canStart": desk.Start != nil, "start": desk.Start != nil && desk.Start()}
+		w := map[string]any{"canStart": desk.Start != nil, "start": desk.Start != nil && desk.Start()}
+		if desk.Update != nil {
+			w["update"] = desk.Update.State()
+		}
+		return w
 	}
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		st, err := a.State()
@@ -220,6 +224,7 @@ func routes(a *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux {
 			}
 			return true, nil
 		})
+		post(mux, "window/update", func(q struct{ Do string }) (any, error) { return desk.renew(a, q.Do) })
 		post(mux, "window/given", func(struct{}) (any, error) {
 			if desk.Given == nil {
 				return "", nil

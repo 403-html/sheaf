@@ -26,6 +26,12 @@ It runs when a build file changes, or by hand. macOS minutes count ten times in 
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+## Updates
+
+A release has the file `update.txt`: a list of its files with checksums, signed with the private key in the GitHub secret `UPDATE_KEY`. The public key is `PubKey` in `internal/update/update.go`, and is no secret. Installed programs take only files from a list with the right signature and a higher version. If the private key is lost, they cannot update any more, so keep a copy.
+
+`tools/try-update` makes two versions with a key only for the test, and lets the old one update itself. GitHub runs it on Linux, Windows and macOS.
+
 ## Where to look
 
 | Folder | Content |
@@ -36,6 +42,7 @@ git tag v0.1.0 && git push origin v0.1.0
 | `internal/store` | SQLite: headers, rules, undo log |
 | `internal/app` | Scan, decisions, undo |
 | `internal/web` | Local page. Design system: `static/tokens.css`, `static/ui.js`, and `/design.html` in the app |
+| `internal/update`, `updates.go` | New versions: signature, check, download |
 | `internal/demo` | Made-up mail on a local IMAP server |
 | `window.go` | The window, the tray icon and the start with the computer |
 | `desktop` | Icon, menu entry and file type for Linux |

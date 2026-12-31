@@ -7,6 +7,9 @@ if [ "$1" = remove ]; then
   rm -f "$program" "$menu" "$icons/512x512/apps/$id.png" "$icons/scalable/apps/$id.svg" "$data/mime/packages/$id.xml" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$id.desktop"
   exit
 fi
+# The last version tag lets this copy update itself. Without a tag it is "dev" and never does.
+VERSION=${VERSION:-$(git describe --tags --abbrev=0 --match "v*" 2> /dev/null | sed "s/^v//")}
+export VERSION
 built=$(tools/desktop) || exit 1
 # A new file, because the old program can still run.
 mkdir -p "$HOME/.local/bin" && cp "$built" "$program.new" && mv "$program.new" "$program" || exit 1

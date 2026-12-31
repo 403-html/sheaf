@@ -40,7 +40,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 #toast.bad { border-color: var(--warn); } #toast.bad > .icon { color: var(--warn); }
 #toast > i { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left; animation: runout var(--time) linear forwards; }
 @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } } @keyframes runout { to { transform: scaleX(0); } }
-#signal { position: relative; display: flex; justify-content: flex-end; flex: none; width: clamp(150px, 24vw, 320px); } #signal:has(#toast:not([hidden])) > :not(#toast) { visibility: hidden; }
+#signal { position: relative; display: flex; align-items: center; justify-content: flex-end; flex: none; width: clamp(150px, 24vw, 320px); } #signal:has(#toast:not([hidden])) > :not(#toast) { visibility: hidden; }
 .select { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .select .name, #menu .name { flex: 1; }
 .select .turn { color: var(--faint); transition: transform .12s; } .select[aria-expanded="true"] .turn { transform: rotate(180deg); }

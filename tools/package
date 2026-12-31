@@ -37,6 +37,7 @@ Description: Mail client that groups look-alike mail
 END
     chmod -R go-w "$to"
     dpkg-deb --root-owner-group --build "$to" "dist/sheaf-$VERSION-linux-$cpu.deb"
+    tar -czf "dist/sheaf-$VERSION-linux-$cpu.tar.gz" --owner=0 --group=0 -C "$to/usr/bin" sheaf # for updates
   done ;;
 windows)
   # The icon, the version and the settings for sharp text go into the program file.
