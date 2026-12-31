@@ -18,6 +18,6 @@ part() { printf '\n\n======== %s ========\n\n' "$1"; cat "$2"; }
   done || exit 1
   part "Schibsted Grotesk" internal/web/static/fonts/schibsted-grotesk-OFL.txt
   part "Geist Mono" internal/web/static/fonts/geist-mono-OFL.txt
-  part "Fluent (@fluent/bundle), Copyright Mozilla Foundation and others" LICENSE
+  part "Fluent (@fluent/bundle), Copyright Mozilla Foundation and others" "$(go list -m -f "{{.Dir}}" github.com/ebitengine/purego)/LICENSE" # the plain Apache text
   part "Lucide icons" tools/lucide.txt
 } > "$out.new" && tr -d '\r' < "$out.new" > "$out"; rm -f "$out.new"
