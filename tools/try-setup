@@ -1,0 +1,32 @@
+#!/bin/bash
+# Tests the installer on a Windows computer that has no Sheaf, for example on GitHub: tools/try-setup <setup.exe> [picture]
+# It installs, starts and removes Sheaf. Never run it where somebody uses Sheaf.
+[ "$CI" = true ] || { echo "only for GitHub" >&2; exit 2; }
+export MSYS2_ARG_CONV_EXCL='*' # keeps /S and registry names as they are
+home=$(cygpath "$LOCALAPPDATA")/Programs/Sheaf data=$(cygpath "$APPDATA")/sheaf menu="$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Sheaf.lnk"
+run='HKCU\Software\Microsoft\Windows\CurrentVersion\Run' list='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sheaf'
+bad=0
+ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
+runs() { tasklist /FI "IMAGENAME eq Sheaf.exe" | grep -q Sheaf.exe; }
+stop() { taskkill /F /IM Sheaf.exe > /dev/null 2>&1; sleep 2; }
+
+"$1" /S; ok "installs" "[ $? = 0 ] && [ -f '$home/Sheaf.exe' ] && [ -f '$menu' ]"
+ok "is in the list of programs" "reg query '$list' /v UninstallString | grep -q Uninstall.exe"
+cd "$(dirname "$0")/.." || exit 1
+ok "the installed program works" "tools/try '$home/Sheaf.exe' '$2'"; stop
+
+echo '{"sheaf":1}' > try.sheaf
+cmd /c "start try.sheaf"; sleep 8; ok "a double click on a .sheaf file starts it" runs
+taskkill /IM Sheaf.exe > /dev/null; for _ in $(seq 20); do runs || break; sleep .5; done; ok "closes" "! runs"
+cmd /c "start try.sheaf"; sleep 10; ok "starts again directly after it closed" runs
+"$1" /S; ok "does not install while Sheaf is open" "[ $? = 2 ]"
+"$home/Uninstall.exe" /S; sleep 5; ok "does not uninstall while Sheaf is open" "[ -f '$home/Sheaf.exe' ]"; stop
+"$1" /S; ok "installs over the old one" "[ $? = 0 ]"
+
+mkdir -p "$data" && echo stays > "$data/try.txt"
+reg add "$run" /v io.github._403_html.Sheaf /d try /f > /dev/null
+"$home/Uninstall.exe" /S; sleep 6
+ok "uninstalls" "[ ! -e '$home' ] && [ ! -e '$menu' ] && ! reg query '$list' > /dev/null 2>&1"
+ok "takes back the file type and the start with the computer" "! reg query 'HKCU\Software\Classes\Sheaf.file' > /dev/null 2>&1 && ! reg query '$run' /v io.github._403_html.Sheaf > /dev/null 2>&1"
+ok "the settings stay" "[ -f '$data/try.txt' ]"
+exit $bad

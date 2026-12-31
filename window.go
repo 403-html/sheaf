@@ -50,7 +50,7 @@ func readGiven(name string) string {
 }
 
 // newWindow makes the window. If Sheaf already has one, it shows that one and ends this program.
-func newWindow(st *store.Store, desk *web.Desk, demo, hidden bool, given string) func(url string) error {
+func newWindow(st *store.Store, desk *web.Desk, dir string, demo, hidden bool, given string) func(url string) error {
 	var win *application.WebviewWindow
 	page := "" // the address without the key
 	show := func() {
@@ -72,6 +72,11 @@ func newWindow(st *store.Store, desk *web.Desk, demo, hidden bool, given string)
 	o := application.Options{Name: "Sheaf", Description: appTitle, Icon: iconPNG, Assets: application.AlphaAssets,
 		Linux: application.LinuxOptions{ApplicationID: appID, DisableQuitOnLastWindowClosed: true}}
 	o.Windows.DisableQuitOnLastWindowClosed = true
+	// Windows keeps the cache of the window here. The demo has its own, so both can be open.
+	o.Windows.WebviewUserDataPath = filepath.Join(dir, "window")
+	if cache, err := os.UserCacheDir(); err == nil && !demo {
+		o.Windows.WebviewUserDataPath = filepath.Join(cache, "sheaf", "window")
+	}
 	if demo {
 		o.Linux.ApplicationID += ".Demo"
 	} else {

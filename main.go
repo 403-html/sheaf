@@ -137,7 +137,7 @@ func run() error {
 	desk := &web.Desk{Open: openBrowser, Folder: downloads, Ready: func() { fmt.Println("Window ready") }}
 	var show func(string) error
 	if hasWindow && !*noOpen {
-		show = newWindow(st, desk, isDemo, *hidden, given)
+		show = newWindow(st, desk, dir, isDemo, *hidden, given)
 	}
 	srv, err := web.New(a, *port, token, isDemo, desk)
 	if err != nil {

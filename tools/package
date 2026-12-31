@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes the downloads in dist/: tools/package linux|windows|mac. "mac" works only on a Mac.
+# Makes the downloads in dist/: tools/package linux|windows|mac. "windows" needs NSIS, "mac" needs a Mac.
 # VERSION is a version such as 0.1.0. The program for macOS has no paid signature, only a local one.
 set -e
 cd "$(dirname "$0")/.."
@@ -48,7 +48,8 @@ windows)
     rm -f "dist/sheaf-$VERSION-windows-$cpu.zip"
     name=$root/dist/sheaf-$VERSION-windows-$cpu.zip
     (cd "$temp/$cpu" && if command -v zip > /dev/null; then zip -q "$name" Sheaf.exe; else 7z a -tzip "$name" Sheaf.exe > /dev/null; fi)
-  done ;;
+  done
+  makensis -V2 -WX -NOCD -DVERSION="$VERSION" -DOUT="dist/sheaf-$VERSION-windows-setup.exe" desktop/setup.nsi ;;
 mac)
   app=$temp/Sheaf.app icons=$temp/sheaf.iconset
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"

@@ -42,13 +42,16 @@ Get the file for your system from [Releases](https://github.com/403-html/sheaf/r
 | System | File | How |
 |---|---|---|
 | Linux (Ubuntu 24.04, Debian 13 or newer) | `linux-amd64.deb`, `linux-arm64.deb` | `sudo apt install ./sheaf-*.deb` |
-| Windows 10 or 11 | `windows-amd64.zip`, `windows-arm64.zip` | Unpack it and start `Sheaf.exe` |
+| Windows 10 or 11 | `windows-setup.exe` | Start it. It needs no administrator rights |
+| Windows, without an installer | `windows-amd64.zip`, `windows-arm64.zip` | Unpack it and start `Sheaf.exe` |
 | macOS 12 or newer | `mac.zip` | Unpack it and move Sheaf to Applications |
 
 The programs have no paid signature yet, so Windows and macOS warn you at the first start:
 
 - **Windows:** choose "More info", then "Run anyway".
 - **macOS:** open Sheaf one time, then choose "Open Anyway" in System Settings > Privacy & Security.
+
+To remove Sheaf on Windows, open Settings > Apps > Installed apps. Your settings, rules and passwords stay on the computer.
 
 ### From the source
 

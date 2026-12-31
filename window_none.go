@@ -10,4 +10,4 @@ import (
 // This build has no window. It shows the page in the browser.
 const hasWindow = false
 
-func newWindow(*store.Store, *web.Desk, bool, bool, string) func(string) error { return nil }
+func newWindow(*store.Store, *web.Desk, string, bool, bool, string) func(string) error { return nil }

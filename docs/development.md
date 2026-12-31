@@ -18,7 +18,7 @@ Before the first page test: `cd e2e && npm install && npx playwright install chr
 
 ## Downloads
 
-`tools/package linux`, `windows` or `mac` makes the files in `dist/`. `mac` needs a Mac. On GitHub, the "build" workflow makes all of them, starts the programs for Linux, Windows and macOS with made-up mail, and keeps a picture of each window for 3 days.
+`tools/package linux`, `windows` or `mac` makes the files in `dist/`. `windows` needs [NSIS](https://nsis.sourceforge.io), and `mac` needs a Mac. `tools/try-setup` tests the installer, only on GitHub. On GitHub, the "build" workflow makes all of them, starts the programs for Linux, Windows and macOS with made-up mail, and keeps a picture of each window for 3 days.
 
 It runs when a build file changes, or by hand. macOS minutes count ten times in a private repository. A version tag also puts the files on the Releases page:
 
