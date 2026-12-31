@@ -48,6 +48,8 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 | `desktop` | Icon, menu entry and file type for Linux |
 | `e2e` | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs |
 
+After a change in `go.mod`, run `tools/licenses`. It collects the licenses of the libraries again.
+
 ## Languages
 
 The texts of the page are in `internal/web/static/l10n/`, one [Fluent](https://projectfluent.org) file per language.

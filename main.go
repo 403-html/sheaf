@@ -61,6 +61,7 @@ func run() error {
 	noOpen := flag.Bool("no-open", false, "only start the server of the page, for tests")
 	hidden := flag.Bool("hidden", false, "start in the background, without showing the window")
 	showVersion := flag.Bool("version", false, "print the version")
+	licenses := flag.Bool("licenses", false, "print the licenses of the software inside Sheaf")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: sheaf [flags] [scan|demo] [file.sheaf]\n\n  (none)  open the app\n  scan    scan all accounts and apply approved rules, without the app\n  demo    open the app with made-up mail\n\nFlags:")
 		flag.PrintDefaults()
@@ -68,6 +69,10 @@ func run() error {
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("sheaf", version)
+		return nil
+	}
+	if *licenses {
+		fmt.Println(web.Licenses)
 		return nil
 	}
 	cmd := flag.Arg(0)

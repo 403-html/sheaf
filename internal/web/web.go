@@ -90,6 +90,11 @@ func New(a *app.App, port int, token string, demo bool, desk *Desk) (*Server, er
 	return &Server{"http://" + host + "/?t=" + token, &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}, ln}, nil
 }
 
+// Licenses is the text for the software inside Sheaf. tools/licenses writes it.
+//
+//go:embed licenses.txt
+var Licenses string
+
 // routes makes the page and the API of one App.
 func routes(a *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux {
 	mux := http.NewServeMux()
