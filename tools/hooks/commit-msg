@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Checks the text of a commit: a title, an empty line, and one to three short lines that say what and why."""
+import re
+import sys
+
+TITLE = re.compile(r"(feat|fix|chore|misc|docs)!?: \S.*")
+MARKS = re.compile(r"claude|anthropic|co-authored-by|generated (with|by)|signed-off-by", re.I)
+WIDE, MOST = 50, 3
+
+text = open(sys.argv[1], encoding="utf-8").read().split("\n# ------------------------ >8")[0]
+lines = [line.rstrip() for line in text.split("\n") if not line.startswith("#")]
+while lines and not lines[-1]:
+    lines.pop()
+title, body = (lines or [""])[0], lines[2:]
+wrong = []
+if not TITLE.fullmatch(title):
+    wrong.append("the title is not `feat|fix|chore|misc|docs: text` (with `!` before the colon if old things break)")
+if len(title) > WIDE:
+    wrong.append(f"the title has {len(title)} characters, allowed {WIDE}")
+if len(lines) > 1 and lines[1]:
+    wrong.append("the second line is not empty")
+if not 1 <= len(body) <= MOST or not all(body):
+    wrong.append(f"after the empty line come 1 to {MOST} lines that say what and why")
+wrong += [f"this line has {len(line)} characters, allowed {WIDE}: {line}" for line in body if len(line) > WIDE]
+wrong += [f"no links or names of tools and agents: {line}" for line in lines if MARKS.search(line)]
+if wrong:
+    print("The commit text is not right:\n  " + "\n  ".join(wrong), file=sys.stderr)
+    sys.exit(1)

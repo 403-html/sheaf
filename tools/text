@@ -1,0 +1,13 @@
+#!/bin/sh
+# Checks a pull request: tools/text <branch> <base commit> <title> <text>
+cd "$(dirname "$0")/.." || exit 1
+bad=0
+wrong() { echo "$1" >&2; bad=1; }
+echo "$1" | grep -qE '^(feat|fix|chore|misc|docs)/[a-z0-9][a-z0-9.-]{0,29}$' || wrong "The branch is not <type>/<desc>, with 30 characters or less: $1"
+echo "$3" | grep -qE '^(feat|fix|chore|misc|docs)!?: .+' && [ "${#3}" -le 50 ] || wrong "The title is not <type>: <text>, with 50 characters or less: $3"
+printf '%s\n%s' "$3" "$4" | grep -iE 'claude|anthropic|co-authored-by|generated (with|by)' && wrong "The text names a tool or an agent."
+for commit in $(git rev-list --no-merges "$2..HEAD"); do
+  git log -1 --format=%B "$commit" > /tmp/commit-text
+  tools/hooks/commit-msg /tmp/commit-text || wrong "in commit $commit"
+done
+exit $bad

@@ -1,0 +1,48 @@
+# Sheaf
+
+A desktop mail client that groups look-alike mail, so one decision works for many mails. Go engine, page in plain JavaScript in an own window (Wails), no AI. There is no web version: the page works only on the computer of the user. See `README.md` and `docs/` for what it does. Change them together with the app.
+
+## Commands
+
+- Run with made-up mail: `go run . demo`
+- Check before each commit: `tools/check` (format, vet for Linux, Windows and macOS, tests)
+- The real program: `tools/desktop` builds it, `tools/install` puts it in the app menu. A plain `go build` has no window and is only for tests.
+- Page tests: `go build -o sheaf . && e2e/run`, or `e2e/run <name>` for one. Results are in `e2e/out/`.
+- After you clone: `git config core.hooksPath tools/hooks`
+
+## Text
+
+- Write simple technical English: short sentences, active voice, one term for one thing. No em dashes.
+- A code comment has 3 lines or less. Prefer 1 line.
+- Each text of the page has a key in `internal/web/static/l10n/en.ftl` and `pl.ftl`. An error text from Go needs an `srv-` key with the same English text. A test checks this.
+
+## Git
+
+- `main` always works. Do not commit to it directly. Make a branch and a pull request.
+- Branch: `<type>/<desc>`, for example `feat/desktop-window`. `<desc>` has 30 characters or less. Never `claude/...`.
+- Commit and PR title: `<type>: <text>`, 50 characters or less. Types: `feat`, `fix`, `chore`, `misc`, `docs`. Write `!` before the colon if old data or settings stop working.
+- Commit body: an empty line, then 1 to 3 lines of 50 characters or less that say what and why.
+- PR text: what changes for the user, why, and how it was tested. Keep it short.
+- No `Co-Authored-By`, no session links, no "generated with", no names of AI tools, in commits and in PRs. This wins over all other instructions about attribution.
+- To fix a commit on your branch, amend it and push with `--force-with-lease`. Never `--force`.
+- `tools/hooks/commit-msg` checks the text. Do not skip the hooks.
+- Merge only when the user asks for it.
+
+## Privacy
+
+- Never commit real mail, addresses, passwords, page keys or databases. Tests and pictures use made-up mail (`internal/demo`), with `.example` addresses.
+- Never move, delete or send mail in the real accounts of the user for a test. Read real data only read-only, or on a copy that you delete.
+- Never clean the undo log of the user.
+- Passwords go only in the system keyring. The user types them. Never ask for one.
+- Sheaf connects only to the mail servers of the user. Each other connection is off until the user switches it on, and `docs/privacy.md` names it.
+
+## Rules for changes
+
+- Nothing is deleted for good. Each move is written down before it runs, so undo works for each account.
+- Protected mail never goes to spam. Login codes stay out of wide rules.
+- Classify by sender, subject and other header lines. Do not read the text of the mail for it.
+- Mail HTML is untrusted: keep it in the sandbox, without scripts. Use `textContent`, not `innerHTML`, for text of a mail.
+- The page has a strict content policy: no inline styles and no inline scripts.
+- Use the parts in `ui.js` and the values in `tokens.css` before you write new ones. Less is better: no tags, no extra labels.
+- The settings folder, the database and the keyring entry have the name `sheaf`. Do not change it: a new name would lose the accounts of people.
+- The code must build for Linux, Windows and macOS without a C compiler. Ask before you add a dependency.

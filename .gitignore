@@ -1,0 +1,9 @@
+/sheaf
+/sheaf.exe
+/build/
+*.db
+*.db-shm
+*.db-wal
+node_modules/
+/e2e/out/
+*.sheaf
