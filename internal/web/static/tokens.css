@@ -1,0 +1,33 @@
+/* Design tokens. Components use only these values. */
+/* The fonts come from the app itself, never from another server. */
+@font-face { font-family: "Schibsted Grotesk"; src: url("fonts/schibsted-grotesk-latin-ext.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+0100-02FF, U+1E00-1EFF, U+20A0-20CF; }
+@font-face { font-family: "Schibsted Grotesk"; src: url("fonts/schibsted-grotesk-latin.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+0000-00FF, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono-latin-ext.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+0100-02FF, U+1E00-1EFF, U+20A0-20CF; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono-latin.woff2") format("woff2"); font-weight: 100 900; font-display: block; unicode-range: U+0000-00FF, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212; }
+:root {
+  color-scheme: dark;
+  /* surfaces, from back to front */
+  --bg: #1b1c1d; --panel: #252627; --raised: #2e2f31; --hover: #343336; --line: #3d3b40;
+  /* text */
+  --text: #f2efe9; --dim: #b8b2ae; --faint: #a39d9f;
+  /* meaning */
+  --accent: #cdc29c; --accent-soft: #4a434c; --warn: #eb9ea3; --warn-soft: #4a2b2f; --good: #a3c495; --good-soft: #2d3a2c;
+  /* labels and avatars */
+  --blue: #a3bfd6; --green: #a3c495; --amber: #e3b368; --pink: #e3acc3; --teal: #8fc4bd; --violet: #c5b4d3; --red: #efaaae; --grey: #c0bab6;
+  /* space: 4 px steps */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+  /* shape */
+  --r1: 8px; --r2: 12px; --r3: 18px; --pill: 99px; --control: 36px; --row: 52px; --row-tall: 60px; --nav: 34px; --shade: #0009;
+  /* type */
+  --font: "Schibsted Grotesk", system-ui, "Noto Sans", sans-serif; --mono: "Geist Mono", ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, Consolas, "Noto Sans Mono", monospace; --t1: 12px; --t2: 14px; --t3: 16px; --t4: 21px; --read: 15px;
+}
+[data-density="compact"] { --row: 42px; --row-tall: 46px; --nav: 30px; }
+[data-size="large"] { --t1: 13px; --t2: 16px; --t3: 18px; --t4: 24px; --read: 18px; }
+[data-density="compact"][data-size="large"] { --row: 46px; --row-tall: 54px; --nav: 32px; }
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2efe9; --panel: #fffefb; --raised: #f7f5f0; --hover: #e9e4da; --line: #ddd7ca; --shade: #25262733;
+  --text: #252627; --dim: #564e58; --faint: #6a626d;
+  --accent: #904e55; --accent-soft: #f0dfdd; --warn: #a33c12; --warn-soft: #fbe6da; --good: #47683a; --good-soft: #e6eedf;
+  --blue: #2e577a; --green: #3f5c32; --amber: #6e4f10; --pink: #86385e; --teal: #275c56; --violet: #654b7e; --red: #96313b; --grey: #564e58;
+}

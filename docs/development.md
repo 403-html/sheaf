@@ -1,0 +1,42 @@
+# Development
+
+Sheaf is a Go program. Its page is plain JavaScript in a window from [Wails](https://wails.io), without a build step. You need Go, and Node for the page tests. A C compiler is not needed.
+
+## Commands
+
+```sh
+git config core.hooksPath tools/hooks   # once after you clone
+go run . demo                           # made-up mail, the page opens in the browser
+tools/desktop                           # builds the program with its window
+tools/desktop windows amd64             # the same for another system
+tools/check                             # format, vet for all systems, tests
+go build -o sheaf . && e2e/run          # page tests in a real browser, with made-up mail
+e2e/run basics find                     # only these page tests
+```
+
+Before the first page test: `cd e2e && npm install && npx playwright install chromium`.
+
+## Where to look
+
+| Folder | Content |
+|---|---|
+| `internal/pattern` | Subject patterns and grouping |
+| `internal/classify` | Suspicious, protected, automated |
+| `internal/mailbox` | IMAP connector |
+| `internal/store` | SQLite: headers, rules, undo log |
+| `internal/app` | Scan, decisions, undo |
+| `internal/web` | Local page. Design system: `static/tokens.css`, `static/ui.js`, and `/design.html` in the app |
+| `internal/demo` | Made-up mail on a local IMAP server |
+| `window.go` | The window, the tray icon and the start with the computer |
+| `desktop` | Icon, menu entry and file type for Linux |
+| `e2e` | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs |
+
+## Languages
+
+The texts of the page are in `internal/web/static/l10n/`, one [Fluent](https://projectfluent.org) file per language.
+To add a language, copy `en.ftl`, translate it, and add one line to `LANGS` in `l10n.js`.
+`go test ./internal/web` fails if a text or a server message has no translation.
+
+## Changes
+
+`CLAUDE.md` has the rules for branches, commits and pull requests. A hook checks the text of each commit, and GitHub runs the same checks as `tools/check`, the page tests, and a build for each system.

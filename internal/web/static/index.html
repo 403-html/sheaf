@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheaf mail client</title>
+<link rel="icon" type="image/svg+xml" href="logo.svg">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <div id="rail">
+    <div id="new"></div>
+    <nav id="side" aria-label="Mail"></nav>
+    <nav id="foot" aria-label="Tools"></nav>
+    <div id="me"></div>
+  </div>
+  <div id="work">
+    <div id="top">
+      <div id="finder"><label id="find"><input id="q" type="search" placeholder="Search" aria-label="Search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list"></label><div id="found" role="listbox" hidden></div></div>
+      <span id="scan"></span>
+    </div>
+    <main id="panes">
+      <section id="list" class="pane card" aria-label="List"></section>
+      <div id="split" role="separator" aria-orientation="vertical" tabindex="0"></div>
+      <section id="read" class="pane card" aria-label="Mail" hidden></section>
+    </main>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

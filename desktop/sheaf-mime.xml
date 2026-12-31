@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-sheaf">
+    <comment>Sheaf settings and rules</comment>
+    <comment xml:lang="pl">Ustawienia i reguły Sheaf</comment>
+    <icon name="io.github._403_html.Sheaf"/>
+    <glob pattern="*.sheaf"/>
+  </mime-type>
+</mime-info>

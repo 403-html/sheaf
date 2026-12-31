@@ -1,0 +1,139 @@
+package classify
+
+import "testing"
+
+func TestAutomated(t *testing.T) {
+	for _, c := range []struct {
+		m    Msg
+		want bool
+	}{
+		{Msg{FromAddr: "no-reply@x.com"}, true},
+		{Msg{FromAddr: "notifications@github.com"}, true},
+		{Msg{FromAddr: "anna@x.com"}, false},
+		{Msg{FromAddr: "newsom@x.com"}, false},
+		{Msg{FromAddr: "anna@x.com", ListUnsub: true}, true},
+		{Msg{FromAddr: "anna@x.com", ListUnsub: true, ListPost: true}, false},
+		{Msg{FromAddr: "anna@x.com", Auto: "auto-replied"}, false},
+	} {
+		if Automated(&c.m) != c.want {
+			t.Errorf("%+v", c.m)
+		}
+	}
+}
+
+func TestProtected(t *testing.T) {
+	for _, c := range []struct{ addr, subj, want string }{
+		{"noreply@github.com", "Your login code is 123456", "Security"},
+		{"noreply@x.com", "Setze dein Passwort zurück", "Security"},
+		{"noreply@x.com", "Zresetuj hasło", "Security"},
+		{"noreply@personio.de", "Hello", "HR"}, {"hr@acme.com", "Hello", "HR"}, {"a@acme.com", "Your payslip", "HR"}, {"a@acme.com", "Rekrutacja: QA", "HR"}, {"a@acme.com", "Your application at Revbox", "HR"}, {"a@acme.com", "Update your application", ""},
+		{"info@mbank.pl", "Hello", "Bank"}, {"info@ing.de", "Hello", "Bank"},
+		{"info@doctolib.de", "Hello", "Health"},
+		{"a@irs.gov", "Hello", "Government"}, {"a@podatki.gov.pl", "Hello", "Government"}, {"a@tax.service.gov.uk", "Hello", "Government"},
+		{"a@mit.edu", "Hello", "School"}, {"a@ox.ac.uk", "Hello", "School"},
+		{"notifications@github.com", "[a/b] Run failed: CI", ""}, {"news@shopping.com", "Weekly deals", ""},
+	} {
+		if got := Policy(nil).Locked(&Msg{FromAddr: c.addr, Subject: c.subj}); got != c.want {
+			t.Errorf("%s %q: got %q, want %q", c.addr, c.subj, got, c.want)
+		}
+	}
+}
+
+func TestSuspicious(t *testing.T) {
+	var ms []*Msg
+	for range 10 {
+		ms = append(ms, &Msg{Kind: "work", FromName: "Acme Robot", FromAddr: "bot@acmecorp.com"})
+	}
+	k := NewKnown(ms, nil)
+	for _, c := range []struct {
+		m    Msg
+		want bool
+	}{
+		{Msg{FromName: "PayPal", FromAddr: "a@paypa1.com"}, true},
+		{Msg{FromName: "x", FromAddr: "a@xn--pypal-4ve.com"}, true}, // Cyrillic "a"
+		{Msg{FromName: "x", FromAddr: "a@paypal-login.com"}, true},
+		{Msg{FromName: "GitHub", FromAddr: "a@evil.com"}, true},
+		{Msg{FromName: "anna@bank.com", FromAddr: "a@evil.com"}, true},
+		{Msg{FromAddr: "a@x.com", DMARCFail: true}, true},
+		{Msg{Kind: "work", FromAddr: "a@acmec0rp.com"}, true},
+		{Msg{Kind: "work", FromName: "Acme Robot", FromAddr: "a@other.com"}, true},
+		{Msg{Kind: "private", FromAddr: "a@acmec0rp.com"}, false}, // work does not leak into private
+		{Msg{Kind: "work", FromAddr: "bot@acmecorp.com"}, false},
+		{Msg{FromName: "GitHub", FromAddr: "a@github.com"}, false},
+		{Msg{FromName: "Amazon", FromAddr: "a@amazon.co.uk"}, false},
+		{Msg{FromName: "Google", FromAddr: "a@youtube.com"}, false},
+		{Msg{FromName: "Müller", FromAddr: "a@xn--mller-kva.de"}, false},
+	} {
+		if got := k.Suspicious(&c.m); len(got) > 0 != c.want {
+			t.Errorf("%+v: %v", c.m, got)
+		}
+	}
+}
+
+func TestPolicy(t *testing.T) {
+	p := Policy{
+		"Bank":       {Also: []string{"my-broker.example", "depot"}, Except: []string{"news@mbank.pl"}},
+		"HR":         {Off: true},
+		"People":     {Also: []string{"bot@friend.example"}, Except: []string{"shop.example"}},
+		"Suspicious": {Also: []string{"bad.example"}, Except: []string{"github-news.com"}},
+	}
+	for _, c := range []struct{ addr, subj, want string }{
+		{"x@mail.my-broker.example", "Hello", "Bank"}, {"x@y.example", "Your Depot statement", "Bank"}, {"x@y.example", "Jobdepot", ""},
+		{"news@mbank.pl", "Hello", ""}, {"info@mbank.pl", "Hello", "Bank"}, {"x@notmy-broker.example", "Hello", ""}, {"hr@y.example", "Your payslip", ""},
+	} {
+		if got := p.Locked(&Msg{FromAddr: c.addr, Subject: c.subj}); got != c.want {
+			t.Errorf("%s %q: got %q", c.addr, c.subj, got)
+		}
+	}
+	for a, want := range map[string]bool{"bot@friend.example": true, "anna@shop.example": false, "anna@y.example": true, "noreply@y.example": false} {
+		if p.Person(&Msg{FromAddr: a}, false) != want {
+			t.Error(a)
+		}
+	}
+	k := NewKnown(nil, p)
+	for _, c := range []struct {
+		m    Msg
+		want bool
+	}{
+		{Msg{FromAddr: "a@github-news.com"}, false}, {Msg{FromAddr: "a@github-news.com", DMARCFail: true}, true}, {Msg{FromAddr: "a@bad.example"}, true}, {Msg{FromAddr: "a@github-x.com"}, true},
+	} {
+		if len(k.Suspicious(&c.m)) > 0 != c.want {
+			t.Errorf("%+v", c.m)
+		}
+	}
+	b := Builtin{Also: []string{" @Example.COM ", "example.com", ""}}
+	if err := b.Check("People"); err != nil || len(b.Also) != 1 || b.Also[0] != "example.com" {
+		t.Error(b, err)
+	}
+	for name, bad := range map[string]Builtin{"People": {Also: []string{"some word"}}, "Suspicious": {Off: true}, "Starred": {Also: []string{"a.example"}}, "Bank": {Also: []string{"ab"}}, "Nope": {}} {
+		if bad.Check(name) == nil {
+			t.Error(name)
+		}
+	}
+}
+
+func TestScam(t *testing.T) {
+	k := NewKnown(nil, nil, "someuser@wp.example")
+	for _, c := range []struct {
+		name, addr, subj string
+		want             bool
+	}{
+		{"WALTER", "abc@mail.uniexample.edu.pl", "RE.", true},
+		{"Supermarket Gift41", "info@deal.example", "Card for someuser [BALdWGgg5]", true},
+		{"Nеtflіх", "sms@play.example", "Action needed", true}, // Cyrillic letters
+		{"BitQT", "a@b.example", "RE: someuser, earn bitcoin", true},
+		{"InPost via Empik", "orders@empik.com", "Your parcel", false},
+		{"Anna Nowak", "anna@y.example", "Re:", false},
+		{"Forum", "noreply@forum.example", "Welcome someuser", false},
+		{"Shop", "info@shop.example", "Order [A1234] is ready", false},
+	} {
+		if why := k.Suspicious(&Msg{FromName: c.name, FromAddr: c.addr, Subject: c.subj}); len(why) > 0 != c.want {
+			t.Errorf("%s: %v", c.name, why)
+		}
+	}
+	for a, want := range map[string]bool{"sklep@7x.example": true, "uber.us@uber.com": true, "joe@joesite.example": false, "monik@gmail.com": false, "info2@x.example": true} {
+		if Service(a) != want {
+			t.Error(a)
+		}
+	}
+}

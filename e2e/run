@@ -1,0 +1,32 @@
+#!/bin/sh
+# Page tests: e2e/run [test...], or e2e/run -part 1/2 for one half. Each one has its own demo with made-up mail.
+# A slow computer can miss a wait, so a failed test runs one more time, and the output says so.
+cd "$(dirname "$0")" || exit 1
+mkdir -p out/o
+if [ "$1" = -one ]; then
+  "./run" -try "$2" > "out/$2.first" && { cat "out/$2.first"; exit; }
+  "./run" -try "$2" > "out/$2.second" && { echo "ok   $2, but only the second time:"; sed 1d "out/$2.first"; exit; }
+  cat "out/$2.second"
+  exit 1
+fi
+if [ "$1" = -try ]; then
+  test=$2
+  # Fake system commands: links and saved files stay in the test.
+  own="$PWD/out/$test.d"; rm -rf "$own"; mkdir -p "$own/bin" "$own/saved"
+  printf '#!/bin/sh\necho "$1" >> "%s/opened"\n' "$own" > "$own/bin/xdg-open"
+  printf '#!/bin/sh\necho "%s/saved"\n' "$own" > "$own/bin/xdg-user-dir"
+  chmod +x "$own"/bin/*
+  PATH="$own/bin:$PATH" ../sheaf -no-open demo > "out/$test.app" 2>&1 & app=$!
+  for try in $(seq 100); do grep -q ^Open "out/$test.app" && break; sleep .1; done
+  timeout 90 node "$test.mjs" "$PWD/out" "$(sed -n 's/^Open //p' "out/$test.app")" > "out/$test.txt" 2>&1; code=$?
+  kill $app 2> /dev/null
+  grep -q ^FAIL "out/$test.txt" && code=1
+  [ $code = 0 ] && echo "ok   $test" || { echo "FAIL $test, see e2e/out/$test.txt"; grep -v '^ok' "out/$test.txt" | head -20; }
+  exit $code
+fi
+if [ "$1" = -part ]; then
+  part=${2%/*} of=${2#*/}
+  set -- $(ls *.mjs | sed 's/\.mjs$//' | awk -v p="$part" -v n="$of" 'NR % n == p % n')
+fi
+[ $# -gt 0 ] || set -- $(ls *.mjs | sed 's/\.mjs$//')
+printf '%s\n' "$@" | xargs -P 4 -n 1 ./run -one

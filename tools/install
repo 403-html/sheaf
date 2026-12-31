@@ -1,0 +1,18 @@
+#!/bin/sh
+# Puts Sheaf in the app menu of this user (Linux). "tools/install remove" takes it out again. Mail and settings stay.
+cd "$(dirname "$0")/.." || exit 1
+id=io.github._403_html.Sheaf data=${XDG_DATA_HOME:-$HOME/.local/share}
+program=$HOME/.local/bin/sheaf menu=$data/applications/$id.desktop icons=$data/icons/hicolor
+if [ "$1" = remove ]; then
+  rm -f "$program" "$menu" "$icons/512x512/apps/$id.png" "$icons/scalable/apps/$id.svg" "$data/mime/packages/$id.xml" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$id.desktop"
+  exit
+fi
+built=$(tools/desktop) || exit 1
+# A new file, because the old program can still run.
+mkdir -p "$HOME/.local/bin" && cp "$built" "$program.new" && mv "$program.new" "$program" || exit 1
+install -Dm644 desktop/icon.png "$icons/512x512/apps/$id.png"
+install -Dm644 internal/web/static/logo.svg "$icons/scalable/apps/$id.svg"
+mkdir -p "$data/applications" && sed "s|^Exec=.*|Exec=\"$program\" %f|" "desktop/$id.desktop" > "$menu"
+install -Dm644 desktop/sheaf-mime.xml "$data/mime/packages/$id.xml" && update-mime-database "$data/mime" 2> /dev/null
+update-desktop-database "$data/applications" 2> /dev/null
+echo "Sheaf is in your app menu. Program: $program"

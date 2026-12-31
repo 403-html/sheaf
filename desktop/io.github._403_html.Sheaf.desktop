@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Sheaf
+GenericName=Mail client
+GenericName[pl]=Klient poczty
+Comment=Groups look-alike mail
+Comment[pl]=Grupuje podobną pocztę
+Exec=sheaf %f
+Icon=io.github._403_html.Sheaf
+Terminal=false
+MimeType=application/x-sheaf;
+Categories=Network;Email;
+StartupWMClass=io.github._403_html.Sheaf
