@@ -1,0 +1,15 @@
+name: Idea
+description: Something that Sheaf could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is hard or slow now?
+      description: The problem helps more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?

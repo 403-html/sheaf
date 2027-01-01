@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Guide
+    url: https://github.com/403-html/sheaf/blob/main/docs/guide.md
+    about: First start, accounts, groups, search and keys
+  - name: Security problem
+    url: https://github.com/403-html/sheaf/security/policy
+    about: Do not write it in a public issue

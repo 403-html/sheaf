@@ -1,0 +1,39 @@
+name: Something is broken
+description: An error, a crash, or a button that does nothing
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**This page is public.** Do not put real mail, addresses or passwords in it. Made-up mail from `sheaf demo` is good for pictures."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What did you do, what did you see, and what did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Linux, Windows, macOS]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Sheaf
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Mail provider
+      description: Only if it is about an account. The name of the company, not your address.
+      placeholder: Gmail
+  - type: dropdown
+    id: demo
+    attributes:
+      label: Does it also happen in `sheaf demo`?
+      options: ["Yes", "No", "I did not try"]
