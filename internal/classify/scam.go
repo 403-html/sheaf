@@ -33,40 +33,40 @@ var (
 func Shared(domain string) bool { return freeMail[label(domain)] }
 
 // swaps counts changes between letters and digits. Real names have few.
-func swaps(s string) int {
-	n, last := 0, 0
-	for _, r := range s {
-		k := 1
-		if unicode.IsDigit(r) {
-			k = 2
-		} else if !unicode.IsLetter(r) {
-			k = 0
+func swaps(text string) int {
+	count, last := 0, 0
+	for _, char := range text {
+		kind := 1
+		if unicode.IsDigit(char) {
+			kind = 2
+		} else if !unicode.IsLetter(char) {
+			kind = 0
 		}
-		if k != 0 && last != 0 && k != last {
-			n++
+		if kind != 0 && last != 0 && kind != last {
+			count++
 		}
-		last = k
+		last = kind
 	}
-	return n
+	return count
 }
 
 // trick finds letters that only look normal, so that filters miss the word.
-func trick(s string) bool { return tricks(s) }
+func trick(text string) bool { return tricks(text) }
 
 var tricks = memo.Of(hasTrick)
 
-func hasTrick(s string) bool {
-	if splitWord.MatchString(s) {
+func hasTrick(text string) bool {
+	if splitWord.MatchString(text) {
 		return true
 	}
-	for _, w := range strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+	for _, word := range strings.FieldsFunc(text, func(char rune) bool { return !unicode.IsLetter(char) && !unicode.IsDigit(char) }) {
 		odd := 0
-		for _, r := range w {
-			if r >= 0x1D400 && r <= 0x1D7FF || r >= 0x1D00 && r <= 0x1D7F || r == 'ɴ' || r == 'ɪ' || r == 'ʀ' {
+		for _, char := range word {
+			if char >= 0x1D400 && char <= 0x1D7FF || char >= 0x1D00 && char <= 0x1D7F || char == 'ɴ' || char == 'ɪ' || char == 'ʀ' {
 				odd++
 			}
 		}
-		if odd > 1 || mixedScript(w) {
+		if odd > 1 || mixedScript(word) {
 			return true
 		}
 	}
@@ -91,41 +91,41 @@ func (k *Known) farSchool(dom string) bool {
 var academic = regexp.MustCompile(`(^|\.)(edu|ac)\.[a-z]{2}$`)
 
 // scam lists weak signs. One sign alone proves nothing.
-func (k *Known) scam(m *Msg) []string {
-	dom, addr := Domain(m.Sender()), strings.ToLower(m.Sender())
-	if k.addrs[m.Kind][addr] >= knownMin {
+func (k *Known) scam(msg *Msg) []string {
+	dom, addr := Domain(msg.Sender()), strings.ToLower(msg.Sender())
+	if k.addrs[msg.Kind][addr] >= knownMin {
 		// A fake can write often too. Trick letters without any proof of the sender show it.
-		if !m.AuthPass && !m.ListUnsub && (trick(m.FromName) || trick(m.Subject)) {
+		if !msg.AuthPass && !msg.ListUnsub && (trick(msg.FromName) || trick(msg.Subject)) {
 			return []string{"trick letters"}
 		}
 		return nil
 	}
 	// Spam also comes many times from one domain, so then a clear sign is needed.
-	common, clear := k.domains[m.Kind][dom] >= knownMin && !freeMail[label(dom)], false
+	common, clear := k.domains[msg.Kind][dom] >= knownMin && !freeMail[label(dom)], false
 	var why []string
-	text := fold(strings.NewReplacer("_", " ", "/", "").Replace(m.FromName + " " + m.Subject))
-	for _, me := range k.me {
-		if strings.Contains(text, me) {
+	text := fold(strings.NewReplacer("_", " ", "/", "").Replace(msg.FromName + " " + msg.Subject))
+	for _, own := range k.me {
+		if strings.Contains(text, own) {
 			why = append(why, "your user name")
 			break
 		}
 	}
 	code := false
-	for _, c := range bracketCode.FindAllStringSubmatch(m.Subject, -1) {
-		s := c[1]
-		mixed := strings.ToLower(s) != s && strings.ToUpper(s) != s && s[1:] != strings.ToLower(s[1:])
-		code = code || swaps(s) >= 2 || mixed && len(s) >= 5
+	for _, match := range bracketCode.FindAllStringSubmatch(msg.Subject, -1) {
+		inner := match[1]
+		mixed := strings.ToLower(inner) != inner && strings.ToUpper(inner) != inner && inner[1:] != strings.ToLower(inner[1:])
+		code = code || swaps(inner) >= 2 || mixed && len(inner) >= 5
 	}
 	if code {
 		why, clear = append(why, "a random code"), true
 	}
-	for _, p := range strings.FieldsFunc(addr, func(r rune) bool { return strings.ContainsRune("@+.-_", r) }) {
-		if swaps(p) >= 4 {
+	for _, part := range strings.FieldsFunc(addr, func(char rune) bool { return strings.ContainsRune("@+.-_", char) }) {
+		if swaps(part) >= 4 {
 			why, clear = append(why, "a random address"), true
 			break
 		}
 	}
-	if trick(m.FromName) || trick(m.Subject) {
+	if trick(msg.FromName) || trick(msg.Subject) {
 		why, clear = append(why, "trick letters"), true
 	}
 	if prize.MatchString(text) {
@@ -136,9 +136,9 @@ func (k *Known) scam(m *Msg) []string {
 	if coins.MatchString(text) {
 		why = append(why, "a sum of bitcoin")
 	}
-	if named := len(why); !m.ListUnsub && !m.AuthPass {
+	if named := len(why); !msg.ListUnsub && !msg.AuthPass {
 		lure := bait.MatchString(text) && !freeMail[label(dom)]
-		if Misfit(m) && (named > 0 || lure) {
+		if Misfit(msg) && (named > 0 || lure) {
 			why = append(why, "a name that does not fit the address")
 			if lure {
 				why = append(why, "a fake delivery or message")
@@ -151,7 +151,7 @@ func (k *Known) scam(m *Msg) []string {
 	if len(why) > 0 && k.farSchool(dom) {
 		why, clear = append(why, "a foreign school"), true
 	}
-	if emptyReply.MatchString(m.Subject) && m.FromName != "" && !strings.Contains(m.FromName, " ") && strings.ToUpper(m.FromName) == m.FromName {
+	if emptyReply.MatchString(msg.Subject) && msg.FromName != "" && !strings.Contains(msg.FromName, " ") && strings.ToUpper(msg.FromName) == msg.FromName {
 		why = append(why, "an empty reply", "a name in capitals")
 	}
 	if len(why) < 2 || common && !clear {
@@ -166,14 +166,14 @@ func brandIn(name string) string { return brandsIn(name) }
 var brandsIn = memo.Of(findBrand)
 
 func findBrand(name string) string {
-	for i, w := range strings.FieldsFunc(fold(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		bare := strings.TrimRightFunc(w, unicode.IsDigit)
-		if i > 0 && bare == w && !mixedScript(w) {
+	for i, word := range strings.FieldsFunc(fold(name), func(char rune) bool { return !unicode.IsLetter(char) && !unicode.IsDigit(char) }) {
+		bare := strings.TrimRightFunc(word, unicode.IsDigit)
+		if i > 0 && bare == word && !mixedScript(word) {
 			continue // a later word counts only if it is written in a strange way
 		}
-		for b := range brands {
-			if bare == b || homoglyph.Replace(bare) == homoglyph.Replace(b) {
-				return b
+		for brand := range brands {
+			if bare == brand || homoglyph.Replace(bare) == homoglyph.Replace(brand) {
+				return brand
 			}
 		}
 	}
@@ -181,4 +181,4 @@ func findBrand(name string) string {
 }
 
 // Answered reports whether a subject is a reply, so a person can be behind it.
-func Answered(m *Msg) bool { return pattern.IsReply(m.Subject) }
+func Answered(msg *Msg) bool { return pattern.IsReply(msg.Subject) }

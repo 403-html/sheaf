@@ -20,12 +20,12 @@ func TestOurSpam(t *testing.T) {
 	rules := []store.Rule{{ID: 1, Account: 1, Sender: "a@ruled.example", Pattern: "**", Action: "spam"}, {ID: 2, Sender: "d@none.example", Pattern: "**", Action: "archive"}}
 	ours := ourSpam(rules, map[string]bool{store.MailKey(1, "m3"): true})
 	got := map[string]int{}
-	for _, r := range spamRows(spam, spam, ours, nil, nil) {
-		if r.Ours && r.Good {
-			t.Error("the user already decided about", r.Key)
+	for _, row := range spamRows(spam, spam, ours, nil, nil) {
+		if row.Ours && row.Good {
+			t.Error("the user already decided about", row.Key)
 		}
-		if r.Ours {
-			got[r.Sender] += len(r.msgs)
+		if row.Ours {
+			got[row.Sender] += len(row.msgs)
 		}
 	}
 	if len(got) != 2 || got["a@ruled.example"] != 1 || got["b@moved.example"] != 1 {

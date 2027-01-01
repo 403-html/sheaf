@@ -36,13 +36,13 @@ func (a *App) News(ctx context.Context, since int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	w := &a.watch
-	w.mu.Lock()
+	watcher := &a.watch
+	watcher.mu.Lock()
 	a.watchAll(accounts)
-	n, news := w.n, w.news
-	w.mu.Unlock()
-	if since < 0 || n != since {
-		return n, nil
+	count, news := watcher.n, watcher.news
+	watcher.mu.Unlock()
+	if since < 0 || count != since {
+		return count, nil
 	}
 	late := time.NewTimer(newsWait)
 	defer late.Stop()
@@ -51,24 +51,24 @@ func (a *App) News(ctx context.Context, since int64) (int64, error) {
 	case <-late.C:
 	case <-ctx.Done():
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.n, nil
+	watcher.mu.Lock()
+	defer watcher.mu.Unlock()
+	return watcher.n, nil
 }
 
 // watchAll starts what is missing. The caller holds the lock.
 func (a *App) watchAll(accounts []store.Account) {
-	w := &a.watch
-	if w.open == nil {
-		w.open, w.news = map[int64]context.CancelFunc{}, make(chan struct{})
-		w.timer = time.AfterFunc(watchLeft, a.unwatch)
+	watcher := &a.watch
+	if watcher.open == nil {
+		watcher.open, watcher.news = map[int64]context.CancelFunc{}, make(chan struct{})
+		watcher.timer = time.AfterFunc(watchLeft, a.unwatch)
 	}
-	w.timer.Reset(watchLeft)
-	for i, ac := range accounts {
-		if w.open[ac.ID] == nil {
+	watcher.timer.Reset(watchLeft)
+	for i, account := range accounts {
+		if watcher.open[account.ID] == nil {
 			ctx, stop := context.WithCancel(context.Background())
-			w.open[ac.ID] = stop
-			go a.watchOne(ctx, ac, watchFirst+time.Duration(i)*watchFirst/4)
+			watcher.open[account.ID] = stop
+			go a.watchOne(ctx, account, watchFirst+time.Duration(i)*watchFirst/4)
 		}
 	}
 }
@@ -93,19 +93,19 @@ func (a *App) unwatchOne(id int64) {
 func (a *App) Tell() { a.tell() }
 
 func (a *App) tell() {
-	w := &a.watch
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.news == nil { // no page asked yet
+	watcher := &a.watch
+	watcher.mu.Lock()
+	defer watcher.mu.Unlock()
+	if watcher.news == nil { // no page asked yet
 		return
 	}
-	w.n++
-	close(w.news)
-	w.news = make(chan struct{})
+	watcher.n++
+	close(watcher.news)
+	watcher.news = make(chan struct{})
 }
 
 // watchOne connects again after a break, each time with a longer pause.
-func (a *App) watchOne(ctx context.Context, ac store.Account, wait time.Duration) {
+func (a *App) watchOne(ctx context.Context, account store.Account, wait time.Duration) {
 	for try := 0; ; {
 		select {
 		case <-ctx.Done():
@@ -113,7 +113,7 @@ func (a *App) watchOne(ctx context.Context, ac store.Account, wait time.Duration
 		case <-time.After(wait):
 		}
 		start := time.Now()
-		err := a.watchInbox(ctx, ac)
+		err := a.watchInbox(ctx, account)
 		if ctx.Err() != nil || errors.Is(err, mailbox.ErrNoWatch) {
 			return
 		}
@@ -129,17 +129,17 @@ func (a *App) watchOne(ctx context.Context, ac store.Account, wait time.Duration
 	}
 }
 
-func (a *App) watchInbox(ctx context.Context, ac store.Account) error {
-	pw, err := a.secrets.Get(secretKey(ac))
+func (a *App) watchInbox(ctx context.Context, account store.Account) error {
+	password, err := a.secrets.Get(secretKey(account))
 	if err != nil {
 		return err
 	}
-	cfg := a.config(ac, pw)
+	cfg := a.config(account, password)
 	cfg.OnMail = func() { go a.tell() }
-	s, err := mailbox.Open(cfg)
+	session, err := mailbox.Open(cfg)
 	if err != nil {
 		return err
 	}
-	defer s.Close()
-	return s.Watch(ctx.Done())
+	defer session.Close()
+	return session.Watch(ctx.Done())
 }

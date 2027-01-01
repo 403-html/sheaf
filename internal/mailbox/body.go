@@ -39,8 +39,8 @@ type Body struct {
 
 func (s *Session) openFolder(folder string, validity uint32) error {
 	s.step()
-	d, err := s.c.Select(folder, nil).Wait()
-	if err == nil && d.UIDValidity != validity {
+	selected, err := s.c.Select(folder, nil).Wait()
+	if err == nil && selected.UIDValidity != validity {
 		err = ErrGone
 	}
 	return err
@@ -59,49 +59,49 @@ func (s *Session) Read(folder string, validity, uid uint32) (*Body, error) {
 	if len(bufs) == 0 || len(bufs[0].BodySection) == 0 {
 		return nil, ErrGone
 	}
-	b := ParseBody(bufs[0].BodySection[0].Bytes)
-	b.Size = bufs[0].RFC822Size
-	b.Cut = len(bufs[0].BodySection[0].Bytes) >= maxMail
-	return b, nil
+	body := ParseBody(bufs[0].BodySection[0].Bytes)
+	body.Size = bufs[0].RFC822Size
+	body.Cut = len(bufs[0].BodySection[0].Bytes) >= maxMail
+	return body, nil
 }
 
 // SetFlag changes the star or the read state on the server.
-func (s *Session) SetFlag(folder string, validity uint32, uids []uint32, seen, on bool) error {
+func (s *Session) SetFlag(folder string, validity uint32, uids []uint32, seen, isOn bool) error {
 	if err := s.openFolder(folder, validity); err != nil {
 		return err
 	}
-	f := imap.StoreFlags{Op: imap.StoreFlagsDel, Silent: true, Flags: []imap.Flag{imap.FlagFlagged}}
-	if on {
-		f.Op = imap.StoreFlagsAdd
+	flags := imap.StoreFlags{Op: imap.StoreFlagsDel, Silent: true, Flags: []imap.Flag{imap.FlagFlagged}}
+	if isOn {
+		flags.Op = imap.StoreFlagsAdd
 	}
 	if seen {
-		f.Flags[0] = imap.FlagSeen
+		flags.Flags[0] = imap.FlagSeen
 	}
-	return s.c.Store(uidSet(uids), &f, nil).Close()
+	return s.c.Store(uidSet(uids), &flags, nil).Close()
 }
 
 // ParseBody reads what it can. Broken mails give a partial result.
 func ParseBody(raw []byte) *Body {
-	b := &Body{Files: []File{}}
-	e, err := message.Read(bytes.NewReader(raw))
-	if e == nil {
-		b.Text = strings.ToValidUTF8(string(raw), "\uFFFD")
-		return b
+	body := &Body{Files: []File{}}
+	entity, err := message.Read(bytes.NewReader(raw))
+	if entity == nil {
+		body.Text = strings.ToValidUTF8(string(raw), "\uFFFD")
+		return body
 	}
 	_ = err // an unknown charset still gives a usable entity
 	inline := map[string]string{}
-	replyInfo(b, e)
-	b.Origin = originOf(e.Header)
-	e.Walk(func(path []int, p *message.Entity, err error) error {
-		if p == nil {
+	replyInfo(body, entity)
+	body.Origin = originOf(entity.Header)
+	entity.Walk(func(path []int, part *message.Entity, err error) error {
+		if part == nil {
 			return err
 		}
-		typ, params, _ := p.Header.ContentType()
+		typ, params, _ := part.Header.ContentType()
 		if strings.HasPrefix(typ, "multipart/") {
 			return nil
 		}
-		disp, dparams, _ := p.Header.ContentDisposition()
-		data, _ := io.ReadAll(p.Body)
+		disp, dparams, _ := part.Header.ContentDisposition()
+		data, _ := io.ReadAll(part.Body)
 		name := dparams["filename"]
 		if name == "" {
 			name = params["name"]
@@ -109,11 +109,11 @@ func ParseBody(raw []byte) *Body {
 		text := strings.ToValidUTF8(string(data), "\uFFFD")
 		switch {
 		case disp != "attachment" && name == "" && (typ == "text/plain" || typ == ""):
-			b.Text += text
+			body.Text += text
 		case disp != "attachment" && name == "" && typ == "text/html":
-			b.HTML += text
+			body.HTML += text
 		default:
-			id := strings.Trim(p.Header.Get("Content-Id"), "<> ")
+			id := strings.Trim(part.Header.Get("Content-Id"), "<> ")
 			if id != "" && disp != "attachment" && imageType[typ] {
 				inline[id] = "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)
 				return nil
@@ -121,18 +121,18 @@ func ParseBody(raw []byte) *Body {
 			if name = clean(decode(name)); name == "" {
 				name = "file"
 			}
-			b.Files = append(b.Files, File{name, len(data), data})
+			body.Files = append(body.Files, File{name, len(data), data})
 		}
 		return nil
 	})
 	for id, uri := range inline {
-		b.HTML = strings.ReplaceAll(b.HTML, "cid:"+id, uri)
+		body.HTML = strings.ReplaceAll(body.HTML, "cid:"+id, uri)
 	}
-	if b.Text == "" && b.HTML != "" {
-		b.Text = plain(b.HTML)
+	if body.Text == "" && body.HTML != "" {
+		body.Text = plain(body.HTML)
 	}
-	b.Unsub = findUnsub(b.HTML, b.Text)
-	return b
+	body.Unsub = findUnsub(body.HTML, body.Text)
+	return body
 }
 
 var imageType = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}

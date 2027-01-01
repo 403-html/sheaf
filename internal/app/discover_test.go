@@ -22,28 +22,28 @@ func TestDiscover(t *testing.T) {
 		"https://autoconfig.thunderbird.net/v1.1/big-host.example": oauth,
 		"https://autoconfig.html.example/mail/config-v1.1.xml":     "<html>not found</html>",
 	}
-	l := &lookup{
-		get: func(_ context.Context, u string) ([]byte, error) {
-			if f, ok := files[u]; ok {
-				return []byte(f), nil
+	oneLookup := &lookup{
+		get: func(_ context.Context, address string) ([]byte, error) {
+			if folder, ok := files[address]; ok {
+				return []byte(folder), nil
 			}
 			return nil, errors.New("404")
 		},
-		srv: func(_ context.Context, s, d string) (string, int) {
-			if d == "srv.example" && s == "imaps" {
+		srv: func(_ context.Context, text, domain string) (string, int) {
+			if domain == "srv.example" && text == "imaps" {
 				return "imap.host.example", 993
 			}
 			return "", 0
 		},
-		mx: func(_ context.Context, d string) string {
-			if d == "custom.example" {
+		mx: func(_ context.Context, domain string) string {
+			if domain == "custom.example" {
 				return "mx1.big-host.example"
 			}
 			return ""
 		},
-		host: func(_ context.Context, n string) bool { return n == "mail.html.example" },
+		host: func(_ context.Context, name string) bool { return name == "mail.html.example" },
 	}
-	for _, c := range []struct {
+	for _, test := range []struct {
 		addr string
 		want Setup
 	}{
@@ -52,14 +52,14 @@ func TestDiscover(t *testing.T) {
 		{"me@custom.example", Setup{"me@custom.example", "outlook.example", 993, "tls", "outlook.example", 465, "tls", "mozilla", true}},
 		{"me@html.example", Setup{"me@html.example", "mail.html.example", 993, "tls", "mail.html.example", 465, "tls", "guess", false}},
 	} {
-		s, err := l.discover(context.Background(), c.addr)
-		if err != nil || *s != c.want {
-			t.Errorf("%s: %+v %v", c.addr, s, err)
+		setup, err := oneLookup.discover(context.Background(), test.addr)
+		if err != nil || *setup != test.want {
+			t.Errorf("%s: %+v %v", test.addr, setup, err)
 		}
 	}
 	for _, bad := range []string{"", "me", "me@localhost", "me@a.example/../x", "me@none.example"} {
-		if s, err := l.discover(context.Background(), bad); err == nil {
-			t.Errorf("%q: %+v", bad, s)
+		if setup, err := oneLookup.discover(context.Background(), bad); err == nil {
+			t.Errorf("%q: %+v", bad, setup)
 		}
 	}
 }

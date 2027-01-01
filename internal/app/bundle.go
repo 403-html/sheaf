@@ -46,43 +46,43 @@ const bundleVersion = 1
 // bundled are the settings that make sense on another computer.
 var bundled = []string{"sorts", "lang", "look", "order", "details", "kinds"}
 
-func accountMark(ac store.Account) string {
-	h := sha256.Sum256([]byte(strings.ToLower(ac.Host + "\n" + ac.Username)))
-	return hex.EncodeToString(h[:8])
+func accountMark(account store.Account) string {
+	hash := sha256.Sum256([]byte(strings.ToLower(account.Host + "\n" + account.Username)))
+	return hex.EncodeToString(hash[:8])
 }
 
 func (a *App) Export() ([]byte, error) {
 	a.op.Lock()
 	defer a.op.Unlock()
-	accounts, e1 := a.st.Accounts()
-	prefs, e2 := a.st.Prefs()
-	policy, e3 := a.st.Policy()
-	rules, e4 := a.st.Rules()
-	sweeps, e5 := a.st.Sweeps()
-	if err := errors.Join(e1, e2, e3, e4, e5); err != nil {
+	accounts, accountsErr := a.st.Accounts()
+	prefs, prefsErr := a.st.Prefs()
+	policy, policyErr := a.st.Policy()
+	rules, rulesErr := a.st.Rules()
+	sweeps, sweepsErr := a.st.Sweeps()
+	if err := errors.Join(accountsErr, prefsErr, policyErr, rulesErr, sweepsErr); err != nil {
 		return nil, err
 	}
 	marks := map[int64]string{}
-	for _, ac := range accounts {
-		marks[ac.ID] = accountMark(ac)
+	for _, account := range accounts {
+		marks[account.ID] = accountMark(account)
 	}
-	b := Bundle{Sheaf: bundleVersion, Settings: map[string]string{}, Groups: map[string]classify.Builtin(policy), Rules: []BundleRule{}, Deletes: []BundleSweep{}}
+	bundle := Bundle{Sheaf: bundleVersion, Settings: map[string]string{}, Groups: map[string]classify.Builtin(policy), Rules: []BundleRule{}, Deletes: []BundleSweep{}}
 	for _, name := range bundled {
-		if v := prefs[name]; v != "" {
-			b.Settings[name] = v
+		if value := prefs[name]; value != "" {
+			bundle.Settings[name] = value
 		}
 	}
-	for _, r := range rules {
-		if r.Account == 0 || marks[r.Account] != "" {
-			b.Rules = append(b.Rules, BundleRule{r.Sender, r.Pattern, r.Action, marks[r.Account]})
+	for _, rule := range rules {
+		if rule.Account == 0 || marks[rule.Account] != "" {
+			bundle.Rules = append(bundle.Rules, BundleRule{rule.Sender, rule.Pattern, rule.Action, marks[rule.Account]})
 		}
 	}
-	for _, w := range sweeps {
-		if w.Account == 0 || marks[w.Account] != "" {
-			b.Deletes = append(b.Deletes, BundleSweep{w.Field, w.Value, w.Pattern, marks[w.Account]})
+	for _, sweep := range sweeps {
+		if sweep.Account == 0 || marks[sweep.Account] != "" {
+			bundle.Deletes = append(bundle.Deletes, BundleSweep{sweep.Field, sweep.Value, sweep.Pattern, marks[sweep.Account]})
 		}
 	}
-	return json.MarshalIndent(b, "", " ")
+	return json.MarshalIndent(bundle, "", " ")
 }
 
 // Import adds a .sheaf file to the present settings. Without Do it only tells what changes.
@@ -109,148 +109,148 @@ var (
 	langName    = regexp.MustCompile(`^[a-z]{2}$`)
 )
 
-func (a *App) Import(q Import) (*ImportView, error) {
+func (a *App) Import(request Import) (*ImportView, error) {
 	defer a.begin()()
-	var b Bundle
-	if json.Unmarshal([]byte(q.File), &b) != nil || b.Sheaf < 1 {
+	var bundle Bundle
+	if json.Unmarshal([]byte(request.File), &bundle) != nil || bundle.Sheaf < 1 {
 		return nil, errNotSheaf
 	}
-	if b.Sheaf > bundleVersion {
+	if bundle.Sheaf > bundleVersion {
 		return nil, errors.New("This file needs a newer version of Sheaf")
 	}
-	v, todo, err := a.plan(q, b)
-	if err != nil || !q.Do {
-		return v, err
+	view, todo, err := a.plan(request, bundle)
+	if err != nil || !request.Do {
+		return view, err
 	}
-	for _, f := range todo {
-		if err := f(); err != nil {
+	for _, step := range todo {
+		if err := step(); err != nil {
 			return nil, err
 		}
 	}
-	return v, a.tidyRules()
+	return view, a.tidyRules()
 }
 
 // plan checks the whole file before the first change. The file can come from anybody.
-func (a *App) plan(q Import, b Bundle) (*ImportView, []func() error, error) {
-	accounts, e1 := a.st.Accounts()
-	prefs, e2 := a.st.Prefs()
-	policy, e3 := a.st.Policy()
-	rules, e4 := a.st.Rules()
-	sweeps, e5 := a.st.Sweeps()
-	msgs, e6 := a.st.Messages(store.Inbox)
-	if err := errors.Join(e1, e2, e3, e4, e5, e6); err != nil {
+func (a *App) plan(request Import, bundle Bundle) (*ImportView, []func() error, error) {
+	accounts, accountsErr := a.st.Accounts()
+	prefs, prefsErr := a.st.Prefs()
+	policy, policyErr := a.st.Policy()
+	rules, rulesErr := a.st.Rules()
+	sweeps, sweepsErr := a.st.Sweeps()
+	msgs, msgsErr := a.st.Messages(store.Inbox)
+	if err := errors.Join(accountsErr, prefsErr, policyErr, rulesErr, sweepsErr, msgsErr); err != nil {
 		return nil, nil, err
 	}
-	v, todo := &ImportView{Groups: []string{}, Safe: []string{}}, []func() error{}
-	names, err := a.planGroups(q.Groups, b, policy, v, &todo)
+	view, todo := &ImportView{Groups: []string{}, Safe: []string{}}, []func() error{}
+	names, err := a.planGroups(request.Groups, bundle, policy, view, &todo)
 	if err != nil {
 		return nil, nil, err
 	}
-	if q.Settings {
+	if request.Settings {
 		for _, name := range bundled {
-			text := ownWord.ReplaceAllStringFunc(b.Settings[name], func(n string) string { return cmp.Or(names[n], "none") })
+			text := ownWord.ReplaceAllStringFunc(bundle.Settings[name], func(number string) string { return cmp.Or(names[number], "none") })
 			if text != "" && text != prefs[name] && goodPref(name, text) {
-				v.Settings++
+				view.Settings++
 				todo = append(todo, func() error { return a.st.SetPref(name, text) })
 			}
 		}
 	}
-	if !q.Rules {
-		return v, todo, nil
+	if !request.Rules {
+		return view, todo, nil
 	}
 	ids, own := map[string]int64{"": 0}, addresses(accounts)
-	for _, ac := range accounts {
-		ids[accountMark(ac)] = ac.ID
+	for _, account := range accounts {
+		ids[accountMark(account)] = account.ID
 	}
-	for _, r := range b.Rules {
-		id, here := ids[r.Only]
-		n := store.Rule{Account: id, Sender: strings.ToLower(strings.TrimSpace(r.Sender)), Pattern: strings.Join(strings.Fields(r.Pattern), " "), Action: r.Action}
-		if g, ok := strings.CutPrefix(n.Action, toGroup); ok {
-			n.Action = toGroup + names[g]
+	for _, rule := range bundle.Rules {
+		id, here := ids[rule.Only]
+		wanted := store.Rule{Account: id, Sender: strings.ToLower(strings.TrimSpace(rule.Sender)), Pattern: strings.Join(strings.Fields(rule.Pattern), " "), Action: rule.Action}
+		if group, ok := strings.CutPrefix(wanted.Action, toGroup); ok {
+			wanted.Action = toGroup + names[group]
 		}
-		if !here || !goodRule(n, own) {
-			v.Skipped++
+		if !here || !goodRule(wanted, own) {
+			view.Skipped++
 			continue
 		}
-		i := slices.IndexFunc(rules, func(o store.Rule) bool {
-			return o.Sender == n.Sender && o.Pattern == n.Pattern && (o.Account == n.Account || o.Account == 0)
+		i := slices.IndexFunc(rules, func(known store.Rule) bool {
+			return known.Sender == wanted.Sender && known.Pattern == wanted.Pattern && (known.Account == wanted.Account || known.Account == 0)
 		})
-		if i >= 0 && rules[i].Action == n.Action {
+		if i >= 0 && rules[i].Action == wanted.Action {
 			continue
 		}
 		if i >= 0 {
-			v.Other++
-			n.ID, n.Account = rules[i].ID, rules[i].Account
+			view.Other++
+			wanted.ID, wanted.Account = rules[i].ID, rules[i].Account
 		} else {
-			v.Rules++
+			view.Rules++
 		}
-		if n.Action == "spam" {
-			v.Spam++
+		if wanted.Action == "spam" {
+			view.Spam++
 		}
-		rules = append(rules, n)
+		rules = append(rules, wanted)
 		todo = append(todo, func() error {
 			now, err := a.st.Policy() // the groups of the file are saved by now
 			if err != nil {
 				return err
 			}
-			return errors.Join(a.automate(n.Sender, msgs, now), a.st.SetRule(n))
+			return errors.Join(a.automate(wanted.Sender, msgs, now), a.st.SetRule(wanted))
 		})
 	}
-	for _, d := range b.Deletes {
-		id, here := ids[d.Only]
-		sender := d.Value
-		if d.Field == "domain" {
-			sender = "x@" + d.Value
+	for _, sweep := range bundle.Deletes {
+		id, here := ids[sweep.Only]
+		sender := sweep.Value
+		if sweep.Field == "domain" {
+			sender = "x@" + sweep.Value
 		}
-		w, err := SweepDraft{Field: d.Field, Sender: sender, Name: d.Value, Pattern: d.Pattern, Account: id}.sweep()
-		if !here || err != nil || len(w.Value) > 320 || len(w.Pattern) > 2000 {
-			v.Skipped++
+		wanted, err := SweepDraft{Field: sweep.Field, Sender: sender, Name: sweep.Value, Pattern: sweep.Pattern, Account: id}.sweep()
+		if !here || err != nil || len(wanted.Value) > 320 || len(wanted.Pattern) > 2000 {
+			view.Skipped++
 			continue
 		}
-		if slices.ContainsFunc(sweeps, func(o store.Sweep) bool {
-			return o.Field == w.Field && o.Value == w.Value && o.Pattern == w.Pattern && (o.Account == w.Account || o.Account == 0)
+		if slices.ContainsFunc(sweeps, func(known store.Sweep) bool {
+			return known.Field == wanted.Field && known.Value == wanted.Value && known.Pattern == wanted.Pattern && (known.Account == wanted.Account || known.Account == 0)
 		}) {
 			continue
 		}
-		sweeps = append(sweeps, w)
-		v.Rules++
-		v.Spam++
-		todo = append(todo, func() error { return a.st.AddSweep(w) })
+		sweeps = append(sweeps, wanted)
+		view.Rules++
+		view.Spam++
+		todo = append(todo, func() error { return a.st.AddSweep(wanted) })
 	}
-	return v, todo, nil
+	return view, todo, nil
 }
 
 // planGroups returns the name here for each group of the file. An own group with the same title is the same group.
-func (a *App) planGroups(add bool, b Bundle, policy classify.Policy, v *ImportView, todo *[]func() error) (map[string]string, error) {
+func (a *App) planGroups(add bool, bundle Bundle, policy classify.Policy, view *ImportView, todo *[]func() error) (map[string]string, error) {
 	names, last := map[string]string{}, 0
-	for _, n := range policy.Names() {
-		if classify.IsOwn(n) {
-			i, _ := strconv.Atoi(n[3:])
+	for _, name := range policy.Names() {
+		if classify.IsOwn(name) {
+			i, _ := strconv.Atoi(name[3:])
 			last = max(last, i)
 		} else {
-			names[n] = n
+			names[name] = name
 		}
 	}
 	titled := func(title, but string) string {
-		for _, n := range policy.Names() {
-			if n != but && strings.EqualFold(policy[n].Title, title) {
-				return n
+		for _, name := range policy.Names() {
+			if name != but && strings.EqualFold(policy[name].Title, title) {
+				return name
 			}
 		}
 		return ""
 	}
-	for _, name := range (classify.Policy(b.Groups)).Names() {
-		g, found := b.Groups[name]
+	for _, name := range (classify.Policy(bundle.Groups)).Names() {
+		builtin, found := bundle.Groups[name]
 		if !found {
 			continue
 		}
-		g.Title = strings.Join(strings.Fields(g.Title), " ")
-		if utf8.RuneCountInString(g.Title) > 30 || strings.ContainsFunc(g.Title, func(r rune) bool { return r < ' ' }) || g.Icon != "" && !iconName.MatchString(g.Icon) || classify.IsOwn(name) && g.Title == "" {
+		builtin.Title = strings.Join(strings.Fields(builtin.Title), " ")
+		if utf8.RuneCountInString(builtin.Title) > 30 || strings.ContainsFunc(builtin.Title, func(char rune) bool { return char < ' ' }) || builtin.Icon != "" && !iconName.MatchString(builtin.Icon) || classify.IsOwn(name) && builtin.Title == "" {
 			return nil, errNotSheaf
 		}
 		to, isNew := name, false
 		if classify.IsOwn(name) {
-			if to = titled(g.Title, ""); to == "" {
+			if to = titled(builtin.Title, ""); to == "" {
 				if !add {
 					continue // its rules are skipped too
 				}
@@ -266,71 +266,71 @@ func (a *App) planGroups(add bool, b Bundle, policy classify.Policy, v *ImportVi
 			continue
 		}
 		old := policy[to]
-		n := classify.Builtin{Off: g.Off, Auto: g.Auto, Title: old.Title, Icon: cmp.Or(g.Icon, old.Icon), Also: union(old.Also, g.Also), Except: union(old.Except, g.Except)}
-		if g.Title != "" && classify.Named(to) && titled(g.Title, to) == "" {
-			n.Title = g.Title
+		fresh := classify.Builtin{Off: builtin.Off, Auto: builtin.Auto, Title: old.Title, Icon: cmp.Or(builtin.Icon, old.Icon), Also: union(old.Also, builtin.Also), Except: union(old.Except, builtin.Except)}
+		if builtin.Title != "" && classify.Named(to) && titled(builtin.Title, to) == "" {
+			fresh.Title = builtin.Title
 		}
 		if !classify.Named(to) {
-			n.Icon = old.Icon
+			fresh.Icon = old.Icon
 		}
-		if err := n.Check(to); err != nil {
+		if err := fresh.Check(to); err != nil {
 			return nil, err
 		}
 		if to == "Suspicious" {
-			for _, s := range n.Except {
-				if !slices.Contains(old.Except, s) {
-					v.Safe = append(v.Safe, s)
+			for _, entry := range fresh.Except {
+				if !slices.Contains(old.Except, entry) {
+					view.Safe = append(view.Safe, entry)
 				}
 			}
 		}
 		if isNew {
-			v.Groups = append(v.Groups, n.Title)
-		} else if n.Off != old.Off || n.Auto != old.Auto || n.Title != old.Title || n.Icon != old.Icon || !slices.Equal(n.Also, union(old.Also, nil)) || !slices.Equal(n.Except, union(old.Except, nil)) {
-			v.Changed++
+			view.Groups = append(view.Groups, fresh.Title)
+		} else if fresh.Off != old.Off || fresh.Auto != old.Auto || fresh.Title != old.Title || fresh.Icon != old.Icon || !slices.Equal(fresh.Also, union(old.Also, nil)) || !slices.Equal(fresh.Except, union(old.Except, nil)) {
+			view.Changed++
 		} else {
 			continue
 		}
-		policy[to] = n
-		*todo = append(*todo, func() error { return a.st.SetBuiltin(to, n) })
+		policy[to] = fresh
+		*todo = append(*todo, func() error { return a.st.SetBuiltin(to, fresh) })
 	}
 	return names, nil
 }
 
-func union(a, b []string) []string {
+func union(first, other []string) []string {
 	out := []string{}
-	for _, x := range slices.Concat(a, b) {
-		if !slices.Contains(out, x) {
-			out = append(out, x)
+	for _, entry := range slices.Concat(first, other) {
+		if !slices.Contains(out, entry) {
+			out = append(out, entry)
 		}
 	}
 	return out
 }
 
-func goodPref(name, v string) bool {
-	if len(v) > 2000 || !utf8.ValidString(v) {
+func goodPref(name, value string) bool {
+	if len(value) > 2000 || !utf8.ValidString(value) {
 		return false
 	}
-	var m map[string]any
+	var values map[string]any
 	switch name {
 	case "lang":
-		return langName.MatchString(v)
+		return langName.MatchString(value)
 	case "details", "kinds":
-		return v == "0" || v == "1"
+		return value == "0" || value == "1"
 	}
-	return json.Unmarshal([]byte(v), &m) == nil && m != nil
+	return json.Unmarshal([]byte(value), &values) == nil && values != nil
 }
 
-func goodRule(r store.Rule, own []string) bool {
-	if !strings.Contains(strings.Trim(r.Sender, "@"), "@") || len(r.Sender) > 320 || len(r.Pattern) > 2000 || strings.ContainsFunc(r.Sender, func(c rune) bool { return c <= ' ' }) {
+func goodRule(rule store.Rule, own []string) bool {
+	if !strings.Contains(strings.Trim(rule.Sender, "@"), "@") || len(rule.Sender) > 320 || len(rule.Pattern) > 2000 || strings.ContainsFunc(rule.Sender, func(char rune) bool { return char <= ' ' }) {
 		return false
 	}
-	if r.Pattern != pattern.Others && pattern.Valid(strings.Fields(r.Pattern)) != nil {
+	if rule.Pattern != pattern.Others && pattern.Valid(strings.Fields(rule.Pattern)) != nil {
 		return false
 	}
-	if r.Action == "spam" && r.Pattern == pattern.Rest && slices.ContainsFunc(own, func(x string) bool { return strings.EqualFold(x, r.Sender) }) {
+	if rule.Action == "spam" && rule.Pattern == pattern.Rest && slices.ContainsFunc(own, func(address string) bool { return strings.EqualFold(address, rule.Sender) }) {
 		return false
 	}
-	days, timed := waits(r.Action)
-	g, sorts := strings.CutPrefix(r.Action, toGroup)
-	return r.Action == "keep" || r.Action == "spam" || timed && days <= maxDays || sorts && r.Account == 0 && g != "" && g != "Starred" && g != "Suspicious"
+	days, timed := waits(rule.Action)
+	group, sorts := strings.CutPrefix(rule.Action, toGroup)
+	return rule.Action == "keep" || rule.Action == "spam" || timed && days <= maxDays || sorts && rule.Account == 0 && group != "" && group != "Starred" && group != "Suspicious"
 }

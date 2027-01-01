@@ -38,9 +38,9 @@ const (
 // systemKeyring uses GNOME Keyring or KWallet, macOS Keychain, or Windows Credential Manager.
 type systemKeyring struct{}
 
-func (systemKeyring) Get(k string) (string, error) { return keyring.Get(service, k) }
-func (systemKeyring) Set(k, v string) error        { return keyring.Set(service, k, v) }
-func (systemKeyring) Delete(k string) error        { return keyring.Delete(service, k) }
+func (systemKeyring) Get(key string) (string, error) { return keyring.Get(service, key) }
+func (systemKeyring) Set(key, value string) error    { return keyring.Set(service, key, value) }
+func (systemKeyring) Delete(key string) error        { return keyring.Delete(service, key) }
 
 type demoSecrets struct{}
 
@@ -77,8 +77,8 @@ func run() error {
 	}
 	cmd := flag.Arg(0)
 	args, given := flag.Args(), ""
-	if n := len(args); n > 0 && strings.EqualFold(filepath.Ext(args[n-1]), ".sheaf") {
-		args, given = args[:n-1], args[n-1]
+	if count := len(args); count > 0 && strings.EqualFold(filepath.Ext(args[count-1]), ".sheaf") {
+		args, given = args[:count-1], args[count-1]
 		cmd = strings.Join(args, " ") // "" or "demo"
 	}
 	if len(args) > 1 || cmd != "" && cmd != "scan" && cmd != "demo" {
@@ -98,34 +98,34 @@ func run() error {
 		}
 		defer os.RemoveAll(dir)
 	}
-	st, err := store.Open(filepath.Join(dir, "sheaf.db"))
+	storage, err := store.Open(filepath.Join(dir, "sheaf.db"))
 	if err != nil {
 		return err
 	}
-	defer st.Close()
+	defer storage.Close()
 	var sec app.Secrets = systemKeyring{}
 	if isDemo {
 		sec = demoSecrets{}
-		if err := startDemo(st); err != nil {
+		if err := startDemo(storage); err != nil {
 			return err
 		}
 	}
-	a := app.New(st, sec, isDemo)
-	defer a.Flush()
+	engine := app.New(storage, sec, isDemo)
+	defer engine.Flush()
 	if isDemo {
-		a.KeepSites("", "bad-parcel.example")
+		engine.KeepSites("", "bad-parcel.example")
 	} else {
-		a.KeepSites(filepath.Join(dir, "dangerous-sites.txt"))
+		engine.KeepSites(filepath.Join(dir, "dangerous-sites.txt"))
 	}
 
 	if cmd == "scan" {
-		res, err := a.Scan()
+		res, err := engine.Scan()
 		if err != nil {
 			return err
 		}
 		fmt.Printf("%d new, %d archived, %d in spam\n", res.New, res.Archived, res.Spam)
-		for _, e := range res.Errors {
-			fmt.Fprintln(os.Stderr, e)
+		for _, entry := range res.Errors {
+			fmt.Fprintln(os.Stderr, entry)
 		}
 		if len(res.Errors) > 0 {
 			return fmt.Errorf("%d account errors", len(res.Errors))
@@ -141,12 +141,12 @@ func run() error {
 	} else if token, err = pageKey(); err != nil {
 		return err
 	}
-	desk := &web.Desk{Open: openBrowser, Folder: downloads, Tell: a.Tell, Ready: func() { fmt.Println("Window ready") }}
+	desk := &web.Desk{Open: openBrowser, Folder: downloads, Tell: engine.Tell, Ready: func() { fmt.Println("Window ready") }}
 	var show func(string) error
 	if hasWindow && !*noOpen {
-		show = newWindow(st, desk, dir, isDemo, *hidden, given)
+		show = newWindow(storage, desk, dir, isDemo, *hidden, given)
 	}
-	srv, err := web.New(a, *port, token, isDemo, desk)
+	srv, err := web.New(engine, *port, token, isDemo, desk)
 	if err != nil {
 		if !running(*port) {
 			return fmt.Errorf("%w\nAnother program uses this port. Choose one: sheaf -port 8500", err)
@@ -186,30 +186,30 @@ func run() error {
 // pageKey returns the key of the page. The keyring keeps it, so the link stays the same.
 func pageKey() (string, error) {
 	const name = "page-key"
-	k, err := keyring.Get(service, name)
-	if err == nil && k != "" {
-		return k, nil
+	key, err := keyring.Get(service, name)
+	if err == nil && key != "" {
+		return key, nil
 	}
 	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return "", fmt.Errorf("cannot read the system keyring: %w", err)
 	}
-	k = rand.Text()
-	return k, keyring.Set(service, name, k)
+	key = rand.Text()
+	return key, keyring.Set(service, name, key)
 }
 
 // running reports whether Sheaf already uses the port. It does not send the key.
 func running(port int) bool {
-	r, err := (&http.Client{Timeout: 2 * time.Second}).Get(fmt.Sprintf("http://127.0.0.1:%d/", port))
+	answer, err := (&http.Client{Timeout: 2 * time.Second}).Get(fmt.Sprintf("http://127.0.0.1:%d/", port))
 	if err != nil {
 		return false
 	}
-	defer r.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(r.Body, 200))
-	return strings.TrimSpace(string(b)) == web.NoLink
+	defer answer.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(answer.Body, 200))
+	return strings.TrimSpace(string(data)) == web.NoLink
 }
 
-func startDemo(st *store.Store) error {
-	s, err := demo.Start(imap.CapMove, imap.CapUIDPlus)
+func startDemo(storage *store.Store) error {
+	server, err := demo.Start(imap.CapMove, imap.CapUIDPlus)
 	if err != nil {
 		return err
 	}
@@ -217,16 +217,16 @@ func startDemo(st *store.Store) error {
 	if err != nil {
 		return err
 	}
-	if err := demo.Fill(s); err != nil {
+	if err := demo.Fill(server); err != nil {
 		return err
 	}
-	for _, ac := range []store.Account{{Name: "Work", Kind: "work", Username: "work@demo"}, {Name: "Private", Kind: "private", Username: "private@demo"}} {
-		ac.Host, ac.Port, ac.Security = "127.0.0.1", s.Port, "tls"
-		if err := st.AddAccount(&ac); err != nil {
+	for _, account := range []store.Account{{Name: "Work", Kind: "work", Username: "work@demo"}, {Name: "Private", Kind: "private", Username: "private@demo"}} {
+		account.Host, account.Port, account.Security = "127.0.0.1", server.Port, "tls"
+		if err := storage.AddAccount(&account); err != nil {
 			return err
 		}
-		ac.SMTPHost, ac.SMTPPort, ac.SMTPSecurity, ac.FromName, ac.FromAddr = "127.0.0.1", smtp.Port, "tls", "Demo", ac.Kind+"@demo.example"
-		if err := st.SetSending(ac); err != nil {
+		account.SMTPHost, account.SMTPPort, account.SMTPSecurity, account.FromName, account.FromAddr = "127.0.0.1", smtp.Port, "tls", "Demo", account.Kind+"@demo.example"
+		if err := storage.SetSending(account); err != nil {
 			return err
 		}
 	}
@@ -240,8 +240,8 @@ func downloads() (string, error) {
 		return "", err
 	}
 	if runtime.GOOS == "linux" {
-		if b, err := exec.Command("xdg-user-dir", "DOWNLOAD").Output(); err == nil && filepath.IsAbs(strings.TrimSpace(string(b))) {
-			home = strings.TrimSpace(string(b))
+		if data, err := exec.Command("xdg-user-dir", "DOWNLOAD").Output(); err == nil && filepath.IsAbs(strings.TrimSpace(string(data))) {
+			home = strings.TrimSpace(string(data))
 			return home, os.MkdirAll(home, 0o755)
 		}
 	}
@@ -257,8 +257,8 @@ func openBrowser(url string) {
 	case "windows":
 		name, args = "rundll32", []string{"url.dll,FileProtocolHandler", url}
 	}
-	c := exec.Command(name, args...)
-	if c.Start() == nil {
-		go c.Wait()
+	command := exec.Command(name, args...)
+	if command.Start() == nil {
+		go command.Wait()
 	}
 }

@@ -29,16 +29,16 @@ func (m *Msg) Hidden() string {
 
 func unhide(addr string) string {
 	local, host, _ := strings.Cut(strings.ToLower(addr), "@")
-	at := strings.LastIndex(local, "_at_")
-	if !hiders[host] || at < 1 {
+	split := strings.LastIndex(local, "_at_")
+	if !hiders[host] || split < 1 {
 		return ""
 	}
 	// One or more random parts follow the domain: drop them until a real ending is last.
-	for parts := strings.Split(local[at+4:], "_"); len(parts) > 2; {
+	for parts := strings.Split(local[split+4:], "_"); len(parts) > 2; {
 		parts = parts[:len(parts)-1]
 		dom := strings.Join(parts, ".")
 		if _, known := publicsuffix.PublicSuffix(dom); known && !strings.Contains(dom, "..") {
-			return local[:at] + "@" + dom
+			return local[:split] + "@" + dom
 		}
 	}
 	return ""

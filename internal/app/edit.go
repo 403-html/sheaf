@@ -28,70 +28,70 @@ type EditView struct {
 }
 
 // edited checks a change. It also works if the sender has no mail left.
-func (a *App) edited(q RuleEdit) (r store.Rule, err error) {
+func (a *App) edited(edit RuleEdit) (rule store.Rule, err error) {
 	rules, err := a.st.Rules()
 	if err != nil {
-		return r, err
+		return rule, err
 	}
-	if i := slices.IndexFunc(rules, func(x store.Rule) bool { return x.ID == q.ID }); i >= 0 {
-		r = rules[i]
-	} else if q.ID != 0 {
-		return r, ErrStale
-	} else if r.Sender = strings.ToLower(strings.TrimSpace(q.Sender)); !strings.Contains(strings.Trim(r.Sender, "@"), "@") {
-		return r, errors.New("The address is not valid")
+	if i := slices.IndexFunc(rules, func(other store.Rule) bool { return other.ID == edit.ID }); i >= 0 {
+		rule = rules[i]
+	} else if edit.ID != 0 {
+		return rule, ErrStale
+	} else if rule.Sender = strings.ToLower(strings.TrimSpace(edit.Sender)); !strings.Contains(strings.Trim(rule.Sender, "@"), "@") {
+		return rule, errors.New("The address is not valid")
 	}
-	old, days, timed := strings.Fields(r.Pattern), 0, false
-	if days, timed = waits(q.Action); timed && days > maxDays {
-		return r, errors.New("Use 1 to 3650 days")
+	old, days, timed := strings.Fields(rule.Pattern), 0, false
+	if days, timed = waits(edit.Action); timed && days > maxDays {
+		return rule, errors.New("Use 1 to 3650 days")
 	}
-	group, sorts := strings.CutPrefix(q.Action, toGroup)
+	group, sorts := strings.CutPrefix(edit.Action, toGroup)
 	switch {
 	case timed:
 	case sorts:
 		if err := a.checkGroup(group); err != nil {
-			return r, err
+			return rule, err
 		}
-		q.Account = 0
-	case q.Action != "keep" && q.Action != "spam":
-		return r, errors.New("Unknown action")
+		edit.Account = 0
+	case edit.Action != "keep" && edit.Action != "spam":
+		return rule, errors.New("Unknown action")
 	}
-	if q.Account != 0 {
-		if _, err := a.account(q.Account); err != nil {
-			return r, err
+	if edit.Account != 0 {
+		if _, err := a.account(edit.Account); err != nil {
+			return rule, err
 		}
 	}
-	r.Account, r.Action = q.Account, q.Action
-	words := pattern.Typed(q.Pattern, old)
+	rule.Account, rule.Action = edit.Account, edit.Action
+	words := pattern.Typed(edit.Pattern, old)
 	// A saved rule for "all other mail" has no word, and that is right.
-	if others := strings.Join(words, " ") == pattern.Others && r.Pattern == pattern.Others; others && sorts {
+	if others := strings.Join(words, " ") == pattern.Others && rule.Pattern == pattern.Others; others && sorts {
 		words = []string{pattern.Rest}
 	} else if !others {
 		if err := pattern.Valid(words); err != nil {
-			return r, err
+			return rule, err
 		}
 	}
-	r.Pattern = strings.Join(words, " ")
-	if r.Action == "spam" && r.Pattern == pattern.Rest {
+	rule.Pattern = strings.Join(words, " ")
+	if rule.Action == "spam" && rule.Pattern == pattern.Rest {
 		accounts, err := a.st.Accounts()
 		if err != nil {
-			return r, err
+			return rule, err
 		}
-		if slices.ContainsFunc(addresses(accounts), func(x string) bool { return strings.EqualFold(x, r.Sender) }) {
-			return r, errors.New("This is your own address")
+		if slices.ContainsFunc(addresses(accounts), func(address string) bool { return strings.EqualFold(address, rule.Sender) }) {
+			return rule, errors.New("This is your own address")
 		}
 	}
-	return r, nil
+	return rule, nil
 }
 
-func (a *App) PreviewEdit(q RuleEdit) (*EditView, error) {
-	r, err := a.edited(q)
+func (a *App) PreviewEdit(edit RuleEdit) (*EditView, error) {
+	rule, err := a.edited(edit)
 	if err != nil {
 		return nil, err
 	}
-	if r.ID == 0 {
-		r.ID = draftID
+	if rule.ID == 0 {
+		rule.ID = draftID
 	}
-	rows, accounts, _, err := a.rowsWith(&r)
+	rows, accounts, _, err := a.rowsWith(&rule)
 	if err != nil {
 		return nil, err
 	}
@@ -99,47 +99,47 @@ func (a *App) PreviewEdit(q RuleEdit) (*EditView, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &EditView{Pattern: r.Pattern}
-	for _, ac := range accounts {
-		jobs, err := a.ruleJobs(ac, rows, r.ID)
+	view := &EditView{Pattern: rule.Pattern}
+	for _, account := range accounts {
+		jobs, err := a.ruleJobs(account, rows, rule.ID)
 		if err != nil {
 			return nil, err
 		}
-		for _, js := range jobs {
-			for _, j := range js {
-				for _, m := range j.msgs {
-					if movable(m, policy.KeepStarred()) {
-						v.Count++
+		for _, list := range jobs {
+			for _, job := range list {
+				for _, msg := range job.msgs {
+					if movable(msg, policy.KeepStarred()) {
+						view.Count++
 					}
 				}
 			}
 		}
 	}
-	return v, nil
+	return view, nil
 }
 
 // EditRule saves the change and runs the rule. Mails that it moved before stay there.
-func (a *App) EditRule(q RuleEdit) (*Result, error) {
+func (a *App) EditRule(edit RuleEdit) (*Result, error) {
 	defer a.begin()()
-	r, err := a.edited(q)
+	rule, err := a.edited(edit)
 	if err != nil {
 		return nil, err
 	}
-	return a.saveRule(r)
+	return a.saveRule(rule)
 }
 
-func (a *App) saveRule(r store.Rule) (*Result, error) {
-	if r.ID == 0 {
-		msgs, e1 := a.st.Messages(store.Inbox)
-		policy, e2 := a.st.Policy()
-		if err := errors.Join(e1, e2); err != nil {
+func (a *App) saveRule(rule store.Rule) (*Result, error) {
+	if rule.ID == 0 {
+		msgs, msgsErr := a.st.Messages(store.Inbox)
+		policy, policyErr := a.st.Policy()
+		if err := errors.Join(msgsErr, policyErr); err != nil {
 			return nil, err
 		}
-		if err := a.automate(r.Sender, msgs, policy); err != nil {
+		if err := a.automate(rule.Sender, msgs, policy); err != nil {
 			return nil, err
 		}
 	}
-	if err := a.st.SetRule(r); err != nil {
+	if err := a.st.SetRule(rule); err != nil {
 		return nil, err
 	}
 	if err := a.tidyRules(); err != nil {
@@ -150,16 +150,16 @@ func (a *App) saveRule(r store.Rule) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Errors: []string{}}
-	i := slices.IndexFunc(rules, func(x store.Rule) bool {
-		return x.Account == r.Account && x.Sender == r.Sender && x.Pattern == r.Pattern
+	i := slices.IndexFunc(rules, func(old store.Rule) bool {
+		return old.Account == rule.Account && old.Sender == rule.Sender && old.Pattern == rule.Pattern
 	})
 	if i < 0 {
 		return res, nil // a broader rule already does this
 	}
-	r.ID = rules[i].ID
-	for _, ac := range accounts {
-		if err := a.runRules(res, ac, rows, r.ID); err != nil {
-			res.Errors = append(res.Errors, ErrLater.Error(), ac.Name+": "+err.Error())
+	rule.ID = rules[i].ID
+	for _, account := range accounts {
+		if err := a.runRules(res, account, rows, rule.ID); err != nil {
+			res.Errors = append(res.Errors, ErrLater.Error(), account.Name+": "+err.Error())
 		}
 	}
 	return res, nil
@@ -168,14 +168,14 @@ func (a *App) saveRule(r store.Rule) (*Result, error) {
 // machine treats a sender as automated, because patterns only work on such mail.
 func machine(sender string, msgs []*classify.Msg, policy classify.Policy) (classify.Policy, []store.Mark) {
 	policy = maps.Clone(policy)
-	if b := policy["People"]; slices.Contains(b.Also, sender) {
-		b.Also = slices.DeleteFunc(slices.Clone(b.Also), func(e string) bool { return e == sender })
-		policy["People"] = b
+	if builtin := policy["People"]; slices.Contains(builtin.Also, sender) {
+		builtin.Also = slices.DeleteFunc(slices.Clone(builtin.Also), func(entry string) bool { return entry == sender })
+		policy["People"] = builtin
 	}
 	var marks []store.Mark
-	for _, m := range msgs {
-		if m.FromAddr == sender && policy.Person(m, false) {
-			marks = append(marks, store.Mark{Kind: m.Kind, Sender: sender, Mark: "automated"})
+	for _, msg := range msgs {
+		if msg.FromAddr == sender && policy.Person(msg, false) {
+			marks = append(marks, store.Mark{Kind: msg.Kind, Sender: sender, Mark: "automated"})
 		}
 	}
 	return policy, marks
@@ -201,27 +201,27 @@ type Swap struct {
 }
 
 // SwapRule checks the new rule first, so a mistake does not lose the old rule.
-func (a *App) SwapRule(q Swap) (*Result, error) {
+func (a *App) SwapRule(swap Swap) (*Result, error) {
 	defer a.begin()()
 	var save func() (*Result, error)
 	switch {
-	case q.Rule != nil:
-		q.Rule.ID = 0
-		r, err := a.edited(*q.Rule)
+	case swap.Rule != nil:
+		swap.Rule.ID = 0
+		rule, err := a.edited(*swap.Rule)
 		if err != nil {
 			return nil, err
 		}
-		save = func() (*Result, error) { return a.saveRule(r) }
-	case q.Sweep != nil:
-		q.Sweep.ID = 0
-		w, err := a.checkSweep(*q.Sweep)
+		save = func() (*Result, error) { return a.saveRule(rule) }
+	case swap.Sweep != nil:
+		swap.Sweep.ID = 0
+		sweep, err := a.checkSweep(*swap.Sweep)
 		if err != nil {
 			return nil, err
 		}
-		save = func() (*Result, error) { return a.makeSweep(w) }
-	case q.Word != "":
-		if q.Group != "Suspicious" {
-			if err := a.checkGroup(q.Group); err != nil {
+		save = func() (*Result, error) { return a.makeSweep(sweep) }
+	case swap.Word != "":
+		if swap.Group != "Suspicious" {
+			if err := a.checkGroup(swap.Group); err != nil {
 				return nil, err
 			}
 		}
@@ -229,37 +229,37 @@ func (a *App) SwapRule(q Swap) (*Result, error) {
 		if err != nil {
 			return nil, err
 		}
-		b := policy[q.Group]
-		if b.Also = slices.Clone(b.Also); !slices.Contains(b.Also, q.Word) {
-			b.Also = append(b.Also, q.Word)
+		builtin := policy[swap.Group]
+		if builtin.Also = slices.Clone(builtin.Also); !slices.Contains(builtin.Also, swap.Word) {
+			builtin.Also = append(builtin.Also, swap.Word)
 		}
-		if err := b.Check(q.Group); err != nil {
+		if err := builtin.Check(swap.Group); err != nil {
 			return nil, err
 		}
-		save = func() (*Result, error) { return &Result{Errors: []string{}}, a.st.SetBuiltin(q.Group, b) }
+		save = func() (*Result, error) { return &Result{Errors: []string{}}, a.st.SetBuiltin(swap.Group, builtin) }
 	default:
 		return nil, errors.New("Unknown rule")
 	}
-	if err := a.dropRule(q.Old); err != nil {
+	if err := a.dropRule(swap.Old); err != nil {
 		return nil, err
 	}
 	return save()
 }
 
 func (a *App) dropRule(key string) error {
-	rules, e1 := a.st.Rules()
-	sweeps, e3 := a.st.Sweeps()
-	if err := errors.Join(e1, e3); err != nil {
+	rules, rulesErr := a.st.Rules()
+	sweeps, sweepsErr := a.st.Sweeps()
+	if err := errors.Join(rulesErr, sweepsErr); err != nil {
 		return err
 	}
-	for _, r := range rules {
-		if fmt.Sprint("r", r.ID) == key {
-			return a.st.DeleteRule(r.ID)
+	for _, rule := range rules {
+		if fmt.Sprint("r", rule.ID) == key {
+			return a.st.DeleteRule(rule.ID)
 		}
 	}
-	for _, w := range sweeps {
-		if fmt.Sprint("s", w.ID) == key {
-			return a.st.DeleteSweep(w.ID)
+	for _, sweep := range sweeps {
+		if fmt.Sprint("s", sweep.ID) == key {
+			return a.st.DeleteSweep(sweep.ID)
 		}
 	}
 	return ErrStale

@@ -8,7 +8,7 @@ import (
 )
 
 func TestRich(t *testing.T) {
-	for in, want := range map[string]string{
+	for text, want := range map[string]string{
 		"**Hi** *you*":                   "<p><strong>Hi</strong> <em>you</em></p>",
 		"***both***":                     "<p><strong><em>both</em></strong></p>",
 		"*a **b** c*":                    "<p><em>a <strong>b</strong> c</em></p>",
@@ -23,20 +23,20 @@ func TestRich(t *testing.T) {
 		`\*no\*`:                         "<p>*no*</p>",
 		"zażółć **gęślą** jaźń":          "<p>zażółć <strong>gęślą</strong> jaźń</p>",
 	} {
-		if got, used := Rich(in); strings.TrimSpace(got) != want || !used {
-			t.Errorf("%q\n got %s\nwant %s", in, got, want)
+		if got, used := Rich(text); strings.TrimSpace(got) != want || !used {
+			t.Errorf("%q\n got %s\nwant %s", text, got, want)
 		}
 	}
 	// Normal text stays a plain mail.
-	for _, in := range []string{"Hi\n\n30. grudnia\n-- \nOla", "2*3*4 and 5 * 6 * 7", "a_b_c", "> **old**\n> - x", "see https://x.y/a*b", "[x](javascript:alert(1))", "**", "* ", "", "****", "`", "[]()", "*a", "<b>x</b>"} {
-		if h, used := Rich(in); used || strings.Contains(h, "javascript:alert(1)\"") {
-			t.Errorf("%q has formatting: %s", in, h)
+	for _, text := range []string{"Hi\n\n30. grudnia\n-- \nOla", "2*3*4 and 5 * 6 * 7", "a_b_c", "> **old**\n> - x", "see https://x.y/a*b", "[x](javascript:alert(1))", "**", "* ", "", "****", "`", "[]()", "*a", "<b>x</b>"} {
+		if host, used := Rich(text); used || strings.Contains(host, "javascript:alert(1)\"") {
+			t.Errorf("%q has formatting: %s", text, host)
 		}
 	}
 }
 
 func TestSource(t *testing.T) {
-	for in, want := range map[string]string{
+	for text, want := range map[string]string{
 		`<div>Hi <b>Ola</b>,</div><div><br></div><div>see <a href="https://x.y/a">this</a></div>`: "Hi **Ola**,\n\nsee [this](https://x.y/a)",
 		`<p>a<strong> b </strong>c</p><p>d<br>e</p>`:                                              "a **b** c\n\nd\ne",
 		`<ul><li>one</li><li><p>two</p></li></ul><ol><li>x</li><li>y</li></ol>`:                   "- one\n- two\n\n1. x\n2. y",
@@ -46,45 +46,45 @@ func TestSource(t *testing.T) {
 		`<b style="font-weight:normal">doc</b>`:                                                   "doc",
 		`<p><b>a<br>b</b></p>`:                                                                    "**a**\n**b**",
 	} {
-		if got, lost := (&Body{Text: "old", HTML: in}).Source(); got != want || lost {
-			t.Errorf("%s\n got %q\nwant %q", in, got, want)
+		if got, lost := (&Body{Text: "old", HTML: text}).Source(); got != want || lost {
+			t.Errorf("%s\n got %q\nwant %q", text, got, want)
 		}
 	}
-	if s, lost := (&Body{HTML: `<table><tr><td>a</td><td>b</td></tr></table><img src=x>`}).Source(); s != "a b" || !lost {
-		t.Errorf("%q %v", s, lost)
+	if text, lost := (&Body{HTML: `<table><tr><td>a</td><td>b</td></tr></table><img src=x>`}).Source(); text != "a b" || !lost {
+		t.Errorf("%q %v", text, lost)
 	}
 }
 
 func TestBuildRich(t *testing.T) {
 	src := "**Hi** Ola\n\n\n- a\n- b\n\n> old"
 	for _, files := range [][]File{nil, {{Name: "a.txt", Data: []byte("a")}}} {
-		m := &Mail{From: &mail.Address{Address: "a@b.c"}, To: []*mail.Address{{Address: "d@e.f"}}, Text: src, Files: files}
-		raw, err := m.Build(false)
-		b := ParseBody(raw)
-		if err != nil || !strings.Contains(string(raw), "multipart/alternative") || !strings.Contains(b.HTML, "<strong>Hi</strong>") || !strings.Contains(b.HTML, "border-left") || len(b.Files) != len(files) {
+		oneMail := &Mail{From: &mail.Address{Address: "a@b.c"}, To: []*mail.Address{{Address: "d@e.f"}}, Text: src, Files: files}
+		raw, err := oneMail.Build(false)
+		body := ParseBody(raw)
+		if err != nil || !strings.Contains(string(raw), "multipart/alternative") || !strings.Contains(body.HTML, "<strong>Hi</strong>") || !strings.Contains(body.HTML, "border-left") || len(body.Files) != len(files) {
 			t.Fatal(err, string(raw))
 		}
-		if s, lost := b.Source(); strings.ReplaceAll(s, "\r\n", "\n") != src || lost {
-			t.Fatalf("%q", s)
+		if text, lost := body.Source(); strings.ReplaceAll(text, "\r\n", "\n") != src || lost {
+			t.Fatalf("%q", text)
 		}
-		m.Plain = true
-		if raw, _ = m.Build(false); strings.Contains(string(raw), "text/html") {
+		oneMail.Plain = true
+		if raw, _ = oneMail.Build(false); strings.Contains(string(raw), "text/html") {
 			t.Fatal(string(raw))
 		}
-		m.Plain, m.Text = false, "Hi"
-		if raw, _ = m.Build(false); strings.Contains(string(raw), "text/html") {
+		oneMail.Plain, oneMail.Text = false, "Hi"
+		if raw, _ = oneMail.Build(false); strings.Contains(string(raw), "text/html") {
 			t.Fatal(string(raw))
 		}
 	}
 }
 
-func FuzzRich(f *testing.F) {
-	f.Add("**a *b* `c` [d](https://e.f) \\* ***")
-	f.Fuzz(func(t *testing.T, s string) {
-		h, _ := Rich(s)
-		if strings.Contains(h, "<script") {
-			t.Fatal(h)
+func FuzzRich(fuzz *testing.F) {
+	fuzz.Add("**a *b* `c` [d](https://e.f) \\* ***")
+	fuzz.Fuzz(func(t *testing.T, text string) {
+		host, _ := Rich(text)
+		if strings.Contains(host, "<script") {
+			t.Fatal(host)
 		}
-		(&Body{HTML: s, Text: "x"}).Source()
+		(&Body{HTML: text, Text: "x"}).Source()
 	})
 }

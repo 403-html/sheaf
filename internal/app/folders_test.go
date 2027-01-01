@@ -12,29 +12,29 @@ import (
 )
 
 func TestFolderEdit(t *testing.T) {
-	e := setup(t, imap.CapMove, imap.CapUIDPlus)
-	if err := e.srv.AddFolder("work", "Archive"); err != nil {
+	env := setup(t, imap.CapMove, imap.CapUIDPlus)
+	if err := env.srv.AddFolder("work", "Archive"); err != nil {
 		t.Fatal(err)
 	}
-	e.scan()
+	env.scan()
 	make := func(parent, name, want string) {
 		t.Helper()
-		if got, err := e.a.MakeFolder(FolderEdit{1, parent, name}); got != want || err != nil {
+		if got, err := env.a.MakeFolder(FolderEdit{1, parent, name}); got != want || err != nil {
 			t.Fatal(got, err)
 		}
 	}
 	make("", "Firma Ł&B", "Firma Ł&B")
 	make("Firma Ł&B", "2026", "Firma Ł&B/2026")
 	for _, bad := range []string{"", " ", "a/b", "INBOX", "x*", "firma ł&b"} {
-		if _, err := e.a.MakeFolder(FolderEdit{1, "", bad}); err == nil {
+		if _, err := env.a.MakeFolder(FolderEdit{1, "", bad}); err == nil {
 			t.Error("accepted", bad)
 		}
 	}
-	put := func(folder string, n int, m demo.Mail) {
+	put := func(folder string, count int, mail demo.Mail) {
 		t.Helper()
-		for i := range n {
-			m.Folder, m.From, m.Subject = folder, "Boss <boss@firm.example>", fmt.Sprintf("Plan %d", i)
-			if err := e.srv.Deliver("work", m); err != nil {
+		for i := range count {
+			mail.Folder, mail.From, mail.Subject = folder, "Boss <boss@firm.example>", fmt.Sprintf("Plan %d", i)
+			if err := env.srv.Deliver("work", mail); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -43,25 +43,25 @@ func TestFolderEdit(t *testing.T) {
 	put("Firma Ł&B", 1, demo.Mail{Flagged: true})
 	put("Firma Ł&B", 1, demo.Mail{NoID: true})
 	put("Firma Ł&B/2026", 2, demo.Mail{})
-	e.scan()
+	env.scan()
 
 	// The server deletes the mail with its folder, so only an empty folder can go.
-	ac, _ := e.a.account(1)
-	s, release, err := e.a.lease(ac)
+	account, _ := env.a.account(1)
+	session, release, err := env.a.lease(account)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if err := s.RemoveFolder("Firma Ł&B"); !errors.Is(err, mailbox.ErrFolderParent) {
+	if err := session.RemoveFolder("Firma Ł&B"); !errors.Is(err, mailbox.ErrFolderParent) {
 		t.Fatal(err)
 	}
-	if err := s.RemoveFolder("Firma Ł&B/2026"); !errors.Is(err, mailbox.ErrFolderFull) {
+	if err := session.RemoveFolder("Firma Ł&B/2026"); !errors.Is(err, mailbox.ErrFolderFull) {
 		t.Fatal(err)
 	}
-	e.count("work", "Firma Ł&B", 5)
-	e.count("work", "Firma Ł&B/2026", 2)
+	env.count("work", "Firma Ł&B", 5)
+	env.count("work", "Firma Ł&B/2026", 2)
 	make("", "Empty", "Empty")
-	if err := s.RemoveFolder("Empty"); err != nil || s.Exists("Empty") == nil {
+	if err := session.RemoveFolder("Empty"); err != nil || session.Exists("Empty") == nil {
 		t.Fatal(err)
 	}
 }

@@ -34,19 +34,19 @@ type live struct {
 
 const liveBase = 1 << 40 // far above the database IDs
 
-func (l *live) add(it *Item) {
+func (l *live) add(item *Item) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.ids == nil || len(l.ids) > 20000 {
 		l.ids, l.items = map[string]int64{}, map[int64]*Item{}
 	}
-	k := fmt.Sprintf("%d\n%s\n%d\n%d", it.Account, it.msg.Folder, it.msg.UIDValidity, it.msg.UID)
-	if l.ids[k] == 0 {
+	key := fmt.Sprintf("%d\n%s\n%d\n%d", item.Account, item.msg.Folder, item.msg.UIDValidity, item.msg.UID)
+	if l.ids[key] == 0 {
 		l.next++
-		l.ids[k] = liveBase + l.next
+		l.ids[key] = liveBase + l.next
 	}
-	it.ID = l.ids[k]
-	l.items[it.ID] = it
+	item.ID = l.ids[key]
+	l.items[item.ID] = item
 }
 
 func (l *live) get(id int64) *Item { l.mu.Lock(); defer l.mu.Unlock(); return l.items[id] }
@@ -55,114 +55,114 @@ func (l *live) get(id int64) *Item { l.mu.Lock(); defer l.mu.Unlock(); return l.
 func (l *live) forget(acct int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for k, id := range l.ids {
-		if it := l.items[id]; it != nil && it.Account == acct {
+	for key, id := range l.ids {
+		if item := l.items[id]; item != nil && item.Account == acct {
 			delete(l.items, id)
-			delete(l.ids, k)
+			delete(l.ids, key)
 		}
 	}
 }
 
-func (l *live) flag(ids []int64, seen, on bool) {
+func (l *live) flag(ids []int64, seen, isOn bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, id := range ids {
 		if old := l.items[id]; old != nil {
-			it := *old // others may read the old value
+			item := *old // others may read the old value
 			if seen {
-				it.Seen = on
+				item.Seen = isOn
 			} else {
-				it.Flagged = on
+				item.Flagged = isOn
 			}
-			l.items[id] = &it
+			l.items[id] = &item
 		}
 	}
 }
 
-func (a *App) item(ix *index, id int64) *Item {
+func (a *App) item(all *index, id int64) *Item {
 	if id > liveBase {
 		return a.live.get(id)
 	}
-	return ix.byID[id]
+	return all.byID[id]
 }
 
-func folderOf(it *Item) string {
-	return cmp.Or(it.msg.Folder, mailbox.Inbox)
+func folderOf(item *Item) string {
+	return cmp.Or(item.msg.Folder, mailbox.Inbox)
 }
 
-func (a *App) saveFolders(ac store.Account, s *mailbox.Session, spam, filed []string) error {
-	roles, err := s.Roles()
+func (a *App) saveFolders(account store.Account, session *mailbox.Session, spam, filed []string) error {
+	roles, err := session.Roles()
 	if err != nil {
 		return err
 	}
 	list := []store.Folder{}
-	for _, r := range roles {
-		f := store.Folder{Name: r.Name, Role: r.Role, Local: slices.Contains(filed, r.Name)}
-		if f.Role == "spam" {
-			f.Role = ""
+	for _, role := range roles {
+		folder := store.Folder{Name: role.Name, Role: role.Role, Local: slices.Contains(filed, role.Name)}
+		if folder.Role == "spam" {
+			folder.Role = ""
 		}
-		if f.Name == ac.Archive {
-			f.Role = "archive"
+		if folder.Name == account.Archive {
+			folder.Role = "archive"
 		}
-		for _, n := range spam {
-			if n == f.Name {
-				f.Role = "spam"
+		for _, file := range spam {
+			if file == folder.Name {
+				folder.Role = "spam"
 			}
 		}
-		list = append(list, f)
+		list = append(list, folder)
 	}
-	return a.st.SaveFolderList(ac.ID, list)
+	return a.st.SaveFolderList(account.ID, list)
 }
 
 // Folder reads one page of any folder. Nothing is stored.
 func (a *App) Folder(acct int64, name, query string, offset int) (*Page, error) {
-	ix, err := a.indexed()
+	index, err := a.indexed()
 	if err != nil {
 		return nil, err
 	}
-	ac, err := a.account(acct)
+	account, err := a.account(acct)
 	if err != nil {
 		return nil, err
 	}
 	role := ""
-	for _, f := range ac.Folders {
-		if f.Name == name {
-			role = f.Role
+	for _, folder := range account.Folders {
+		if folder.Name == name {
+			role = folder.Role
 		}
 	}
-	p := &Page{Items: []*Item{}}
+	found := &Page{Items: []*Item{}}
 	var msgs []*classify.Msg
 	a.reader.mu.Lock()
-	err = a.use(acct, func(s *mailbox.Session) (err error) {
-		msgs, p.Total, err = s.Page(name, query, offset, pageOf)
+	err = a.use(acct, func(session *mailbox.Session) (err error) {
+		msgs, found.Total, err = session.Page(name, query, offset, pageOf)
 		return
 	})
 	a.reader.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range msgs {
-		p.Items = append(p.Items, a.liveItem(ix, ac, role, m))
+	for _, msg := range msgs {
+		found.Items = append(found.Items, a.liveItem(index, account, role, msg))
 	}
-	return p, nil
+	return found, nil
 }
 
-func (a *App) liveItem(ix *index, ac store.Account, role string, m *classify.Msg) *Item {
-	m.Kind, m.Account = ac.Kind, ac.ID
-	it := &Item{Account: ac.ID, Group: Other, Name: m.FromName, Addr: m.FromAddr, Real: m.Hidden(), Subject: m.Subject, Date: m.Date, Seen: m.Seen, Flagged: m.Flagged, Mine: role == "sent", msg: m}
+func (a *App) liveItem(all *index, account store.Account, role string, msg *classify.Msg) *Item {
+	msg.Kind, msg.Account = account.Kind, account.ID
+	item := &Item{Account: account.ID, Group: Other, Name: msg.FromName, Addr: msg.FromAddr, Real: msg.Hidden(), Subject: msg.Subject, Date: msg.Date, Seen: msg.Seen, Flagged: msg.Flagged, Mine: role == "sent", msg: msg}
 	if role == "sent" || role == "drafts" {
-		it.Name = m.To
+		item.Name = msg.To
 	} else {
-		it.Warn = strings.Join(ix.known.Suspicious(m), ". ")
-		if role == "spam" && it.Warn == "" {
-			it.Warn = "This mail is in a spam folder"
+		item.Warn = strings.Join(all.known.Suspicious(msg), ". ")
+		if role == "spam" && item.Warn == "" {
+			item.Warn = "This mail is in a spam folder"
 		}
-		if it.Warn == "" {
-			it.Unsub = unsubOf(m, Other)
+		if item.Warn == "" {
+			item.Unsub = unsubOf(msg, Other)
 		}
 	}
-	a.live.add(it)
-	return it
+	a.live.add(item)
+	return item
 }
 
 // ---- send ----
@@ -187,14 +187,14 @@ func guessSMTP(imap string) (host string, port int, security string) {
 }
 
 // sending fills the gaps for accounts from older versions.
-func sending(ac store.Account) store.Account {
-	if ac.SMTPHost == "" {
-		ac.SMTPHost, ac.SMTPPort, ac.SMTPSecurity = guessSMTP(ac.Host)
+func sending(account store.Account) store.Account {
+	if account.SMTPHost == "" {
+		account.SMTPHost, account.SMTPPort, account.SMTPSecurity = guessSMTP(account.Host)
 	}
-	if ac.FromAddr == "" && strings.Contains(ac.Username, "@") {
-		ac.FromAddr = ac.Username
+	if account.FromAddr == "" && strings.Contains(account.Username, "@") {
+		account.FromAddr = account.Username
 	}
-	return ac
+	return account
 }
 
 // RenameAccount changes only the name that the page shows.
@@ -213,16 +213,16 @@ func (a *App) RenameAccount(id int64, name string) error {
 	return a.st.RenameAccount(id, name)
 }
 
-func (a *App) SetSending(n store.Account) error {
+func (a *App) SetSending(account store.Account) error {
 	defer a.begin()()
-	n.SMTPHost, n.FromAddr, n.FromName = strings.ToLower(strings.TrimSpace(n.SMTPHost)), strings.TrimSpace(n.FromAddr), strings.TrimSpace(n.FromName)
-	if _, err := mail.ParseAddress(n.FromAddr); err != nil {
+	account.SMTPHost, account.FromAddr, account.FromName = strings.ToLower(strings.TrimSpace(account.SMTPHost)), strings.TrimSpace(account.FromAddr), strings.TrimSpace(account.FromName)
+	if _, err := mail.ParseAddress(account.FromAddr); err != nil {
 		return errors.New("Your address is not valid")
 	}
-	if n.SMTPHost == "" || strings.ContainsAny(n.SMTPHost, "/: \t") || n.SMTPPort < 1 || n.SMTPPort > 65535 || n.SMTPSecurity != "tls" && n.SMTPSecurity != "starttls" {
+	if account.SMTPHost == "" || strings.ContainsAny(account.SMTPHost, "/: \t") || account.SMTPPort < 1 || account.SMTPPort > 65535 || account.SMTPSecurity != "tls" && account.SMTPSecurity != "starttls" {
 		return errors.New("The SMTP server is not valid")
 	}
-	return a.st.SetSending(n)
+	return a.st.SetSending(account)
 }
 
 type Draft struct {
@@ -249,102 +249,102 @@ type Sent struct {
 const maxFiles = 20 << 20
 
 // compose makes the mail. It returns the old draft that this mail replaces, if any.
-func keepFiles(m *mailbox.Mail, b *mailbox.Body, keep []int) error {
+func keepFiles(mail *mailbox.Mail, body *mailbox.Body, keep []int) error {
 	for _, i := range keep {
-		if b.Cut || i < 0 || i >= len(b.Files) {
+		if body.Cut || i < 0 || i >= len(body.Files) {
 			return errors.New("A file of the old mail is missing")
 		}
-		m.Files = append(m.Files, b.Files[i])
+		mail.Files = append(mail.Files, body.Files[i])
 	}
 	return nil
 }
 
-func (a *App) compose(d Draft, draft bool) (ac store.Account, m *mailbox.Mail, old *Item, err error) {
-	if ac, err = a.account(d.Account); err != nil {
+func (a *App) compose(source Draft, draft bool) (account store.Account, built *mailbox.Mail, old *Item, err error) {
+	if account, err = a.account(source.Account); err != nil {
 		return
 	}
-	ac = sending(ac)
-	m = &mailbox.Mail{From: &mail.Address{Name: ac.FromName, Address: ac.FromAddr}, Subject: d.Subject, Text: d.Text}
-	if ac.FromAddr == "" {
-		return ac, nil, nil, errors.New("Set your address in Accounts first")
+	account = sending(account)
+	built = &mailbox.Mail{From: &mail.Address{Name: account.FromName, Address: account.FromAddr}, Subject: source.Subject, Text: source.Text}
+	if account.FromAddr == "" {
+		return account, nil, nil, errors.New("Set your address in Accounts first")
 	}
-	for _, f := range []struct {
+	for _, field := range []struct {
 		in  string
 		out *[]*mail.Address
-	}{{d.To, &m.To}, {d.Cc, &m.Cc}, {d.Bcc, &m.Bcc}} {
-		in := strings.Trim(strings.ReplaceAll(f.in, ";", ","), " ,")
-		if in == "" {
+	}{{source.To, &built.To}, {source.Cc, &built.Cc}, {source.Bcc, &built.Bcc}} {
+		input := strings.Trim(strings.ReplaceAll(field.in, ";", ","), " ,")
+		if input == "" {
 			continue
 		}
-		if *f.out, err = mail.ParseAddressList(in); err != nil {
-			return ac, nil, nil, fmt.Errorf("This address is not valid: %s", in)
+		if *field.out, err = mail.ParseAddressList(input); err != nil {
+			return account, nil, nil, fmt.Errorf("This address is not valid: %s", input)
 		}
 	}
-	if len(m.To) == 0 && !draft {
-		return ac, nil, nil, errors.New("Add an address")
+	if len(built.To) == 0 && !draft {
+		return account, nil, nil, errors.New("Add an address")
 	}
-	if d.Draft != 0 {
-		it, b, err := a.Read(d.Draft)
+	if source.Draft != 0 {
+		item, body, err := a.Read(source.Draft)
 		if err != nil {
-			return ac, nil, nil, err
+			return account, nil, nil, err
 		}
-		if it.Account != ac.ID || folderOf(it) != roleFolder(ac, "drafts") {
-			return ac, nil, nil, errors.New("This mail is not a draft")
+		if item.Account != account.ID || folderOf(item) != roleFolder(account, "drafts") {
+			return account, nil, nil, errors.New("This mail is not a draft")
 		}
-		old, m.InReplyTo, m.References = it, b.InReplyTo, b.References
-		if err = keepFiles(m, b, d.Keep); err != nil {
-			return ac, nil, nil, err
+		old, built.InReplyTo, built.References = item, body.InReplyTo, body.References
+		if err = keepFiles(built, body, source.Keep); err != nil {
+			return account, nil, nil, err
 		}
 	}
-	if len(d.Take) > 0 {
-		_, b, err := a.Read(d.Forward)
+	if len(source.Take) > 0 {
+		_, body, err := a.Read(source.Forward)
 		if err != nil {
-			return ac, nil, nil, err
+			return account, nil, nil, err
 		}
-		if err = keepFiles(m, b, d.Take); err != nil {
-			return ac, nil, nil, err
+		if err = keepFiles(built, body, source.Take); err != nil {
+			return account, nil, nil, err
 		}
 	}
-	m.Files = append(m.Files, d.Files...)
+	built.Files = append(built.Files, source.Files...)
 	size := 0
-	for _, f := range m.Files {
-		size += len(f.Data)
+	for _, file := range built.Files {
+		size += len(file.Data)
 	}
 	if size > maxFiles {
-		return ac, nil, nil, errors.New("The files are too big. The limit is 20 MB")
+		return account, nil, nil, errors.New("The files are too big. The limit is 20 MB")
 	}
-	if d.ReplyTo != 0 {
+	if source.ReplyTo != 0 {
 		// If the first mail is gone, the reply still goes out, without a thread.
-		if _, b, err := a.Read(d.ReplyTo); err == nil {
-			m.InReplyTo, m.References = b.MessageID, b.References
+		if _, body, err := a.Read(source.ReplyTo); err == nil {
+			built.InReplyTo, built.References = body.MessageID, body.References
 		}
 	}
-	return ac, m, old, nil
+	return account, built, old, nil
 }
 
-func roleFolder(ac store.Account, role string) string {
-	for _, f := range ac.Folders {
-		if f.Role == role {
-			return f.Name
+func roleFolder(account store.Account, role string) string {
+	for _, folder := range account.Folders {
+		if folder.Role == role {
+			return folder.Name
 		}
 	}
 	return ""
 }
 
-func (a *App) Send(d Draft) (*Sent, error) {
-	ac, m, old, err := a.compose(d, false)
+func (a *App) Send(draft Draft) (*Sent, error) {
+	account, mail, old, err := a.compose(draft, false)
 	if err != nil {
 		return nil, err
 	}
-	return a.deliver(ac, m, old)
+	return a.deliver(account, mail, old)
 }
 
-func (a *App) deliver(ac store.Account, m *mailbox.Mail, old *Item) (*Sent, error) {
-	res, err := a.send(ac, m)
+func (a *App) deliver(account store.Account, mail *mailbox.Mail, old *Item) (*Sent, error) {
+	res, err := a.send(account, mail)
 	if err == nil {
 		var to []Contact
-		for _, p := range slices.Concat(m.To, m.Cc, m.Bcc) {
-			to = append(to, Contact{p.Name, p.Address})
+		for _, address := range slices.Concat(mail.To, mail.Cc, mail.Bcc) {
+			to = append(to, Contact{address.Name, address.Address})
 		}
 		a.remember(to)
 	}
@@ -355,28 +355,28 @@ func (a *App) deliver(ac store.Account, m *mailbox.Mail, old *Item) (*Sent, erro
 }
 
 // SaveDraft stores the mail in the drafts folder of the server. The old copy goes to the trash.
-func (a *App) SaveDraft(d Draft) (*Sent, error) {
-	ac, m, old, err := a.compose(d, true)
+func (a *App) SaveDraft(draft Draft) (*Sent, error) {
+	account, mail, old, err := a.compose(draft, true)
 	if err != nil {
 		return nil, err
 	}
-	folder := roleFolder(ac, "drafts")
+	folder := roleFolder(account, "drafts")
 	if folder == "" {
 		return nil, errors.New("This account has no drafts folder")
 	}
-	raw, err := m.Build(true)
+	raw, err := mail.Build(true)
 	if err != nil {
 		return nil, err
 	}
 	a.reader.mu.Lock()
 	var saveErr error
 	var valid, uid uint32
-	err = a.use(ac.ID, func(s *mailbox.Session) error {
-		if err := s.Ping(); err != nil {
+	err = a.use(account.ID, func(session *mailbox.Session) error {
+		if err := session.Ping(); err != nil {
 			return err // a new connection, and then one more try
 		}
-		if valid, uid, saveErr = s.Save(folder, raw, true); saveErr == nil && uid == 0 {
-			valid, uid, _ = s.Locate(folder, m.ID)
+		if valid, uid, saveErr = session.Save(folder, raw, true); saveErr == nil && uid == 0 {
+			valid, uid, _ = session.Locate(folder, mail.ID)
 		}
 		return nil
 	})
@@ -386,9 +386,9 @@ func (a *App) SaveDraft(d Draft) (*Sent, error) {
 	}
 	res := &Sent{}
 	if uid != 0 {
-		it := &Item{Account: ac.ID, Group: Other, Subject: m.Subject, Date: time.Now().Unix(), Seen: true, msg: &classify.Msg{Account: ac.ID, Folder: folder, UIDValidity: valid, UID: uid}}
-		a.live.add(it)
-		res.Draft = it.ID
+		item := &Item{Account: account.ID, Group: Other, Subject: mail.Subject, Date: time.Now().Unix(), Seen: true, msg: &classify.Msg{Account: account.ID, Folder: folder, UIDValidity: valid, UID: uid}}
+		a.live.add(item)
+		res.Draft = item.ID
 	}
 	if old != nil && a.drop(old) != nil {
 		res.Note = "Saved, but the old draft is still there"
@@ -398,60 +398,62 @@ func (a *App) SaveDraft(d Draft) (*Sent, error) {
 
 // DropDraft moves a draft to the trash.
 func (a *App) DropDraft(id int64) error {
-	it, _, err := a.Read(id)
+	item, _, err := a.Read(id)
 	if err != nil {
 		return err
 	}
-	ac, err := a.account(it.Account)
+	account, err := a.account(item.Account)
 	if err != nil {
 		return err
 	}
-	if folderOf(it) != roleFolder(ac, "drafts") {
+	if folderOf(item) != roleFolder(account, "drafts") {
 		return errors.New("This mail is not a draft")
 	}
-	return a.drop(it)
+	return a.drop(item)
 }
 
-func (a *App) drop(it *Item) error {
+func (a *App) drop(item *Item) error {
 	a.reader.mu.Lock()
 	defer a.reader.mu.Unlock()
-	return a.use(it.Account, func(s *mailbox.Session) error { return s.Drop(folderOf(it), it.msg.UIDValidity, it.msg.UID) })
+	return a.use(item.Account, func(session *mailbox.Session) error {
+		return session.Drop(folderOf(item), item.msg.UIDValidity, item.msg.UID)
+	})
 }
 
-func (a *App) smtp(ac store.Account, pw string) mailbox.Config {
-	sec := ac.SMTPSecurity
+func (a *App) smtp(account store.Account, password string) mailbox.Config {
+	sec := account.SMTPSecurity
 	if a.insecure {
 		sec = "insecure"
 	}
-	return mailbox.Config{Host: ac.SMTPHost, Port: ac.SMTPPort, Security: sec, Username: ac.Username, Password: pw}
+	return mailbox.Config{Host: account.SMTPHost, Port: account.SMTPPort, Security: sec, Username: account.Username, Password: password}
 }
 
-func (a *App) send(ac store.Account, m *mailbox.Mail) (*Sent, error) {
-	raw, err := m.Build(false)
+func (a *App) send(account store.Account, mail *mailbox.Mail) (*Sent, error) {
+	raw, err := mail.Build(false)
 	if err != nil {
 		return nil, err
 	}
-	pw, err := a.secrets.Get(secretKey(ac))
+	password, err := a.secrets.Get(secretKey(account))
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the saved password: %w", err)
 	}
-	if err := mailbox.Send(a.smtp(ac, pw), m, raw); err != nil {
+	if err := mailbox.Send(a.smtp(account, password), mail, raw); err != nil {
 		return nil, fmt.Errorf("Not sent: %w", err)
 	}
 	// From here the mail is out. A failure must not look like "not sent".
-	folder := roleFolder(ac, "sent")
+	folder := roleFolder(account, "sent")
 	a.reader.mu.Lock()
 	defer a.reader.mu.Unlock()
 	saved := false
 	var saveErr error
-	err = a.use(ac.ID, func(s *mailbox.Session) error {
-		if err := s.Ping(); err != nil && !saved {
+	err = a.use(account.ID, func(session *mailbox.Session) error {
+		if err := session.Ping(); err != nil && !saved {
 			return err
 		}
-		if s.Gmail() {
+		if session.Gmail() {
 			saved = true
 		} else if folder != "" && !saved {
-			_, _, saveErr = s.Save(folder, raw, false) // no second try: it could save two copies
+			_, _, saveErr = session.Save(folder, raw, false) // no second try: it could save two copies
 			saved = saveErr == nil
 		}
 		return nil
@@ -474,73 +476,73 @@ type Unsub struct {
 }
 
 // unsubOf reads the header. Senders that look fake never get a button.
-func unsubOf(m *classify.Msg, group int) *Unsub {
-	if group == Suspicious || m.DMARCFail {
+func unsubOf(msg *classify.Msg, group int) *Unsub {
+	if group == Suspicious || msg.DMARCFail {
 		return nil
 	}
 	var web, mailto string
-	for _, p := range strings.Split(m.Unsub, "<") {
-		t, _, ok := strings.Cut(p, ">")
-		if t = strings.TrimSpace(t); !ok {
+	for _, entry := range strings.Split(msg.Unsub, "<") {
+		target, _, ok := strings.Cut(entry, ">")
+		if target = strings.TrimSpace(target); !ok {
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(t), "mailto:") && mailto == "" {
-			mailto = t
-		} else if mailbox.WebLink(t) && (web == "" || strings.HasPrefix(web, "http:")) {
-			web = t
+		if strings.HasPrefix(strings.ToLower(target), "mailto:") && mailto == "" {
+			mailto = target
+		} else if mailbox.WebLink(target) && (web == "" || strings.HasPrefix(web, "http:")) {
+			web = target
 		}
 	}
 	// A verified sender is a real company. All other spam only learns that you exist.
-	u := &Unsub{Risky: group == Spam && !m.AuthPass}
+	unsub := &Unsub{Risky: group == Spam && !msg.AuthPass}
 	switch {
-	case web != "" && m.UnsubPost && strings.HasPrefix(web, "https:"):
-		u.Method, u.target = "post", web
+	case web != "" && msg.UnsubPost && strings.HasPrefix(web, "https:"):
+		unsub.Method, unsub.target = "post", web
 	case mailto != "":
-		u.Method, u.target = "mail", mailto
+		unsub.Method, unsub.target = "mail", mailto
 	case web != "":
-		u.Method, u.target, u.URL = "link", web, web
+		unsub.Method, unsub.target, unsub.URL = "link", web, web
 	default:
 		return nil
 	}
-	if p, err := url.Parse(u.target); err == nil {
-		u.Host = p.Hostname()
-		if u.Method == "mail" {
-			u.Host = p.Opaque[strings.LastIndex(p.Opaque, "@")+1:]
+	if link, err := url.Parse(unsub.target); err == nil {
+		unsub.Host = link.Hostname()
+		if unsub.Method == "mail" {
+			unsub.Host = link.Opaque[strings.LastIndex(link.Opaque, "@")+1:]
 		}
 	}
-	return u
+	return unsub
 }
 
 // UnsubFor also uses a link from the text of an open mail.
-func UnsubFor(it *Item, b *mailbox.Body) *Unsub {
-	if it.Unsub != nil || b.Unsub == "" || it.Warn != "" || it.fake {
-		return it.Unsub
+func UnsubFor(item *Item, body *mailbox.Body) *Unsub {
+	if item.Unsub != nil || body.Unsub == "" || item.Warn != "" || item.fake {
+		return item.Unsub
 	}
-	m := *it.msg
-	m.Unsub, m.UnsubPost = "<"+b.Unsub+">", false
-	return unsubOf(&m, it.Group)
+	msg := *item.msg
+	msg.Unsub, msg.UnsubPost = "<"+body.Unsub+">", false
+	return unsubOf(&msg, item.Group)
 }
 
 // findSpamLinks reads the newest spam mail of each sender that has no
 // unsubscribe header, and looks for a link in the text.
-func (a *App) findSpamLinks(ac store.Account, s *mailbox.Session) error {
+func (a *App) findSpamLinks(account store.Account, session *mailbox.Session) error {
 	spam, err := a.st.Messages(store.Spam)
 	if err != nil {
 		return err
 	}
 	seen := map[string]bool{}
-	n := 0
-	for _, m := range spam { // newest first
-		if m.Account != ac.ID || seen[m.FromAddr] {
+	total := 0
+	for _, msg := range spam { // newest first
+		if msg.Account != account.ID || seen[msg.FromAddr] {
 			continue
 		}
-		seen[m.FromAddr] = true
-		if m.Unsub != "" || m.DMARCFail || n >= 50 {
+		seen[msg.FromAddr] = true
+		if msg.Unsub != "" || msg.DMARCFail || total >= 50 {
 			continue
 		}
-		n++
-		a.say("%s: looking for unsubscribe links in spam", ac.Name)
-		b, err := s.Read(m.Folder, m.UIDValidity, m.UID)
+		total++
+		a.say("%s: looking for unsubscribe links in spam", account.Name)
+		body, err := session.Read(msg.Folder, msg.UIDValidity, msg.UID)
 		if errors.Is(err, mailbox.ErrGone) {
 			continue
 		}
@@ -548,14 +550,14 @@ func (a *App) findSpamLinks(ac store.Account, s *mailbox.Session) error {
 			return err
 		}
 		link := "-"
-		if b.Unsub != "" {
-			link = "<" + b.Unsub + ">"
+		if body.Unsub != "" {
+			link = "<" + body.Unsub + ">"
 		}
-		if err := a.st.SetUnsub(m.ID, link); err != nil {
+		if err := a.st.SetUnsub(msg.ID, link); err != nil {
 			return err
 		}
 	}
-	if n > 0 {
+	if total > 0 {
 		a.rev.Add(1)
 	}
 	return nil
@@ -583,7 +585,7 @@ const leaveTime = 3 * 24 * 3600
 
 // Unsubscribable lists the senders that you can leave and did not leave yet.
 func (a *App) Unsubscribable() ([]*Leave, error) {
-	ix, err := a.indexed()
+	index, err := a.indexed()
 	if err != nil {
 		return nil, err
 	}
@@ -595,59 +597,59 @@ func (a *App) Unsubscribable() ([]*Leave, error) {
 	if err != nil {
 		return nil, err
 	}
-	by := map[string]*Leave{}
+	bySender := map[string]*Leave{}
 	out := []*Leave{}
-	for _, it := range ix.items {
-		k := it.msg.Kind + "\n" + it.Addr
-		if it.Group == Suspicious {
+	for _, item := range index.items {
+		key := item.msg.Kind + "\n" + item.Addr
+		if item.Group == Suspicious {
 			continue
 		}
-		l := by[k]
-		if l == nil {
-			l = &Leave{Kind: it.msg.Kind, Name: it.Name, Sender: it.Addr, Real: it.Real, Inbox: map[int64]int{}, Spam: map[int64]int{}, IDs: map[int64][]int64{}, Mails: map[int64]*Item{}}
-			by[k] = l
-			out = append(out, l)
+		leave := bySender[key]
+		if leave == nil {
+			leave = &Leave{Kind: item.msg.Kind, Name: item.Name, Sender: item.Addr, Real: item.Real, Inbox: map[int64]int{}, Spam: map[int64]int{}, IDs: map[int64][]int64{}, Mails: map[int64]*Item{}}
+			bySender[key] = leave
+			out = append(out, leave)
 		}
-		if it.Unsub != nil && (l.Unsub == nil || l.Unsub.Risky && !it.Unsub.Risky) {
-			l.Unsub, l.ID = it.Unsub, it.ID
+		if item.Unsub != nil && (leave.Unsub == nil || leave.Unsub.Risky && !item.Unsub.Risky) {
+			leave.Unsub, leave.ID = item.Unsub, item.ID
 		}
-		if it.Group != Protected && !it.Flagged && policy.Locked(it.msg) == "" {
-			l.IDs[it.Account] = append(l.IDs[it.Account], it.ID)
+		if item.Group != Protected && !item.Flagged && policy.Locked(item.msg) == "" {
+			leave.IDs[item.Account] = append(leave.IDs[item.Account], item.ID)
 		}
-		if l.Mail == nil || it.Date > l.Mail.Date {
-			l.Mail = it
+		if leave.Mail == nil || item.Date > leave.Mail.Date {
+			leave.Mail = item
 		}
-		if last := l.Mails[it.Account]; last == nil || it.Date > last.Date {
-			l.Mails[it.Account] = it
+		if last := leave.Mails[item.Account]; last == nil || item.Date > last.Date {
+			leave.Mails[item.Account] = item
 		}
-		if it.Group == Spam {
-			l.Spam[it.Account]++
+		if item.Group == Spam {
+			leave.Spam[item.Account]++
 		} else {
-			l.Inbox[it.Account]++
+			leave.Inbox[item.Account]++
 		}
 	}
 	keep := out[:0]
-	for _, l := range out {
-		at, left := done[l.Kind+"\n"+l.Sender]
-		l.Still = left && l.Mail.Date > at+leaveTime
-		if l.Unsub != nil && (!left || l.Still) {
-			keep = append(keep, l)
+	for _, leave := range out {
+		leftAt, left := done[leave.Kind+"\n"+leave.Sender]
+		leave.Still = left && leave.Mail.Date > leftAt+leaveTime
+		if leave.Unsub != nil && (!left || leave.Still) {
+			keep = append(keep, leave)
 		}
 	}
-	size := func(l *Leave) (n int) {
-		for _, c := range l.Inbox {
-			n += c
+	size := func(leave *Leave) (total int) {
+		for _, number := range leave.Inbox {
+			total += number
 		}
-		for _, c := range l.Spam {
-			n += c
+		for _, number := range leave.Spam {
+			total += number
 		}
 		return
 	}
-	sort.SliceStable(keep, func(i, j int) bool {
-		if keep[i].Unsub.Risky != keep[j].Unsub.Risky {
+	sort.SliceStable(keep, func(i, other int) bool {
+		if keep[i].Unsub.Risky != keep[other].Unsub.Risky {
 			return !keep[i].Unsub.Risky
 		}
-		return size(keep[i]) > size(keep[j])
+		return size(keep[i]) > size(keep[other])
 	})
 	return keep, nil
 }
@@ -655,36 +657,36 @@ func (a *App) Unsubscribable() ([]*Leave, error) {
 // Unsubscribe leaves the sender of one mail. For a link, the browser opened it
 // already, so this only remembers it. The target always comes from the mail.
 func (a *App) Unsubscribe(id int64, risk bool) error {
-	it, b, err := a.Read(id)
+	item, body, err := a.Read(id)
 	if err != nil {
 		return err
 	}
-	u := UnsubFor(it, b)
-	if u == nil {
+	unsub := UnsubFor(item, body)
+	if unsub == nil {
 		return errors.New("This mail has no unsubscribe link")
 	}
-	if u.Risky && !risk {
+	if unsub.Risky && !risk {
 		return errors.New("This sender is not verified")
 	}
-	switch u.Method {
+	switch unsub.Method {
 	case "post":
-		err = oneClick(u.target, a.insecure)
+		err = oneClick(unsub.target, a.insecure)
 	case "mail":
-		err = a.leaveByMail(it.Account, u.target)
+		err = a.leaveByMail(item.Account, unsub.target)
 	}
 	if err != nil {
 		return err
 	}
 	defer a.rev.Add(1)
-	return a.st.AddUnsub(it.msg.Kind, it.Addr)
+	return a.st.AddUnsub(item.msg.Kind, item.Addr)
 }
 
 func (a *App) leaveByMail(acct int64, target string) error {
-	u, err := url.Parse(target)
+	link, err := url.Parse(target)
 	if err != nil {
 		return err
 	}
-	addr, err := url.PathUnescape(u.Opaque)
+	addr, err := url.PathUnescape(link.Opaque)
 	if err != nil {
 		return err
 	}
@@ -692,41 +694,41 @@ func (a *App) leaveByMail(acct int64, target string) error {
 	if err != nil {
 		return errors.New("The unsubscribe address is not valid")
 	}
-	ac, err := a.account(acct)
+	account, err := a.account(acct)
 	if err != nil {
 		return err
 	}
-	ac = sending(ac)
-	if ac.FromAddr == "" {
+	account = sending(account)
+	if account.FromAddr == "" {
 		return errors.New("Set your address in Accounts first")
 	}
-	m := &mailbox.Mail{From: &mail.Address{Address: ac.FromAddr}, To: []*mail.Address{to}, Subject: "unsubscribe", Text: "unsubscribe", Plain: true}
+	message := &mailbox.Mail{From: &mail.Address{Address: account.FromAddr}, To: []*mail.Address{to}, Subject: "unsubscribe", Text: "unsubscribe", Plain: true}
 	// mailto uses %20 for spaces, and a plus sign is a plus sign.
-	q, _ := url.ParseQuery(strings.ReplaceAll(u.RawQuery, "+", "%2B"))
-	for k, v := range q {
-		switch strings.ToLower(k) {
+	values, _ := url.ParseQuery(strings.ReplaceAll(link.RawQuery, "+", "%2B"))
+	for key, list := range values {
+		switch strings.ToLower(key) {
 		case "subject":
-			m.Subject = v[0]
+			message.Subject = list[0]
 		case "body":
-			m.Text = v[0]
+			message.Text = list[0]
 		}
 	}
-	_, err = a.send(ac, m)
+	_, err = a.send(account, message)
 	return err
 }
 
 // oneClick sends the RFC 8058 request: no cookies, no redirects, and never to
 // a private address, because the mail chooses the target.
 func oneClick(target string, local bool) error {
-	c := publicClient(local)
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client := publicClient(local)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req, err := http.NewRequestWithContext(context.Background(), "POST", target, strings.NewReader("List-Unsubscribe=One-Click"))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", "Mozilla/5.0")
-	res, err := c.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("Unsubscribe failed: %w", err)
 	}
@@ -739,19 +741,19 @@ func oneClick(target string, local bool) error {
 
 // publicClient refuses private addresses, also after a redirect.
 func publicClient(local bool) *http.Client {
-	d := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
-		ip := net.ParseIP(host)
-		if err != nil || !local && !public(ip) {
+		target := net.ParseIP(host)
+		if err != nil || !local && !public(target) {
 			return errors.New("the address is not on the public internet")
 		}
 		return nil
 	}}
-	t := &http.Transport{DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second, DisableKeepAlives: true}
-	return &http.Client{Timeout: 20 * time.Second, Transport: t}
+	transport := &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 10 * time.Second, DisableKeepAlives: true}
+	return &http.Client{Timeout: 20 * time.Second, Transport: transport}
 }
 
-func public(ip net.IP) bool {
+func public(address net.IP) bool {
 	_, cgnat, _ := net.ParseCIDR("100.64.0.0/10")
-	return ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !cgnat.Contains(ip)
+	return address != nil && address.IsGlobalUnicast() && !address.IsPrivate() && !address.IsLoopback() && !address.IsLinkLocalUnicast() && !cgnat.Contains(address)
 }

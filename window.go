@@ -39,18 +39,18 @@ func readGiven(name string) string {
 	if name == "" {
 		return ""
 	}
-	if s, err := os.Stat(name); err != nil || !s.Mode().IsRegular() || s.Size() > 3e6 {
+	if info, err := os.Stat(name); err != nil || !info.Mode().IsRegular() || info.Size() > 3e6 {
 		return "-"
 	}
-	b, err := os.ReadFile(name)
-	if err != nil || len(b) == 0 {
+	data, err := os.ReadFile(name)
+	if err != nil || len(data) == 0 {
 		return "-"
 	}
-	return string(b)
+	return string(data)
 }
 
 // newWindow makes the window. If Sheaf already has one, it shows that one and ends this program.
-func newWindow(st *store.Store, desk *web.Desk, dir string, demo, hidden bool, given string) func(url string) error {
+func newWindow(storage *store.Store, desk *web.Desk, dir string, demo, hidden bool, given string) func(url string) error {
 	var win *application.WebviewWindow
 	page := "" // the address without the key
 	show := func() {
@@ -64,39 +64,39 @@ func newWindow(st *store.Store, desk *web.Desk, dir string, demo, hidden bool, g
 	file.Store(readGiven(given))
 	desk.Given = func() string { return file.Swap("").(string) }
 	prefs := func() map[string]string {
-		if p, err := st.Prefs(); err == nil {
-			return p
+		if settings, err := storage.Prefs(); err == nil {
+			return settings
 		}
 		return map[string]string{}
 	}
-	o := application.Options{Name: "Sheaf", Description: appTitle, Icon: iconPNG, Assets: application.AlphaAssets,
+	options := application.Options{Name: "Sheaf", Description: appTitle, Icon: iconPNG, Assets: application.AlphaAssets,
 		Linux: application.LinuxOptions{ApplicationID: appID, DisableQuitOnLastWindowClosed: true}}
-	o.Windows.DisableQuitOnLastWindowClosed = true
+	options.Windows.DisableQuitOnLastWindowClosed = true
 	// Windows keeps the cache of the window here. The demo has its own, so both can be open.
-	o.Windows.WebviewUserDataPath = filepath.Join(dir, "window")
+	options.Windows.WebviewUserDataPath = filepath.Join(dir, "window")
 	if cache, err := os.UserCacheDir(); err == nil && !demo {
-		o.Windows.WebviewUserDataPath = filepath.Join(cache, "sheaf", "window")
+		options.Windows.WebviewUserDataPath = filepath.Join(cache, "sheaf", "window")
 	}
 	if demo {
-		o.Linux.ApplicationID += ".Demo"
+		options.Linux.ApplicationID += ".Demo"
 	} else {
-		o.SingleInstance = &application.SingleInstanceOptions{UniqueID: appID, OnSecondInstanceLaunch: func(d application.SecondInstanceData) {
+		options.SingleInstance = &application.SingleInstanceOptions{UniqueID: appID, OnSecondInstanceLaunch: func(second application.SecondInstanceData) {
 			show()
-			if i := slices.IndexFunc(d.Args, isBundle); i >= 0 && page != "" {
-				path := d.Args[i]
+			if i := slices.IndexFunc(second.Args, isBundle); i >= 0 && page != "" {
+				path := second.Args[i]
 				if !filepath.IsAbs(path) {
-					path = filepath.Join(d.WorkingDir, path)
+					path = filepath.Join(second.WorkingDir, path)
 				}
 				file.Store(readGiven(path))
 				win.SetURL(page + transferPage)
 			}
 		}}
 	}
-	app := application.New(o)
+	app := application.New(options)
 	if !demo {
-		desk.Start = func() bool { on, err := app.Autostart.IsEnabled(); return err == nil && on }
-		desk.SetStart = func(on bool) error {
-			if !on {
+		desk.Start = func() bool { isOn, err := app.Autostart.IsEnabled(); return err == nil && isOn }
+		desk.SetStart = func(isOn bool) error {
+			if !isOn {
 				return app.Autostart.Disable()
 			}
 			return app.Autostart.EnableWithOptions(application.AutostartOptions{Identifier: appID, Arguments: []string{"-hidden"}})
@@ -104,17 +104,17 @@ func newWindow(st *store.Store, desk *web.Desk, dir string, demo, hidden bool, g
 	}
 	keepNew(app, desk, demo, func() bool { return prefs()["update"] == "1" })
 	var round atomic.Int64 // a newer title stops the blinking of the older one
-	desk.News = func(n int) {
+	desk.News = func(count int) {
 		mine := round.Add(1)
 		if win == nil {
 			return
 		}
-		win.Flash(n > 0)
-		if n == 0 {
+		win.Flash(count > 0)
+		if count == 0 {
 			win.SetTitle(appTitle)
 			return
 		}
-		title := fmt.Sprintf("(%d) %s", n, appTitle)
+		title := fmt.Sprintf("(%d) %s", count, appTitle)
 		win.SetTitle(title)
 		go func() {
 			for i := range 12 {
@@ -122,7 +122,7 @@ func newWindow(st *store.Store, desk *web.Desk, dir string, demo, hidden bool, g
 				if round.Load() != mine {
 					return
 				}
-				win.SetTitle([]string{fmt.Sprintf("● (%d)", n), title}[i%2])
+				win.SetTitle([]string{fmt.Sprintf("● (%d)", count), title}[i%2])
 			}
 		}()
 	}
@@ -150,25 +150,25 @@ func newWindow(st *store.Store, desk *web.Desk, dir string, demo, hidden bool, g
 		if given != "" {
 			start += transferPage
 		}
-		w := application.WebviewWindowOptions{Name: "main", Title: appTitle, URL: start, Width: max(wide, 480), Height: max(high, 360), MinWidth: 480, MinHeight: 360,
+		window := application.WebviewWindowOptions{Name: "main", Title: appTitle, URL: start, Width: max(wide, 480), Height: max(high, 360), MinWidth: 480, MinHeight: 360,
 			Hidden: hidden, ZoomControlEnabled: true, BackgroundColour: application.NewRGB(27, 28, 29)}
-		w.Linux.Icon = iconPNG
+		window.Linux.Icon = iconPNG
 		if full != "" {
-			w.StartState = application.WindowStateMaximised
+			window.StartState = application.WindowStateMaximised
 		}
-		win = app.Window.NewWithOptions(w)
-		win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		win = app.Window.NewWithOptions(window)
+		win.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 			wide, high := win.Size()
 			frame := fmt.Sprintf("%dx%d", wide, high)
 			if win.IsMaximised() {
-				frame = fmt.Sprintf("%dx%dm", w.Width, w.Height)
+				frame = fmt.Sprintf("%dx%dm", window.Width, window.Height)
 			}
-			_ = st.SetPref("frame", frame)
+			_ = storage.SetPref("frame", frame)
 			if prefs()["keep"] != "1" {
 				app.Quit()
 				return
 			}
-			e.Cancel()
+			event.Cancel()
 			addTray()
 			win.Hide()
 		})

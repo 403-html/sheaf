@@ -48,12 +48,12 @@ func Discover(ctx context.Context, address string) (*Setup, error) {
 }
 
 func (l *lookup) discover(ctx context.Context, address string) (*Setup, error) {
-	a, err := mail.ParseAddress(strings.TrimSpace(address))
+	parsed, err := mail.ParseAddress(strings.TrimSpace(address))
 	if err != nil {
 		return nil, errors.New("The address is not valid")
 	}
-	at := strings.LastIndex(a.Address, "@")
-	domain, err := idna.Lookup.ToASCII(strings.ToLower(a.Address[at+1:]))
+	split := strings.LastIndex(parsed.Address, "@")
+	domain, err := idna.Lookup.ToASCII(strings.ToLower(parsed.Address[split+1:]))
 	if err != nil || !strings.Contains(domain, ".") || !hostName.MatchString(domain) {
 		return nil, errors.New("The address is not valid")
 	}
@@ -61,13 +61,13 @@ func (l *lookup) discover(ctx context.Context, address string) (*Setup, error) {
 	defer cancel()
 
 	const ispdb = "https://autoconfig.thunderbird.net/v1.1/"
-	file := func(source, u string) func() *Setup {
+	file := func(source, target string) func() *Setup {
 		return func() *Setup {
-			b, err := l.get(ctx, u)
+			data, err := l.get(ctx, target)
 			if err != nil {
 				return nil
 			}
-			return parseSetup(b, a.Address, source)
+			return parseSetup(data, parsed.Address, source)
 		}
 	}
 	// All run at the same time. The first one in this order wins.
@@ -75,25 +75,25 @@ func (l *lookup) discover(ctx context.Context, address string) (*Setup, error) {
 		file("provider", "https://autoconfig."+domain+"/mail/config-v1.1.xml"),
 		file("provider", "https://"+domain+"/.well-known/autoconfig/mail/config-v1.1.xml"),
 		file("mozilla", ispdb+domain),
-		func() *Setup { return l.fromSRV(ctx, a.Address, domain) },
+		func() *Setup { return l.fromSRV(ctx, parsed.Address, domain) },
 		func() *Setup {
 			// A custom domain at a big provider shows it in the MX entry.
-			mx := classify.Domain("x@" + l.mx(ctx, domain))
-			if mx == "" || mx == domain || !hostName.MatchString(mx) {
+			mailDomain := classify.Domain("x@" + l.mx(ctx, domain))
+			if mailDomain == "" || mailDomain == domain || !hostName.MatchString(mailDomain) {
 				return nil
 			}
-			return file("mozilla", ispdb+mx)()
+			return file("mozilla", ispdb+mailDomain)()
 		},
-		func() *Setup { return l.guess(ctx, a.Address, domain) },
+		func() *Setup { return l.guess(ctx, parsed.Address, domain) },
 	}
 	res := make([]chan *Setup, len(tries))
-	for i, f := range tries {
+	for i, try := range tries {
 		res[i] = make(chan *Setup, 1)
-		go func() { res[i] <- f() }()
+		go func() { res[i] <- try() }()
 	}
-	for _, c := range res {
-		if s := <-c; s != nil {
-			return s, nil
+	for _, answers := range res {
+		if setup := <-answers; setup != nil {
+			return setup, nil
 		}
 	}
 	return nil, errors.New("No settings found. Enter the server yourself")
@@ -108,105 +108,105 @@ type serverXML struct {
 	Auth     []string `xml:"authentication"`
 }
 
-func parseSetup(b []byte, address, source string) *Setup {
-	var c struct {
+func parseSetup(data []byte, address, source string) *Setup {
+	var config struct {
 		XMLName  xml.Name `xml:"clientConfig"`
 		Provider struct {
 			In  []serverXML `xml:"incomingServer"`
 			Out []serverXML `xml:"outgoingServer"`
 		} `xml:"emailProvider"`
 	}
-	if xml.Unmarshal(b, &c) != nil {
+	if xml.Unmarshal(data, &config) != nil {
 		return nil
 	}
-	at := strings.LastIndex(address, "@")
-	fill := strings.NewReplacer("%EMAILADDRESS%", address, "%EMAILLOCALPART%", address[:at], "%EMAILDOMAIN%", address[at+1:]).Replace
+	split := strings.LastIndex(address, "@")
+	fill := strings.NewReplacer("%EMAILADDRESS%", address, "%EMAILLOCALPART%", address[:split], "%EMAILDOMAIN%", address[split+1:]).Replace
 	// Servers without encryption never count. A password login wins over OAuth.
 	best := func(list []serverXML, typ string) (out *serverXML, password bool) {
 		for i := range list {
-			s := &list[i]
-			s.Hostname = strings.ToLower(strings.TrimSpace(fill(s.Hostname)))
-			s.Socket = map[string]string{"SSL": "tls", "STARTTLS": "starttls"}[strings.ToUpper(strings.TrimSpace(s.Socket))]
-			if !strings.EqualFold(s.Type, typ) || s.Socket == "" || s.Port < 1 || s.Port > 65535 || !hostName.MatchString(s.Hostname) {
+			server := &list[i]
+			server.Hostname = strings.ToLower(strings.TrimSpace(fill(server.Hostname)))
+			server.Socket = map[string]string{"SSL": "tls", "STARTTLS": "starttls"}[strings.ToUpper(strings.TrimSpace(server.Socket))]
+			if !strings.EqualFold(server.Type, typ) || server.Socket == "" || server.Port < 1 || server.Port > 65535 || !hostName.MatchString(server.Hostname) {
 				continue
 			}
-			pw := len(s.Auth) == 0
-			for _, m := range s.Auth {
-				pw = pw || strings.HasPrefix(strings.TrimSpace(m), "password") || strings.TrimSpace(m) == "plain"
+			withPassword := len(server.Auth) == 0
+			for _, method := range server.Auth {
+				withPassword = withPassword || strings.HasPrefix(strings.TrimSpace(method), "password") || strings.TrimSpace(method) == "plain"
 			}
-			if out == nil || pw && !password || pw == password && s.Socket == "tls" && out.Socket != "tls" {
-				out, password = s, pw
+			if out == nil || withPassword && !password || withPassword == password && server.Socket == "tls" && out.Socket != "tls" {
+				out, password = server, withPassword
 			}
 		}
 		return
 	}
-	in, password := best(c.Provider.In, "imap")
-	if in == nil {
+	host, password := best(config.Provider.In, "imap")
+	if host == nil {
 		return nil
 	}
-	s := &Setup{Username: strings.TrimSpace(fill(in.Username)), Host: in.Hostname, Port: in.Port, Security: in.Socket, Source: source, NoPassword: !password}
-	if s.Username == "" {
-		s.Username = address
+	setup := &Setup{Username: strings.TrimSpace(fill(host.Username)), Host: host.Hostname, Port: host.Port, Security: host.Socket, Source: source, NoPassword: !password}
+	if setup.Username == "" {
+		setup.Username = address
 	}
-	if out, _ := best(c.Provider.Out, "smtp"); out != nil {
-		s.SMTPHost, s.SMTPPort, s.SMTPSecurity = out.Hostname, out.Port, out.Socket
+	if out, _ := best(config.Provider.Out, "smtp"); out != nil {
+		setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = out.Hostname, out.Port, out.Socket
 	} else {
-		s.SMTPHost, s.SMTPPort, s.SMTPSecurity = guessSMTP(s.Host)
+		setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = guessSMTP(setup.Host)
 	}
-	return s
+	return setup
 }
 
 func (l *lookup) fromSRV(ctx context.Context, address, domain string) *Setup {
-	s := &Setup{Username: address, Security: "tls", Source: "dns"}
-	if s.Host, s.Port = l.srv(ctx, "imaps", domain); s.Host == "" {
-		s.Security = "starttls"
-		if s.Host, s.Port = l.srv(ctx, "imap", domain); s.Host == "" {
+	setup := &Setup{Username: address, Security: "tls", Source: "dns"}
+	if setup.Host, setup.Port = l.srv(ctx, "imaps", domain); setup.Host == "" {
+		setup.Security = "starttls"
+		if setup.Host, setup.Port = l.srv(ctx, "imap", domain); setup.Host == "" {
 			return nil
 		}
 	}
-	s.SMTPSecurity = "tls"
-	if s.SMTPHost, s.SMTPPort = l.srv(ctx, "submissions", domain); s.SMTPHost == "" {
-		s.SMTPSecurity = "starttls"
-		if s.SMTPHost, s.SMTPPort = l.srv(ctx, "submission", domain); s.SMTPHost == "" {
-			s.SMTPHost, s.SMTPPort, s.SMTPSecurity = guessSMTP(s.Host)
+	setup.SMTPSecurity = "tls"
+	if setup.SMTPHost, setup.SMTPPort = l.srv(ctx, "submissions", domain); setup.SMTPHost == "" {
+		setup.SMTPSecurity = "starttls"
+		if setup.SMTPHost, setup.SMTPPort = l.srv(ctx, "submission", domain); setup.SMTPHost == "" {
+			setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = guessSMTP(setup.Host)
 		}
 	}
-	return s
+	return setup
 }
 
 func (l *lookup) guess(ctx context.Context, address, domain string) *Setup {
-	for _, p := range []string{"imap.", "mail."} {
-		if l.host(ctx, p+domain) {
-			s := &Setup{Username: address, Host: p + domain, Port: 993, Security: "tls", Source: "guess"}
-			s.SMTPHost, s.SMTPPort, s.SMTPSecurity = guessSMTP(s.Host)
-			if p == "imap." && !l.host(ctx, s.SMTPHost) {
-				s.SMTPHost = s.Host
+	for _, prefix := range []string{"imap.", "mail."} {
+		if l.host(ctx, prefix+domain) {
+			setup := &Setup{Username: address, Host: prefix + domain, Port: 993, Security: "tls", Source: "guess"}
+			setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = guessSMTP(setup.Host)
+			if prefix == "imap." && !l.host(ctx, setup.SMTPHost) {
+				setup.SMTPHost = setup.Host
 			}
-			return s
+			return setup
 		}
 	}
 	return nil
 }
 
 func netLookup() *lookup {
-	c := publicClient(false)
-	c.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+	client := publicClient(false)
+	client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		if r.URL.Scheme != "https" || len(via) > 4 {
 			return errors.New("redirect refused")
 		}
 		return nil
 	}
 	return &lookup{
-		get: func(ctx context.Context, u string) ([]byte, error) {
-			if p, err := url.Parse(u); err != nil || p.Scheme != "https" {
+		get: func(ctx context.Context, address string) ([]byte, error) {
+			if link, err := url.Parse(address); err != nil || link.Scheme != "https" {
 				return nil, errors.New("https only")
 			}
-			req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+			req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
 			if err != nil {
 				return nil, err
 			}
 			req.Header.Set("User-Agent", "Mozilla/5.0")
-			res, err := c.Do(req)
+			res, err := client.Do(req)
 			if err != nil {
 				return nil, err
 			}
@@ -217,26 +217,26 @@ func netLookup() *lookup {
 			return io.ReadAll(io.LimitReader(res.Body, 256<<10))
 		},
 		srv: func(ctx context.Context, service, domain string) (string, int) {
-			_, rs, err := net.DefaultResolver.LookupSRV(ctx, service, "tcp", domain)
-			if err != nil || len(rs) == 0 {
+			_, servers, err := net.DefaultResolver.LookupSRV(ctx, service, "tcp", domain)
+			if err != nil || len(servers) == 0 {
 				return "", 0
 			}
-			h := strings.ToLower(strings.TrimSuffix(rs[0].Target, "."))
-			if !hostName.MatchString(h) { // a single dot means "no such service"
+			host := strings.ToLower(strings.TrimSuffix(servers[0].Target, "."))
+			if !hostName.MatchString(host) { // a single dot means "no such service"
 				return "", 0
 			}
-			return h, int(rs[0].Port)
+			return host, int(servers[0].Port)
 		},
 		mx: func(ctx context.Context, domain string) string {
-			rs, err := net.DefaultResolver.LookupMX(ctx, domain)
-			if err != nil || len(rs) == 0 {
+			servers, err := net.DefaultResolver.LookupMX(ctx, domain)
+			if err != nil || len(servers) == 0 {
 				return ""
 			}
-			return strings.ToLower(strings.TrimSuffix(rs[0].Host, "."))
+			return strings.ToLower(strings.TrimSuffix(servers[0].Host, "."))
 		},
 		host: func(ctx context.Context, name string) bool {
-			a, err := net.DefaultResolver.LookupHost(ctx, name)
-			return err == nil && len(a) > 0
+			addresses, err := net.DefaultResolver.LookupHost(ctx, name)
+			return err == nil && len(addresses) > 0
 		},
 	}
 }

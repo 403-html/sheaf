@@ -187,11 +187,11 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	f.Close()
+	file.Close()
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
@@ -202,10 +202,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	// Databases from older versions miss these columns.
-	for _, t := range []Table{Inbox, Spam} {
-		for _, c := range []string{"seen INTEGER NOT NULL DEFAULT 1", "spam_flag INTEGER NOT NULL DEFAULT 0", "category TEXT NOT NULL DEFAULT ''", "folder TEXT NOT NULL DEFAULT ''",
+	for _, table := range []Table{Inbox, Spam} {
+		for _, column := range []string{"seen INTEGER NOT NULL DEFAULT 1", "spam_flag INTEGER NOT NULL DEFAULT 0", "category TEXT NOT NULL DEFAULT ''", "folder TEXT NOT NULL DEFAULT ''",
 			"auth_pass INTEGER NOT NULL DEFAULT 0", "unsub TEXT NOT NULL DEFAULT ''", "unsub_post INTEGER NOT NULL DEFAULT 0"} {
-			if _, err = db.Exec("ALTER TABLE " + string(t) + " ADD COLUMN " + c); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			if _, err = db.Exec("ALTER TABLE " + string(table) + " ADD COLUMN " + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 				db.Close()
 				return nil, err
 			}
@@ -217,9 +217,9 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	// Folder choices: empty means automatic, "-" means none.
-	for _, c := range []string{"spam TEXT NOT NULL DEFAULT ''", "rules_off TEXT NOT NULL DEFAULT ''", "folders TEXT NOT NULL DEFAULT '[]'", "from_name TEXT NOT NULL DEFAULT ''", "from_addr TEXT NOT NULL DEFAULT ''",
+	for _, column := range []string{"spam TEXT NOT NULL DEFAULT ''", "rules_off TEXT NOT NULL DEFAULT ''", "folders TEXT NOT NULL DEFAULT '[]'", "from_name TEXT NOT NULL DEFAULT ''", "from_addr TEXT NOT NULL DEFAULT ''",
 		"smtp_host TEXT NOT NULL DEFAULT ''", "smtp_port INTEGER NOT NULL DEFAULT 465", "smtp_security TEXT NOT NULL DEFAULT 'tls'"} {
-		if _, err = db.Exec("ALTER TABLE accounts ADD COLUMN " + c); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+		if _, err = db.Exec("ALTER TABLE accounts ADD COLUMN " + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			db.Close()
 			return nil, err
 		}
@@ -242,7 +242,7 @@ func Open(path string) (*Store, error) {
 		_, err = db.Exec("DELETE FROM messages WHERE from_name LIKE '%=?%'; DELETE FROM spam WHERE from_name LIKE '%=?%'; PRAGMA user_version=2")
 	}
 	if err == nil && version < 3 {
-		err = (&Store{db}).tx(func(t *sql.Tx) error { _, err := t.Exec(perFolder); return err })
+		err = (&Store{db}).tx(func(tx *sql.Tx) error { _, err := tx.Exec(perFolder); return err })
 	}
 	if err != nil {
 		db.Close()
@@ -253,59 +253,59 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) tx(f func(*sql.Tx) error) error {
-	t, err := s.db.Begin()
+func (s *Store) tx(work func(*sql.Tx) error) error {
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	defer t.Rollback()
-	if err := f(t); err != nil {
+	defer tx.Rollback()
+	if err := work(tx); err != nil {
 		return err
 	}
-	return t.Commit()
+	return tx.Commit()
 }
 
-func query[T any](s *Store, scan func(*sql.Rows, *T) error, q string, args ...any) ([]T, error) {
-	rows, err := s.db.Query(q, args...)
+func query[T any](storage *Store, scan func(*sql.Rows, *T) error, statement string, args ...any) ([]T, error) {
+	rows, err := storage.db.Query(statement, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []T{}
 	for rows.Next() {
-		var v T
-		if err := scan(rows, &v); err != nil {
+		var value T
+		if err := scan(rows, &value); err != nil {
 			return nil, err
 		}
-		out = append(out, v)
+		out = append(out, value)
 	}
 	return out, rows.Err()
 }
 
 func (s *Store) Accounts() ([]Account, error) {
-	return query(s, func(r *sql.Rows, a *Account) error {
+	return query(s, func(cursor *sql.Rows, account *Account) error {
 		var folders string
-		if err := r.Scan(&a.ID, &a.Name, &a.Kind, &a.Host, &a.Port, &a.Security, &a.Username, &a.Archive, &a.Spam, &a.RulesOff, &a.LastScan, &a.LastError,
-			&folders, &a.FromName, &a.FromAddr, &a.SMTPHost, &a.SMTPPort, &a.SMTPSecurity); err != nil {
+		if err := cursor.Scan(&account.ID, &account.Name, &account.Kind, &account.Host, &account.Port, &account.Security, &account.Username, &account.Archive, &account.Spam, &account.RulesOff, &account.LastScan, &account.LastError,
+			&folders, &account.FromName, &account.FromAddr, &account.SMTPHost, &account.SMTPPort, &account.SMTPSecurity); err != nil {
 			return err
 		}
-		return json.Unmarshal([]byte(folders), &a.Folders)
+		return json.Unmarshal([]byte(folders), &account.Folders)
 	}, `SELECT id,name,kind,host,port,security,username,archive,spam,rules_off,last_scan,last_error,folders,from_name,from_addr,smtp_host,smtp_port,smtp_security FROM accounts ORDER BY id`)
 }
 
-func (s *Store) AddAccount(a *Account) error {
-	r, err := s.db.Exec(`INSERT INTO accounts(name,kind,host,port,security,username,archive) VALUES(?,?,?,?,?,?,?)`,
-		a.Name, a.Kind, a.Host, a.Port, a.Security, a.Username, a.Archive)
+func (s *Store) AddAccount(account *Account) error {
+	answer, err := s.db.Exec(`INSERT INTO accounts(name,kind,host,port,security,username,archive) VALUES(?,?,?,?,?,?,?)`,
+		account.Name, account.Kind, account.Host, account.Port, account.Security, account.Username, account.Archive)
 	if err == nil {
-		a.ID, err = r.LastInsertId()
+		account.ID, err = answer.LastInsertId()
 	}
 	return err
 }
 
-func (s *Store) SaveFolderList(id int64, f []Folder) error {
-	b, err := json.Marshal(f)
+func (s *Store) SaveFolderList(id int64, folders []Folder) error {
+	data, err := json.Marshal(folders)
 	if err == nil {
-		_, err = s.db.Exec(`UPDATE accounts SET folders=? WHERE id=?`, string(b), id)
+		_, err = s.db.Exec(`UPDATE accounts SET folders=? WHERE id=?`, string(data), id)
 	}
 	return err
 }
@@ -315,37 +315,37 @@ func (s *Store) RenameAccount(id int64, name string) error {
 	return err
 }
 
-func (s *Store) SetSending(a Account) error {
+func (s *Store) SetSending(account Account) error {
 	_, err := s.db.Exec(`UPDATE accounts SET from_name=?, from_addr=?, smtp_host=?, smtp_port=?, smtp_security=? WHERE id=?`,
-		a.FromName, a.FromAddr, a.SMTPHost, a.SMTPPort, a.SMTPSecurity, a.ID)
+		account.FromName, account.FromAddr, account.SMTPHost, account.SMTPPort, account.SMTPSecurity, account.ID)
 	return err
 }
 
 // Policy returns the built-in rules that the user changed.
 func (s *Store) Policy() (classify.Policy, error) {
 	type row struct{ name, value string }
-	rows, err := query(s, func(r *sql.Rows, v *row) error { return r.Scan(&v.name, &v.value) }, `SELECT name, value FROM builtins`)
+	rows, err := query(s, func(cursor *sql.Rows, record *row) error { return cursor.Scan(&record.name, &record.value) }, `SELECT name, value FROM builtins`)
 	if err != nil {
 		return nil, err
 	}
-	p := classify.Policy{}
-	for _, r := range rows {
-		var b classify.Builtin
-		if err := json.Unmarshal([]byte(r.value), &b); err != nil {
+	policy := classify.Policy{}
+	for _, record := range rows {
+		var builtin classify.Builtin
+		if err := json.Unmarshal([]byte(record.value), &builtin); err != nil {
 			return nil, err
 		}
-		p[r.name] = b
+		policy[record.name] = builtin
 	}
-	return p, nil
+	return policy, nil
 }
 
-func (s *Store) SetBuiltin(name string, b classify.Builtin) error {
-	if b.IsDefault() {
+func (s *Store) SetBuiltin(name string, builtin classify.Builtin) error {
+	if builtin.IsDefault() {
 		return s.ResetBuiltin(name)
 	}
-	v, err := json.Marshal(b)
+	data, err := json.Marshal(builtin)
 	if err == nil {
-		_, err = s.db.Exec(`INSERT OR REPLACE INTO builtins VALUES(?,?)`, name, string(v))
+		_, err = s.db.Exec(`INSERT OR REPLACE INTO builtins VALUES(?,?)`, name, string(data))
 	}
 	return err
 }
@@ -360,12 +360,12 @@ func (s *Store) ResetBuiltin(name string) error {
 // Prefs holds small choices of the page. The browser forgets them, because the
 // port changes at each start.
 func (s *Store) Prefs() (map[string]string, error) {
-	rows, err := query(s, func(r *sql.Rows, v *[2]string) error { return r.Scan(&v[0], &v[1]) }, `SELECT name, value FROM prefs`)
-	m := map[string]string{}
-	for _, r := range rows {
-		m[r[0]] = r[1]
+	rows, err := query(s, func(cursor *sql.Rows, pair *[2]string) error { return cursor.Scan(&pair[0], &pair[1]) }, `SELECT name, value FROM prefs`)
+	prefs := map[string]string{}
+	for _, pair := range rows {
+		prefs[pair[0]] = pair[1]
 	}
-	return m, err
+	return prefs, err
 }
 
 func (s *Store) SetPref(name, value string) error {
@@ -379,12 +379,12 @@ func (s *Store) Unsubs() (map[string]int64, error) {
 		key string
 		at  int64
 	}
-	ks, err := query(s, func(r *sql.Rows, v *row) error { return r.Scan(&v.key, &v.at) }, `SELECT kind || char(10) || sender, at FROM unsubs`)
-	m := map[string]int64{}
-	for _, k := range ks {
-		m[k.key] = k.at
+	records, err := query(s, func(cursor *sql.Rows, record *row) error { return cursor.Scan(&record.key, &record.at) }, `SELECT kind || char(10) || sender, at FROM unsubs`)
+	ids := map[string]int64{}
+	for _, record := range records {
+		ids[record.key] = record.at
 	}
-	return m, err
+	return ids, err
 }
 
 func (s *Store) AddUnsub(kind, sender string) error {
@@ -410,27 +410,27 @@ func (s *Store) SetFolders(id int64, archive, spam, rulesOff string) error {
 
 // ForgetFolder removes the rules and settings of a folder that is gone.
 func (s *Store) ForgetFolder(acct int64, name string) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(tx *sql.Tx) error {
 		var off, list string
-		if err := t.QueryRow(`SELECT rules_off,folders FROM accounts WHERE id=?`, acct).Scan(&off, &list); err != nil {
+		if err := tx.QueryRow(`SELECT rules_off,folders FROM accounts WHERE id=?`, acct).Scan(&off, &list); err != nil {
 			return err
 		}
-		var fs []Folder
+		var folders []Folder
 		if list != "" {
-			if err := json.Unmarshal([]byte(list), &fs); err != nil {
+			if err := json.Unmarshal([]byte(list), &folders); err != nil {
 				return err
 			}
 		}
-		b, err := json.Marshal(slices.DeleteFunc(fs, func(f Folder) bool { return f.Name == name }))
+		data, err := json.Marshal(slices.DeleteFunc(folders, func(folder Folder) bool { return folder.Name == name }))
 		if err != nil {
 			return err
 		}
-		left := slices.DeleteFunc(strings.Split(off, "\n"), func(n string) bool { return n == name })
-		if _, err := t.Exec(`UPDATE accounts SET rules_off=?, folders=? WHERE id=?`, strings.Join(left, "\n"), string(b), acct); err != nil {
+		left := slices.DeleteFunc(strings.Split(off, "\n"), func(line string) bool { return line == name })
+		if _, err := tx.Exec(`UPDATE accounts SET rules_off=?, folders=? WHERE id=?`, strings.Join(left, "\n"), string(data), acct); err != nil {
 			return err
 		}
 		for _, table := range []string{string(Inbox)} {
-			if _, err := t.Exec(`DELETE FROM `+table+` WHERE account_id=? AND folder=?`, acct, name); err != nil {
+			if _, err := tx.Exec(`DELETE FROM `+table+` WHERE account_id=? AND folder=?`, acct, name); err != nil {
 				return err
 			}
 		}
@@ -439,34 +439,34 @@ func (s *Store) ForgetFolder(acct int64, name string) error {
 }
 
 // Keep forgets the copied mails of all other folders.
-func (s *Store) Keep(in Table, id int64, folders []string) error {
-	q, args := `DELETE FROM `+string(in)+` WHERE account_id=?`, []any{id}
-	for _, f := range folders {
-		q += ` AND folder<>?`
-		args = append(args, f)
+func (s *Store) Keep(table Table, id int64, folders []string) error {
+	query, args := `DELETE FROM `+string(table)+` WHERE account_id=?`, []any{id}
+	for _, folder := range folders {
+		query += ` AND folder<>?`
+		args = append(args, folder)
 	}
-	_, err := s.db.Exec(q, args...)
+	_, err := s.db.Exec(query, args...)
 	return err
 }
 
 // RemoveAccount also removes the shared data that no other account uses.
 func (s *Store) RemoveAccount(id int64) error {
-	err := s.tx(func(t *sql.Tx) error {
-		for _, q := range []string{
+	err := s.tx(func(tx *sql.Tx) error {
+		for _, query := range []string{
 			`DELETE FROM moves WHERE account_id=?`, `DELETE FROM batches WHERE account_id=?`, `DELETE FROM messages WHERE account_id=?`, `DELETE FROM spam WHERE account_id=?`,
 			`DELETE FROM rules WHERE account_id=?`, `DELETE FROM sweeps WHERE account_id=?`, `DELETE FROM members WHERE account_id=?`, `DELETE FROM stays WHERE account_id=?`, `DELETE FROM accounts WHERE id=?`} {
-			if _, err := t.Exec(q, id); err != nil {
+			if _, err := tx.Exec(query, id); err != nil {
 				return err
 			}
 		}
-		if _, err := t.Exec(`DELETE FROM prefs WHERE name IN ('sign:'||?1,'shelf:'||?1,'labels:'||?1,'kept:'||?1)`, id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM prefs WHERE name IN ('sign:'||?1,'shelf:'||?1,'labels:'||?1,'kept:'||?1)`, id); err != nil {
 			return err
 		}
-		for _, q := range []string{
+		for _, query := range []string{
 			`DELETE FROM marks WHERE kind NOT IN (SELECT kind FROM accounts)`, `DELETE FROM unsubs WHERE kind NOT IN (SELECT kind FROM accounts)`,
 			`DELETE FROM rules WHERE NOT EXISTS (SELECT 1 FROM accounts)`, `DELETE FROM sweeps WHERE NOT EXISTS (SELECT 1 FROM accounts)`, `DELETE FROM uses WHERE NOT EXISTS (SELECT 1 FROM accounts)`, `DELETE FROM builtins WHERE NOT EXISTS (SELECT 1 FROM accounts)`,
 			`DELETE FROM prefs WHERE name='wrote' AND NOT EXISTS (SELECT 1 FROM accounts)`} {
-			if _, err := t.Exec(q); err != nil {
+			if _, err := tx.Exec(query); err != nil {
 				return err
 			}
 		}
@@ -494,56 +494,56 @@ func (s *Store) ScanResult(id int64, msg string) error {
 }
 
 func (s *Store) Messages(from Table) ([]*classify.Msg, error) {
-	return query(s, func(r *sql.Rows, p **classify.Msg) error {
-		m := &classify.Msg{}
-		*p = m
-		return r.Scan(&m.ID, &m.Account, &m.Kind, &m.UIDValidity, &m.UID, &m.MessageID, &m.FromName, &m.FromAddr, &m.ManyFrom, &m.Subject,
-			&m.Date, &m.Flagged, &m.Auto, &m.ListUnsub, &m.ListPost, &m.DMARCFail, &m.Seen, &m.SpamFlag, &m.Folder, &m.AuthPass, &m.Unsub, &m.UnsubPost, &m.Group)
+	return query(s, func(cursor *sql.Rows, target **classify.Msg) error {
+		msg := &classify.Msg{}
+		*target = msg
+		return cursor.Scan(&msg.ID, &msg.Account, &msg.Kind, &msg.UIDValidity, &msg.UID, &msg.MessageID, &msg.FromName, &msg.FromAddr, &msg.ManyFrom, &msg.Subject,
+			&msg.Date, &msg.Flagged, &msg.Auto, &msg.ListUnsub, &msg.ListPost, &msg.DMARCFail, &msg.Seen, &msg.SpamFlag, &msg.Folder, &msg.AuthPass, &msg.Unsub, &msg.UnsubPost, &msg.Group)
 	}, `SELECT m.id,account_id,a.kind,uidvalidity,uid,message_id,m.from_name,m.from_addr,many_from,subject,date,flagged,auto,list_unsub,list_post,dmarc_fail,seen,spam_flag,folder,auth_pass,unsub,unsub_post,
 	 COALESCE((SELECT name FROM members g WHERE g.account_id=m.account_id AND g.message_id=m.message_id AND m.message_id<>''),'')
 	 FROM `+string(from)+` m JOIN accounts a ON a.id=m.account_id ORDER BY date DESC, m.id`)
 }
 
 // Sync removes mails that left the inbox and returns the UIDs still unknown.
-func (s *Store) Sync(in Table, acct int64, folder string, validity uint32, uids []uint32, flagged, seen map[uint32]bool) (missing []uint32, removed int, err error) {
-	err = s.tx(func(t *sql.Tx) error {
-		if _, err := t.Exec(`DELETE FROM `+string(in)+` WHERE account_id=? AND folder=? AND uidvalidity<>?`, acct, folder, validity); err != nil {
+func (s *Store) Sync(table Table, acct int64, folder string, validity uint32, uids []uint32, flagged, seen map[uint32]bool) (missing []uint32, removed int, err error) {
+	err = s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uidvalidity<>?`, acct, folder, validity); err != nil {
 			return err
 		}
-		rows, err := t.Query(`SELECT uid, flagged, seen FROM `+string(in)+` WHERE account_id=? AND folder=?`, acct, folder)
+		rows, err := tx.Query(`SELECT uid, flagged, seen FROM `+string(table)+` WHERE account_id=? AND folder=?`, acct, folder)
 		if err != nil {
 			return err
 		}
 		have := map[uint32][2]bool{}
 		for rows.Next() {
-			var u uint32
-			var f [2]bool
-			if err := rows.Scan(&u, &f[0], &f[1]); err != nil {
+			var uid uint32
+			var flags [2]bool
+			if err := rows.Scan(&uid, &flags[0], &flags[1]); err != nil {
 				rows.Close()
 				return err
 			}
-			have[u] = f
+			have[uid] = flags
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		for _, u := range uids {
-			f, ok := have[u]
+		for _, uid := range uids {
+			flags, ok := have[uid]
 			if !ok {
-				missing = append(missing, u)
+				missing = append(missing, uid)
 				continue
 			}
-			delete(have, u)
-			if f != [2]bool{flagged[u], seen[u]} {
-				if _, err := t.Exec(`UPDATE `+string(in)+` SET flagged=?, seen=? WHERE account_id=? AND folder=? AND uid=?`, flagged[u], seen[u], acct, folder, u); err != nil {
+			delete(have, uid)
+			if flags != [2]bool{flagged[uid], seen[uid]} {
+				if _, err := tx.Exec(`UPDATE `+string(table)+` SET flagged=?, seen=? WHERE account_id=? AND folder=? AND uid=?`, flagged[uid], seen[uid], acct, folder, uid); err != nil {
 					return err
 				}
 			}
 		}
 		removed = len(have)
-		for u := range have {
-			if _, err := t.Exec(`DELETE FROM `+string(in)+` WHERE account_id=? AND folder=? AND uid=?`, acct, folder, u); err != nil {
+		for uid := range have {
+			if _, err := tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uid=?`, acct, folder, uid); err != nil {
 				return err
 			}
 		}
@@ -553,11 +553,11 @@ func (s *Store) Sync(in Table, acct int64, folder string, validity uint32, uids 
 }
 
 func (s *Store) AddMessages(to Table, acct int64, msgs []*classify.Msg) error {
-	return s.tx(func(t *sql.Tx) error {
-		for _, m := range msgs {
-			if _, err := t.Exec(`INSERT OR IGNORE INTO `+string(to)+`(account_id,uidvalidity,uid,message_id,from_name,from_addr,many_from,subject,date,flagged,auto,list_unsub,list_post,dmarc_fail,seen,spam_flag,folder,auth_pass,unsub,unsub_post)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, acct, m.UIDValidity, m.UID, m.MessageID, m.FromName, m.FromAddr, m.ManyFrom, m.Subject, m.Date,
-				m.Flagged, m.Auto, m.ListUnsub, m.ListPost, m.DMARCFail, m.Seen, m.SpamFlag, m.Folder, m.AuthPass, m.Unsub, m.UnsubPost); err != nil {
+	return s.tx(func(tx *sql.Tx) error {
+		for _, msg := range msgs {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO `+string(to)+`(account_id,uidvalidity,uid,message_id,from_name,from_addr,many_from,subject,date,flagged,auto,list_unsub,list_post,dmarc_fail,seen,spam_flag,folder,auth_pass,unsub,unsub_post)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, acct, msg.UIDValidity, msg.UID, msg.MessageID, msg.FromName, msg.FromAddr, msg.ManyFrom, msg.Subject, msg.Date,
+				msg.Flagged, msg.Auto, msg.ListUnsub, msg.ListPost, msg.DMARCFail, msg.Seen, msg.SpamFlag, msg.Folder, msg.AuthPass, msg.Unsub, msg.UnsubPost); err != nil {
 				return err
 			}
 		}
@@ -566,14 +566,14 @@ func (s *Store) AddMessages(to Table, acct int64, msgs []*classify.Msg) error {
 }
 
 // SetFlag stores a star or read state. The column name is never user input.
-func (s *Store) SetFlag(ids []int64, seen, on bool) error {
-	q := `UPDATE messages SET flagged=? WHERE id=?`
+func (s *Store) SetFlag(ids []int64, seen, isOn bool) error {
+	query := `UPDATE messages SET flagged=? WHERE id=?`
 	if seen {
-		q = `UPDATE messages SET seen=? WHERE id=?`
+		query = `UPDATE messages SET seen=? WHERE id=?`
 	}
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(tx *sql.Tx) error {
 		for _, id := range ids {
-			if _, err := t.Exec(q, on, id); err != nil {
+			if _, err := tx.Exec(query, isOn, id); err != nil {
 				return err
 			}
 		}
@@ -582,18 +582,20 @@ func (s *Store) SetFlag(ids []int64, seen, on bool) error {
 }
 
 func (s *Store) Rules() ([]Rule, error) {
-	return query(s, func(r *sql.Rows, v *Rule) error { return r.Scan(&v.ID, &v.Account, &v.Sender, &v.Pattern, &v.Action) },
+	return query(s, func(cursor *sql.Rows, rule *Rule) error {
+		return cursor.Scan(&rule.ID, &rule.Account, &rule.Sender, &rule.Pattern, &rule.Action)
+	},
 		`SELECT id,account_id,sender,pattern,action FROM rules ORDER BY sender, pattern, account_id`)
 }
 
 // SetRule saves a decision. A rule for all accounts replaces account rules.
 // With an ID it changes that rule, which keeps its history.
-func (s *Store) SetRule(r Rule) error {
-	return s.tx(func(t *sql.Tx) error {
-		if _, err := t.Exec(`DELETE FROM rules WHERE id=? OR sender=? AND pattern=? AND (account_id=? OR ?=0)`, r.ID, r.Sender, r.Pattern, r.Account, r.Account); err != nil {
+func (s *Store) SetRule(rule Rule) error {
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM rules WHERE id=? OR sender=? AND pattern=? AND (account_id=? OR ?=0)`, rule.ID, rule.Sender, rule.Pattern, rule.Account, rule.Account); err != nil {
 			return err
 		}
-		_, err := t.Exec(`INSERT INTO rules(id,account_id,sender,pattern,action,at) VALUES(NULLIF(?,0),?,?,?,?,?)`, r.ID, r.Account, r.Sender, r.Pattern, r.Action, time.Now().Unix())
+		_, err := tx.Exec(`INSERT INTO rules(id,account_id,sender,pattern,action,at) VALUES(NULLIF(?,0),?,?,?,?,?)`, rule.ID, rule.Account, rule.Sender, rule.Pattern, rule.Action, time.Now().Unix())
 		return err
 	})
 }
@@ -604,16 +606,18 @@ func (s *Store) DeleteRule(id int64) error {
 }
 
 func (s *Store) Sweeps() ([]Sweep, error) {
-	return query(s, func(r *sql.Rows, v *Sweep) error { return r.Scan(&v.ID, &v.Account, &v.Field, &v.Value, &v.Pattern) },
+	return query(s, func(cursor *sql.Rows, sweep *Sweep) error {
+		return cursor.Scan(&sweep.ID, &sweep.Account, &sweep.Field, &sweep.Value, &sweep.Pattern)
+	},
 		`SELECT id,account_id,field,value,pattern FROM sweeps ORDER BY id`)
 }
 
-func (s *Store) AddSweep(w Sweep) error {
-	if w.ID != 0 { // a change of this rule
-		_, err := s.db.Exec(`INSERT OR REPLACE INTO sweeps(id,account_id,field,value,pattern,at) VALUES(?,?,?,?,?,?)`, w.ID, w.Account, w.Field, w.Value, w.Pattern, time.Now().Unix())
+func (s *Store) AddSweep(sweep Sweep) error {
+	if sweep.ID != 0 { // a change of this rule
+		_, err := s.db.Exec(`INSERT OR REPLACE INTO sweeps(id,account_id,field,value,pattern,at) VALUES(?,?,?,?,?,?)`, sweep.ID, sweep.Account, sweep.Field, sweep.Value, sweep.Pattern, time.Now().Unix())
 		return err
 	}
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO sweeps(account_id,field,value,pattern,at) VALUES(?,?,?,?,?)`, w.Account, w.Field, w.Value, w.Pattern, time.Now().Unix())
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO sweeps(account_id,field,value,pattern,at) VALUES(?,?,?,?,?)`, sweep.Account, sweep.Field, sweep.Value, sweep.Pattern, time.Now().Unix())
 	return err
 }
 
@@ -623,13 +627,15 @@ func (s *Store) DeleteSweep(id int64) error {
 }
 
 func (s *Store) Marks() ([]Mark, error) {
-	return query(s, func(r *sql.Rows, m *Mark) error { return r.Scan(&m.Kind, &m.Sender, &m.Mark, &m.Reason) }, `SELECT kind,sender,mark,reason FROM marks`)
+	return query(s, func(cursor *sql.Rows, mark *Mark) error {
+		return cursor.Scan(&mark.Kind, &mark.Sender, &mark.Mark, &mark.Reason)
+	}, `SELECT kind,sender,mark,reason FROM marks`)
 }
 
-func (s *Store) AddMarks(ms []Mark) error {
-	return s.tx(func(t *sql.Tx) error {
-		for _, m := range ms {
-			if _, err := t.Exec(`INSERT OR IGNORE INTO marks VALUES(?,?,?,?)`, m.Kind, m.Sender, m.Mark, m.Reason); err != nil {
+func (s *Store) AddMarks(marks []Mark) error {
+	return s.tx(func(tx *sql.Tx) error {
+		for _, mark := range marks {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO marks VALUES(?,?,?,?)`, mark.Kind, mark.Sender, mark.Mark, mark.Reason); err != nil {
 				return err
 			}
 		}
@@ -645,19 +651,19 @@ func (s *Store) RemoveMark(kind, sender, mark string) error {
 // ---- undo log ----
 
 func (s *Store) NewBatch(acct int64, title, rule string, automatic bool, to int) (int64, error) {
-	r, err := s.db.Exec(`INSERT INTO batches(account_id,title,rule,automatic,trash,at) VALUES(?,?,?,?,?,?)`, acct, title, rule, automatic, to, time.Now().Unix())
+	answer, err := s.db.Exec(`INSERT INTO batches(account_id,title,rule,automatic,trash,at) VALUES(?,?,?,?,?,?)`, acct, title, rule, automatic, to, time.Now().Unix())
 	if err != nil {
 		return 0, err
 	}
-	return r.LastInsertId()
+	return answer.LastInsertId()
 }
 
 // LogPending writes the intent before the server gets the move command.
 func (s *Store) LogPending(batch, acct int64, folder string, msgs []*classify.Msg) error {
-	return s.tx(func(t *sql.Tx) error {
-		for _, m := range msgs {
-			if _, err := t.Exec(`INSERT OR IGNORE INTO moves(batch_id,account_id,message_id,src,src_uidvalidity,src_uid,folder,state) VALUES(?,?,?,?,?,?,?,'pending')`,
-				batch, acct, m.MessageID, m.Folder, m.UIDValidity, m.UID, folder); err != nil {
+	return s.tx(func(tx *sql.Tx) error {
+		for _, msg := range msgs {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO moves(batch_id,account_id,message_id,src,src_uidvalidity,src_uid,folder,state) VALUES(?,?,?,?,?,?,?,'pending')`,
+				batch, acct, msg.MessageID, msg.Folder, msg.UIDValidity, msg.UID, folder); err != nil {
 				return err
 			}
 		}
@@ -667,7 +673,7 @@ func (s *Store) LogPending(batch, acct int64, folder string, msgs []*classify.Ms
 
 // Unsettled lists the folders with moves of unknown result.
 func (s *Store) Unsettled(acct int64) ([]string, error) {
-	return query(s, func(r *sql.Rows, v *string) error { return r.Scan(v) }, `SELECT DISTINCT src FROM moves WHERE account_id=? AND state='pending' ORDER BY src`, acct)
+	return query(s, func(cursor *sql.Rows, value *string) error { return cursor.Scan(value) }, `SELECT DISTINCT src FROM moves WHERE account_id=? AND state='pending' ORDER BY src`, acct)
 }
 
 // DropEmpty removes undo entries that moved nothing.
@@ -678,8 +684,8 @@ func (s *Store) DropEmpty(acct int64) error {
 
 // Settle resolves pending moves of one folder. Mails still in it did not move.
 func (s *Store) Settle(acct int64, src string, validity uint32, all map[uint32]bool, destValid uint32, dest map[uint32]uint32) error {
-	return s.tx(func(t *sql.Tx) error {
-		rows, err := t.Query(`SELECT id, src_uidvalidity, src_uid FROM moves WHERE account_id=? AND src=? AND state='pending'`, acct, src)
+	return s.tx(func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT id, src_uidvalidity, src_uid FROM moves WHERE account_id=? AND src=? AND state='pending'`, acct, src)
 		if err != nil {
 			return err
 		}
@@ -687,26 +693,26 @@ func (s *Store) Settle(acct int64, src string, validity uint32, all map[uint32]b
 			id         int64
 			valid, uid uint32
 		}
-		var ps []p
+		var pairs []p
 		for rows.Next() {
-			var v p
-			if err := rows.Scan(&v.id, &v.valid, &v.uid); err != nil {
+			var pair p
+			if err := rows.Scan(&pair.id, &pair.valid, &pair.uid); err != nil {
 				rows.Close()
 				return err
 			}
-			ps = append(ps, v)
+			pairs = append(pairs, pair)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		for _, v := range ps {
-			if v.valid == validity && all[v.uid] {
-				_, err = t.Exec(`DELETE FROM moves WHERE id=?`, v.id)
+		for _, pair := range pairs {
+			if pair.valid == validity && all[pair.uid] {
+				_, err = tx.Exec(`DELETE FROM moves WHERE id=?`, pair.id)
 			} else {
-				if _, err = t.Exec(`UPDATE moves SET state='done', dest_uidvalidity=?, dest_uid=? WHERE id=?`, destValid, dest[v.uid], v.id); err == nil {
-					for _, in := range []Table{Inbox, Spam} {
-						if _, err = t.Exec(`DELETE FROM `+string(in)+` WHERE account_id=? AND folder=? AND uidvalidity=? AND uid=?`, acct, src, v.valid, v.uid); err != nil {
+				if _, err = tx.Exec(`UPDATE moves SET state='done', dest_uidvalidity=?, dest_uid=? WHERE id=?`, destValid, dest[pair.uid], pair.id); err == nil {
+					for _, table := range []Table{Inbox, Spam} {
+						if _, err = tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uidvalidity=? AND uid=?`, acct, src, pair.valid, pair.uid); err != nil {
 							break
 						}
 					}
@@ -721,8 +727,8 @@ func (s *Store) Settle(acct int64, src string, validity uint32, all map[uint32]b
 }
 
 func (s *Store) Batches() ([]Batch, error) {
-	return query(s, func(r *sql.Rows, b *Batch) error {
-		return r.Scan(&b.ID, &b.Account, &b.Title, &b.Automatic, &b.To, &b.At, &b.Moved, &b.Undone, &b.Folder)
+	return query(s, func(cursor *sql.Rows, batch *Batch) error {
+		return cursor.Scan(&batch.ID, &batch.Account, &batch.Title, &batch.Automatic, &batch.To, &batch.At, &batch.Moved, &batch.Undone, &batch.Folder)
 	}, `SELECT b.id,b.account_id,b.title,b.automatic,b.trash,b.at,COUNT(m.id),COALESCE(SUM(m.state='undone'),0),MAX(m.folder)
 	 FROM batches b JOIN moves m ON m.batch_id=b.id GROUP BY b.id ORDER BY b.id DESC LIMIT 500`)
 }
@@ -744,9 +750,9 @@ func (s *Store) Used() (map[string]Use, error) {
 	if err != nil {
 		return nil, err
 	}
-	old, err := query(s, func(r *sql.Rows, u *row) error { return r.Scan(&u.key, &u.At, &u.Count) }, `SELECT key,at,count FROM uses`)
-	for _, u := range old {
-		out[u.key] = Use{max(out[u.key].At, u.At), out[u.key].Count + u.Count}
+	old, err := query(s, func(cursor *sql.Rows, record *row) error { return cursor.Scan(&record.key, &record.At, &record.Count) }, `SELECT key,at,count FROM uses`)
+	for _, record := range old {
+		out[record.key] = Use{max(out[record.key].At, record.At), out[record.key].Count + record.Count}
 	}
 	return out, err
 }
@@ -758,7 +764,7 @@ func (s *Store) logged() (map[string]Use, error) {
 		key string
 		Use
 	}
-	rows, err := query(s, func(r *sql.Rows, u *row) error { return r.Scan(&u.key, &u.At, &u.Count) }, `
+	rows, err := query(s, func(cursor *sql.Rows, record *row) error { return cursor.Scan(&record.key, &record.At, &record.Count) }, `
 WITH b AS MATERIALIZED (SELECT b.id,b.account_id,b.title,b.rule,b.automatic,b.trash,b.at,COUNT(*) n
   FROM batches b JOIN moves m ON m.batch_id=b.id AND m.state IN ('done','undone') GROUP BY b.id),
  rk AS MATERIALIZED (SELECT 'r'||id k, sender||': '||pattern title, * FROM rules),
@@ -773,8 +779,8 @@ SELECT k, MAX(at), SUM(n) FROM (
  UNION ALL SELECT w.k, b.at, b.n FROM wk w JOIN wo b ON b.title=w.title AND w.account_id IN (0,b.account_id) AND b.trash=1 AND (b.automatic OR b.at>=w.at)
 ) GROUP BY k`)
 	out := map[string]Use{}
-	for _, u := range rows {
-		out[u.key] = u.Use
+	for _, record := range rows {
+		out[record.key] = record.Use
 	}
 	return out, err
 }
@@ -783,16 +789,16 @@ func (s *Store) BatchMoves(batch int64) (acct int64, moves []Move, err error) {
 	if err = s.db.QueryRow(`SELECT account_id FROM batches WHERE id=?`, batch).Scan(&acct); err != nil {
 		return
 	}
-	moves, err = query(s, func(r *sql.Rows, m *Move) error {
-		return r.Scan(&m.ID, &m.MessageID, &m.Src, &m.SrcUID, &m.Folder, &m.DestValid, &m.DestUID, &m.State)
+	moves, err = query(s, func(cursor *sql.Rows, move *Move) error {
+		return cursor.Scan(&move.ID, &move.MessageID, &move.Src, &move.SrcUID, &move.Folder, &move.DestValid, &move.DestUID, &move.State)
 	}, `SELECT id,message_id,src,src_uid,folder,dest_uidvalidity,dest_uid,state FROM moves WHERE batch_id=? AND state='done'`, batch)
 	return
 }
 
 func (s *Store) MarkUndone(ids []int64) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(tx *sql.Tx) error {
 		for _, id := range ids {
-			if _, err := t.Exec(`UPDATE moves SET state='undone' WHERE id=?`, id); err != nil {
+			if _, err := tx.Exec(`UPDATE moves SET state='undone' WHERE id=?`, id); err != nil {
 				return err
 			}
 		}
@@ -802,9 +808,9 @@ func (s *Store) MarkUndone(ids []int64) error {
 
 // Stay remembers mails that the user put in the inbox, so that no rule takes them.
 func (s *Store) Stay(acct int64, messageIDs []string) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(tx *sql.Tx) error {
 		for _, id := range messageIDs {
-			if _, err := t.Exec(`INSERT OR IGNORE INTO stays VALUES(?,?)`, acct, id); err != nil {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO stays VALUES(?,?)`, acct, id); err != nil {
 				return err
 			}
 		}
@@ -814,9 +820,9 @@ func (s *Store) Stay(acct int64, messageIDs []string) error {
 
 // Join puts single mails in a group of the user.
 func (s *Store) Join(acct int64, ids []string, group string) error {
-	return s.tx(func(t *sql.Tx) error {
+	return s.tx(func(tx *sql.Tx) error {
 		for _, id := range ids {
-			if _, err := t.Exec(`INSERT OR REPLACE INTO members VALUES(?,?,?)`, acct, id, group); err != nil {
+			if _, err := tx.Exec(`INSERT OR REPLACE INTO members VALUES(?,?,?)`, acct, id, group); err != nil {
 				return err
 			}
 		}
@@ -837,11 +843,11 @@ func MailKey(acct int64, messageID string) string {
 
 // SentToSpam lists the mails that Sheaf moved to spam, and that were not put back.
 func (s *Store) SentToSpam() (map[string]bool, error) {
-	ids, err := query(s, func(r *sql.Rows, v *string) error {
+	ids, err := query(s, func(cursor *sql.Rows, value *string) error {
 		var acct int64
 		var id string
-		err := r.Scan(&acct, &id)
-		*v = MailKey(acct, id)
+		err := cursor.Scan(&acct, &id)
+		*value = MailKey(acct, id)
 		return err
 	}, `SELECT m.account_id,m.message_id FROM moves m JOIN batches b ON b.id=m.batch_id WHERE b.trash=? AND m.state='done' AND m.message_id<>''`, ToSpam)
 	out := map[string]bool{}
@@ -853,17 +859,17 @@ func (s *Store) SentToSpam() (map[string]bool, error) {
 
 // Undone lists the mails that rules must not move again.
 func (s *Store) Undone(acct int64) (map[string]bool, error) {
-	ids, err := query(s, func(r *sql.Rows, v *string) error { return r.Scan(v) }, `SELECT message_id FROM moves WHERE account_id=? AND state='undone' UNION SELECT message_id FROM stays WHERE account_id=?`, acct, acct)
-	m := map[string]bool{}
+	ids, err := query(s, func(cursor *sql.Rows, value *string) error { return cursor.Scan(value) }, `SELECT message_id FROM moves WHERE account_id=? AND state='undone' UNION SELECT message_id FROM stays WHERE account_id=?`, acct, acct)
+	set := map[string]bool{}
 	for _, id := range ids {
-		m[id] = true
+		set[id] = true
 	}
-	return m, err
+	return set, err
 }
 
 // MovedTo lists the mails that the app moved to this folder before.
 func (s *Store) MovedTo(acct int64, folder string) (map[string]bool, error) {
-	ids, err := query(s, func(r *sql.Rows, v *string) error { return r.Scan(v) }, `SELECT DISTINCT message_id FROM moves WHERE account_id=? AND folder=? AND state='done'`, acct, folder)
+	ids, err := query(s, func(cursor *sql.Rows, value *string) error { return cursor.Scan(value) }, `SELECT DISTINCT message_id FROM moves WHERE account_id=? AND folder=? AND state='done'`, acct, folder)
 	out := map[string]bool{}
 	for _, id := range ids {
 		out[id] = true

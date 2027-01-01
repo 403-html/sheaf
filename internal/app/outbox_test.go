@@ -11,75 +11,75 @@ import (
 )
 
 func TestOutbox(t *testing.T) {
-	e, smtp := sendSetup(t)
-	e.send("work", "Anna <anna@y.example>", "Plan %d", 1)
-	e.send("work", "Air <no-reply@air.example>", "Your seat", 1)
-	e.scan()
+	env, smtp := sendSetup(t)
+	env.send("work", "Anna <anna@y.example>", "Plan %d", 1)
+	env.send("work", "Air <no-reply@air.example>", "Your seat", 1)
+	env.scan()
 	count := func(want int) {
 		t.Helper()
 		if got, _ := smtp.Got(); len(got) != want {
 			t.Fatalf("%d mails left, want %d", len(got), want)
 		}
 	}
-	d := Draft{Account: 1, To: "Ben Fox <ben@x.example>", Subject: "Hi", Text: "Hello"}
-	if _, err := e.a.Queue(Draft{Account: 1, To: "no address"}); err == nil || len(e.a.out.all) != 0 {
+	draft := Draft{Account: 1, To: "Ben Fox <ben@x.example>", Subject: "Hi", Text: "Hello"}
+	if _, err := env.a.Queue(Draft{Account: 1, To: "no address"}); err == nil || len(env.a.out.all) != 0 {
 		t.Fatal("a bad mail must fail at once")
 	}
-	q, err := e.a.Queue(d)
+	queued, err := env.a.Queue(draft)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !e.a.StopSend(q.ID) {
+	if !env.a.StopSend(queued.ID) {
 		t.Fatal("not stopped")
 	}
-	if s, err := e.a.WaitSend(context.Background(), q.ID); err != nil || s.Note != "" {
-		t.Fatal(s, err)
+	if sent, err := env.a.WaitSend(context.Background(), queued.ID); err != nil || sent.Note != "" {
+		t.Fatal(sent, err)
 	}
-	e.a.Flush()
+	env.a.Flush()
 	count(0)
 
-	q, _ = e.a.Queue(d)
-	at := time.Now()
-	e.a.Flush() // the program ends
-	if count(1); time.Since(at) > 2*time.Second {
+	queued, _ = env.a.Queue(draft)
+	now := time.Now()
+	env.a.Flush() // the program ends
+	if count(1); time.Since(now) > 2*time.Second {
 		t.Error("Flush must not wait")
 	}
-	if e.a.StopSend(q.ID) {
+	if env.a.StopSend(queued.ID) {
 		t.Error("the mail is already out")
 	}
-	l, err := e.a.Contacts()
-	if err != nil || !slices.Equal(l, []Contact{{"Ben Fox", "ben@x.example"}, {"Anna", "anna@y.example"}}) {
-		t.Error(l, err)
+	contacts, err := env.a.Contacts()
+	if err != nil || !slices.Equal(contacts, []Contact{{"Ben Fox", "ben@x.example"}, {"Anna", "anna@y.example"}}) {
+		t.Error(contacts, err)
 	}
 
 	// Nobody waits for this one, and the server refuses it. The text goes to the drafts.
-	if _, err = e.a.Queue(Draft{Account: 1, To: "x@bad.example", Subject: "Lost?", Text: "Keep me"}); err != nil {
+	if _, err = env.a.Queue(Draft{Account: 1, To: "x@bad.example", Subject: "Lost?", Text: "Keep me"}); err != nil {
 		t.Fatal(err)
 	}
-	e.a.Flush()
+	env.a.Flush()
 	count(1)
-	e.count("work", "Drafts", 1)
+	env.count("work", "Drafts", 1)
 }
 
 func TestForwardFiles(t *testing.T) {
-	e, smtp := sendSetup(t)
-	e.scan()
+	env, smtp := sendSetup(t)
+	env.scan()
 	first := Draft{Account: 1, To: "me@example.com", Subject: "Files", Text: "Two files", Files: []mailbox.File{{Name: "a.txt", Data: []byte("first")}, {Name: "b.txt", Data: []byte("second")}}}
-	if _, err := e.a.Send(first); err != nil {
+	if _, err := env.a.Send(first); err != nil {
 		t.Fatal(err)
 	}
-	f, err := e.a.Folder(1, "Sent", "", 0)
-	if err != nil || len(f.Items) != 1 {
-		t.Fatal(f, err)
+	found, err := env.a.Folder(1, "Sent", "", 0)
+	if err != nil || len(found.Items) != 1 {
+		t.Fatal(found, err)
 	}
-	if _, err := e.a.Send(Draft{Account: 1, To: "ben@x.example", Subject: "Fwd: Files", Text: "See", Forward: f.Items[0].ID, Take: []int{1}}); err != nil {
+	if _, err := env.a.Send(Draft{Account: 1, To: "ben@x.example", Subject: "Fwd: Files", Text: "See", Forward: found.Items[0].ID, Take: []int{1}}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := smtp.Got()
-	if m := got[1]; !strings.Contains(m, "b.txt") || strings.Contains(m, "a.txt") || strings.Contains(m, "In-Reply-To") {
-		t.Error(m)
+	if mark := got[1]; !strings.Contains(mark, "b.txt") || strings.Contains(mark, "a.txt") || strings.Contains(mark, "In-Reply-To") {
+		t.Error(mark)
 	}
-	if _, err := e.a.Send(Draft{Account: 1, To: "ben@x.example", Forward: f.Items[0].ID, Take: []int{7}}); err == nil {
+	if _, err := env.a.Send(Draft{Account: 1, To: "ben@x.example", Forward: found.Items[0].ID, Take: []int{7}}); err == nil {
 		t.Error("a missing file must stop the mail")
 	}
 }

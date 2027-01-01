@@ -26,20 +26,20 @@ const (
 
 var placeName = regexp.MustCompile(`^([1-6]|2/[A-Za-z0-9]{1,20})@\d+$`)
 
-func place(r *Row, account int64) string {
-	if r.Group == Protected && len(r.Reasons) > 0 {
-		return fmt.Sprintf("%d/%s@%d", r.Group, r.Reasons[0], account)
+func place(row *Row, account int64) string {
+	if row.Group == Protected && len(row.Reasons) > 0 {
+		return fmt.Sprintf("%d/%s@%d", row.Group, row.Reasons[0], account)
 	}
-	return fmt.Sprintf("%d@%d", r.Group, account)
+	return fmt.Sprintf("%d@%d", row.Group, account)
 }
 
 func newest(rows []*Row) (id int64) {
-	for _, r := range rows {
-		if r.Group == Spam {
+	for _, row := range rows {
+		if row.Group == Spam {
 			continue // it has its own numbers
 		}
-		for _, m := range r.msgs {
-			id = max(id, m.ID)
+		for _, msg := range row.msgs {
+			id = max(id, msg.ID)
 		}
 	}
 	return id
@@ -47,19 +47,19 @@ func newest(rows []*Row) (id int64) {
 
 func (a *App) visits() (map[string]visit, error) {
 	prefs, err := a.st.Prefs()
-	v := map[string]visit{}
+	visits := map[string]visit{}
 	if err == nil && prefs[visitsPref] != "" {
-		err = json.Unmarshal([]byte(prefs[visitsPref]), &v)
+		err = json.Unmarshal([]byte(prefs[visitsPref]), &visits)
 	}
-	return v, err
+	return visits, err
 }
 
-func (a *App) saveVisits(v map[string]visit) error {
-	b, err := json.Marshal(v)
+func (a *App) saveVisits(visits map[string]visit) error {
+	data, err := json.Marshal(visits)
 	if err != nil {
 		return err
 	}
-	return a.st.SetPref(visitsPref, string(b))
+	return a.st.SetPref(visitsPref, string(data))
 }
 
 // fresh counts the unread mails of each row that came after the last visit.
@@ -67,46 +67,46 @@ func (a *App) saveVisits(v map[string]visit) error {
 func (a *App) fresh(rows []*Row, accounts []store.Account) (out map[string]map[int64]int, since map[string]map[int64]int64, err error) {
 	a.visitMu.Lock()
 	defer a.visitMu.Unlock()
-	v, err := a.visits()
+	visits, err := a.visits()
 	if err != nil {
 		return nil, nil, err
 	}
 	// The first import of an account is not new mail, so it sets the start.
 	base, added := map[int64]visit{}, false
-	for _, ac := range accounts {
-		key := fmt.Sprintf(visitsBase, ac.ID)
-		b, ok := v[key]
-		if !ok && ac.LastScan > 0 {
-			b, ok, added = visit{newest(rows), time.Now().Unix()}, true, true
-			v[key] = b
+	for _, account := range accounts {
+		key := fmt.Sprintf(visitsBase, account.ID)
+		last, ok := visits[key]
+		if !ok && account.LastScan > 0 {
+			last, ok, added = visit{newest(rows), time.Now().Unix()}, true, true
+			visits[key] = last
 		}
 		if ok {
-			base[ac.ID] = b
+			base[account.ID] = last
 		}
 	}
 	if added {
-		if err := a.saveVisits(v); err != nil {
+		if err := a.saveVisits(visits); err != nil {
 			return nil, nil, err
 		}
 	}
 	out, since = map[string]map[int64]int{}, map[string]map[int64]int64{}
-	for _, r := range rows {
-		if r.Group == Spam || r.Mine {
+	for _, row := range rows {
+		if row.Group == Spam || row.Mine {
 			continue
 		}
-		for _, m := range r.msgs {
-			last, ok := v[place(r, m.Account)]
+		for _, msg := range row.msgs {
+			last, ok := visits[place(row, msg.Account)]
 			if !ok {
-				last, ok = base[m.Account]
+				last, ok = base[msg.Account]
 			}
-			if !ok || m.Seen || m.ID <= last.ID || m.Date < last.At-lateBy {
+			if !ok || msg.Seen || msg.ID <= last.ID || msg.Date < last.At-lateBy {
 				continue
 			}
-			if out[r.Key] == nil {
-				out[r.Key], since[r.Key] = map[int64]int{}, map[int64]int64{}
+			if out[row.Key] == nil {
+				out[row.Key], since[row.Key] = map[int64]int{}, map[int64]int64{}
 			}
-			out[r.Key][m.Account]++
-			since[r.Key][m.Account] = last.ID
+			out[row.Key][msg.Account]++
+			since[row.Key][msg.Account] = last.ID
 		}
 	}
 	return out, since, nil
@@ -116,20 +116,20 @@ func (a *App) fresh(rows []*Row, accounts []store.Account) (out map[string]map[i
 func (a *App) Visit(places []string, id int64) error {
 	a.visitMu.Lock()
 	defer a.visitMu.Unlock()
-	v, err := a.visits()
+	visits, err := a.visits()
 	if err != nil {
 		return err
 	}
 	if len(places) > 500 {
 		return errors.New("Unknown group")
 	}
-	for _, p := range places {
-		if !placeName.MatchString(p) {
+	for _, place := range places {
+		if !placeName.MatchString(place) {
 			return errors.New("Unknown group")
 		}
-		if id >= v[p].ID {
-			v[p] = visit{id, time.Now().Unix()}
+		if id >= visits[place].ID {
+			visits[place] = visit{id, time.Now().Unix()}
 		}
 	}
-	return a.saveVisits(v)
+	return a.saveVisits(visits)
 }

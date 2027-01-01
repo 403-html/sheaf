@@ -23,24 +23,24 @@ var AllTerms = sync.OnceValue(func() map[string]Terms {
 		"People":     {Names: list(robotLocal)},
 		"Suspicious": {Domains: slices.Sorted(maps.Keys(brands))},
 	}
-	for _, r := range protected {
-		out[r.reason] = Terms{list(r.subject), list(r.domain), list(r.local)}
+	for _, rule := range protected {
+		out[rule.reason] = Terms{list(rule.subject), list(rule.domain), list(rule.local)}
 	}
 	return out
 })
 
-func list(re *regexp.Regexp) []string {
-	if re == nil {
+func list(expr *regexp.Regexp) []string {
+	if expr == nil {
 		return nil
 	}
-	tree, err := syntax.Parse(re.String(), syntax.Perl)
+	tree, err := syntax.Parse(expr.String(), syntax.Perl)
 	if err != nil {
 		return nil
 	}
 	out := []string{}
-	for _, s := range texts(tree) {
-		if s = strings.Trim(strings.Join(strings.Fields(s), " "), ". "); s != "" {
-			out = append(out, s)
+	for _, text := range texts(tree) {
+		if text = strings.Trim(strings.Join(strings.Fields(text), " "), ". "); text != "" {
+			out = append(out, text)
 		}
 	}
 	slices.Sort(out)
@@ -48,31 +48,31 @@ func list(re *regexp.Regexp) []string {
 }
 
 // texts lists the texts that an expression finds, with every optional part.
-func texts(re *syntax.Regexp) []string {
-	switch re.Op {
+func texts(expr *syntax.Regexp) []string {
+	switch expr.Op {
 	case syntax.OpLiteral:
-		return []string{string(re.Rune)}
+		return []string{string(expr.Rune)}
 	case syntax.OpCharClass:
-		return class(re.Rune)
+		return class(expr.Rune)
 	case syntax.OpCapture, syntax.OpQuest, syntax.OpPlus, syntax.OpRepeat:
-		return texts(re.Sub[0])
+		return texts(expr.Sub[0])
 	case syntax.OpStar:
-		if re.Sub[0].Op == syntax.OpAnyCharNotNL {
+		if expr.Sub[0].Op == syntax.OpAnyCharNotNL {
 			return []string{" … "}
 		}
 	case syntax.OpAlternate:
 		var out []string
-		for _, s := range re.Sub {
-			out = append(out, texts(s)...)
+		for _, part := range expr.Sub {
+			out = append(out, texts(part)...)
 		}
 		return out
 	case syntax.OpConcat:
 		out := []string{""}
-		for _, s := range re.Sub {
+		for _, part := range expr.Sub {
 			var next []string
-			for _, a := range out {
-				for _, b := range texts(s) {
-					next = append(next, a+b)
+			for _, start := range out {
+				for _, end := range texts(part) {
+					next = append(next, start+end)
 				}
 			}
 			out = next
@@ -91,9 +91,9 @@ func class(pairs []rune) []string {
 	}
 	var out []string
 	for i := 0; i < len(pairs); i += 2 {
-		for r := pairs[i]; r <= pairs[i+1] && len(out) < 8; r++ {
-			if unicode.IsLetter(r) {
-				out = append(out, string(r))
+		for char := pairs[i]; char <= pairs[i+1] && len(out) < 8; char++ {
+			if unicode.IsLetter(char) {
+				out = append(out, string(char))
 			}
 		}
 	}

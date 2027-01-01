@@ -53,31 +53,31 @@ type pool struct {
 }
 
 func (a *App) hangUp() {
-	for id, s := range a.pool.open {
-		s.Close()
+	for id, session := range a.pool.open {
+		session.Close()
 		delete(a.pool.open, id)
 	}
 }
 
 // lease returns the open connection of an account, or a new one. Call release after use.
-func (a *App) lease(ac store.Account) (s *mailbox.Session, release func(), err error) {
-	p := &a.pool
-	if s = p.open[ac.ID]; s != nil && !s.Alive() {
-		s.Close()
-		delete(p.open, ac.ID)
-		s = nil
+func (a *App) lease(account store.Account) (session *mailbox.Session, release func(), err error) {
+	pool := &a.pool
+	if session = pool.open[account.ID]; session != nil && !session.Alive() {
+		session.Close()
+		delete(pool.open, account.ID)
+		session = nil
 	}
-	if s == nil {
-		if s, err = a.open(ac); err != nil {
+	if session == nil {
+		if session, err = a.open(account); err != nil {
 			return nil, nil, err
 		}
-		if p.open == nil {
-			p.open = map[int64]*mailbox.Session{}
-			p.timer = time.AfterFunc(idle, a.rest)
+		if pool.open == nil {
+			pool.open = map[int64]*mailbox.Session{}
+			pool.timer = time.AfterFunc(idle, a.rest)
 		}
-		p.open[ac.ID] = s
+		pool.open[account.ID] = session
 	}
-	return s, func() { p.timer.Reset(idle) }, nil
+	return session, func() { pool.timer.Reset(idle) }, nil
 }
 
 // rest closes the connections that nobody used for a while.
@@ -90,12 +90,12 @@ func (a *App) rest() {
 }
 
 // resync reads the account again. In a batch, this happens once at the end.
-func (a *App) resync(ac store.Account) error {
+func (a *App) resync(account store.Account) error {
 	if a.batch != nil {
-		a.batch.dirty[ac.ID] = ac
+		a.batch.dirty[account.ID] = account
 		return nil
 	}
-	_, err := a.sync(ac)
+	_, err := a.sync(account)
 	return err
 }
 
@@ -113,26 +113,26 @@ func (a *App) Batch(steps []Step) ([]*Result, error) {
 	out := make([]*Result, len(steps))
 	for i := 0; i < len(steps); {
 		a.index.drop() // the step before changed the lists
-		n, at := together(steps[i:]), time.Now()
-		rs, errs := a.steps(steps[i : i+n])
-		for k, r := range rs {
-			if r == nil {
-				r = &Result{Errors: []string{}}
+		size, now := together(steps[i:]), time.Now()
+		results, errs := a.steps(steps[i : i+size])
+		for offset, result := range results {
+			if result == nil {
+				result = &Result{Errors: []string{}}
 			}
-			if errs[k] != nil {
-				r.Errors = append(r.Errors, errs[k].Error())
+			if errs[offset] != nil {
+				result.Errors = append(result.Errors, errs[offset].Error())
 			}
-			out[i+k] = r
+			out[i+offset] = result
 		}
-		note(steps[i:i+n], out[i:i+n], time.Since(at))
-		i += n
-		left -= int64(n)
-		a.queued.Add(-int64(n))
+		note(steps[i:i+size], out[i:i+size], time.Since(now))
+		i += size
+		left -= int64(size)
+		a.queued.Add(-int64(size))
 	}
 	last := out[len(out)-1]
-	for _, ac := range a.batch.dirty {
-		if _, err := a.sync(ac); err != nil {
-			last.Errors = append(last.Errors, ac.Name+": "+err.Error())
+	for _, account := range a.batch.dirty {
+		if _, err := a.sync(account); err != nil {
+			last.Errors = append(last.Errors, account.Name+": "+err.Error())
 		}
 	}
 	return out, nil
@@ -141,19 +141,19 @@ func (a *App) Batch(steps []Step) ([]*Result, error) {
 // together counts the first steps that can go to the mail server in one move.
 // The same row twice is not possible, because the first step changes it.
 func together(steps []Step) int {
-	q := steps[0]
-	to, moves := target(q.Action)
-	if q.Do != "rule" && !(q.Do == "decide" && moves) {
+	step := steps[0]
+	to, moves := target(step.Action)
+	if step.Do != "rule" && !(step.Do == "decide" && moves) {
 		return 1
 	}
 	seen := map[string]bool{}
-	for i, x := range steps {
-		dest, ok := target(x.Action)
-		key := x.Key
-		if x.Do == "rule" {
-			key = x.Rule.Sender + "\n" + x.Rule.Pattern
+	for i, next := range steps {
+		dest, ok := target(next.Action)
+		key := next.Key
+		if next.Do == "rule" {
+			key = next.Rule.Sender + "\n" + next.Rule.Pattern
 		}
-		if x.Do != q.Do || q.Do == "decide" && (!ok || dest != to) || seen[key] {
+		if next.Do != step.Do || step.Do == "decide" && (!ok || dest != to) || seen[key] {
 			return i
 		}
 		seen[key] = true
@@ -161,91 +161,91 @@ func together(steps []Step) int {
 	return len(steps)
 }
 
-func (a *App) steps(qs []Step) ([]*Result, []error) {
-	if len(qs) == 1 {
-		r, err := a.step(qs[0])
-		return []*Result{r}, []error{err}
+func (a *App) steps(steps []Step) ([]*Result, []error) {
+	if len(steps) == 1 {
+		result, err := a.step(steps[0])
+		return []*Result{result}, []error{err}
 	}
-	if qs[0].Do == "rule" {
-		rules := make([]Timed, len(qs))
-		for i, q := range qs {
-			rules[i] = q.Rule
+	if steps[0].Do == "rule" {
+		rules := make([]Timed, len(steps))
+		for i, step := range steps {
+			rules[i] = step.Rule
 		}
 		return a.makeAll(rules)
 	}
-	for i := range qs {
-		qs[i].Seen = max(qs[i].Seen, 0)
+	for i := range steps {
+		steps[i].Seen = max(steps[i].Seen, 0)
 	}
-	return a.decideAll(qs)
+	return a.decideAll(steps)
 }
 
-func (a *App) step(q Step) (*Result, error) {
-	switch q.Do {
+func (a *App) step(step Step) (*Result, error) {
+	switch step.Do {
 	case "archive":
-		return a.moveSelected(q.IDs, store.ToArchive)
+		return a.moveSelected(step.IDs, store.ToArchive)
 	case "delete":
-		return a.moveSelected(q.IDs, store.ToTrash)
+		return a.moveSelected(step.IDs, store.ToTrash)
 	case "spam":
-		return a.moveSelected(q.IDs, store.ToSpam)
+		return a.moveSelected(step.IDs, store.ToSpam)
 	case "toinbox":
-		return a.toInbox(q.IDs)
+		return a.toInbox(step.IDs)
 	case "decide":
-		return a.decide(Request{Key: q.Key, Account: q.Account, Action: q.Action}, max(q.Seen, 0))
+		return a.decide(Request{Key: step.Key, Account: step.Account, Action: step.Action}, max(step.Seen, 0))
 	case "rule":
-		return a.makeTimed(q.Rule)
+		return a.makeTimed(step.Rule)
 	case "group":
-		return nil, a.setPatternGroup(q.Sender, q.Pattern, q.To)
+		return nil, a.setPatternGroup(step.Sender, step.Pattern, step.To)
 	case "forget":
-		return nil, a.forget(q.Forget)
+		return nil, a.forget(step.Forget)
 	case "undo":
-		n, miss, err := a.undo(q.ID)
-		return &Result{Restored: n, Missing: miss, Errors: []string{}}, err
+		undone, miss, err := a.undo(step.ID)
+		return &Result{Restored: undone, Missing: miss, Errors: []string{}}, err
 	}
 	return nil, errors.New("Unknown action")
 }
 
 // note writes one line for a joined step: numbers and errors, no senders and no subjects.
-func note(qs []Step, rs []*Result, took time.Duration) {
+func note(steps []Step, results []*Result, took time.Duration) {
 	var moved, stay int
 	errs := map[string]int{}
-	for _, r := range rs {
-		moved += r.Archived + r.Deleted + r.Spam + r.Restored
-		stay += r.Skipped + r.Held + r.Locked
-		for _, e := range r.Errors {
-			errs[e]++
+	for _, result := range results {
+		moved += result.Archived + result.Deleted + result.Spam + result.Restored
+		stay += result.Skipped + result.Held + result.Locked
+		for _, problem := range result.Errors {
+			errs[problem]++
 		}
 	}
-	log.Printf("%s %s: steps %d, mails %d, moved %d, stay %d, errors %v, %s", qs[0].Do, qs[0].Action, len(qs), len(qs[0].IDs), moved, stay, errs, took.Round(time.Millisecond))
+	log.Printf("%s %s: steps %d, mails %d, moved %d, stay %d, errors %v, %s", steps[0].Do, steps[0].Action, len(steps), len(steps[0].IDs), moved, stay, errs, took.Round(time.Millisecond))
 }
 
 // Queued counts the steps that wait. A page asks for it after a reload.
 func (a *App) Queued() int64 { return a.queued.Load() }
 
-func (a *App) forget(f Forget) error {
+func (a *App) forget(forget Forget) error {
 	switch {
-	case f.Rule != 0:
-		return a.st.DeleteRule(f.Rule)
-	case f.Sweep != 0:
-		return a.st.DeleteSweep(f.Sweep)
-	case f.Mark != nil:
-		return a.st.RemoveMark(f.Mark.Kind, f.Mark.Sender, f.Mark.Mark)
-	case f.Left != nil:
-		return a.st.RemoveUnsub(f.Left.Kind, f.Left.Sender)
-	case f.Word != nil:
+	case forget.Rule != 0:
+		return a.st.DeleteRule(forget.Rule)
+	case forget.Sweep != 0:
+		return a.st.DeleteSweep(forget.Sweep)
+	case forget.Mark != nil:
+		return a.st.RemoveMark(forget.Mark.Kind, forget.Mark.Sender, forget.Mark.Mark)
+	case forget.Left != nil:
+		return a.st.RemoveUnsub(forget.Left.Kind, forget.Left.Sender)
+	case forget.Word != nil:
 		policy, err := a.st.Policy()
 		if err != nil {
 			return err
 		}
-		if !policy.Has(f.Word.Name) {
+		if !policy.Has(forget.Word.Name) {
 			return errors.New("Unknown rule") // removed on another page
 		}
-		b := policy[f.Word.Name]
-		list := &b.Also
-		if f.Word.Except {
-			list = &b.Except
+		builtin := policy[forget.Word.Name]
+		list := &builtin.Also
+		if forget.Word.Except {
+			list = &builtin.Except
 		}
-		*list = slices.DeleteFunc(slices.Clone(*list), func(w string) bool { return w == f.Word.Word })
-		return a.st.SetBuiltin(f.Word.Name, b)
+		*list = slices.DeleteFunc(slices.Clone(*list), func(word string) bool { return word == forget.Word.Word })
+		return a.st.SetBuiltin(forget.Word.Name, builtin)
 	}
 	return errors.New("Unknown action")
 }

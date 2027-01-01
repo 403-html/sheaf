@@ -67,67 +67,67 @@ func (c *indexCache) drop() { c.mu.Lock(); c.gen++; c.ix = nil; c.mu.Unlock() }
 
 // indexed returns the grouped inbox. A change drops the cached copy.
 func (a *App) indexed() (*index, error) {
-	c := &a.index
-	c.mu.Lock()
-	ix, gen := c.ix, c.gen
-	c.mu.Unlock()
-	if ix != nil {
-		return ix, nil
+	cache := &a.index
+	cache.mu.Lock()
+	fresh, gen := cache.ix, cache.gen
+	cache.mu.Unlock()
+	if fresh != nil {
+		return fresh, nil
 	}
 	rows, acc, rules, err := a.rows()
 	if err != nil {
 		return nil, err
 	}
-	ix = &index{rows: rows, accounts: acc, rules: rules, byID: map[int64]*Item{}}
+	fresh = &index{rows: rows, accounts: acc, rules: rules, byID: map[int64]*Item{}}
 	var inbox []*classify.Msg
-	for _, r := range rows {
-		for _, m := range r.msgs {
-			id := m.ID
-			if r.Group == Spam {
+	for _, row := range rows {
+		for _, msg := range row.msgs {
+			id := msg.ID
+			if row.Group == Spam {
 				id = -id // the two tables count separately
 			}
-			it := &Item{ID: id, Account: m.Account, Key: r.Key, Group: r.Group, Name: m.FromName, Addr: m.FromAddr, Real: m.Hidden(), Subject: m.Subject,
-				Date: m.Date, Seen: m.Seen, Flagged: m.Flagged, Folder: m.Folder, Unsub: unsubOf(m, r.Group), msg: m,
-				text: textOf(m.FromName, m.FromAddr, m.Hidden(), m.Subject, m.Folder)}
-			if r.Group != Spam {
-				inbox = append(inbox, m)
+			item := &Item{ID: id, Account: msg.Account, Key: row.Key, Group: row.Group, Name: msg.FromName, Addr: msg.FromAddr, Real: msg.Hidden(), Subject: msg.Subject,
+				Date: msg.Date, Seen: msg.Seen, Flagged: msg.Flagged, Folder: msg.Folder, Unsub: unsubOf(msg, row.Group), msg: msg,
+				text: textOf(msg.FromName, msg.FromAddr, msg.Hidden(), msg.Subject, msg.Folder)}
+			if row.Group != Spam {
+				inbox = append(inbox, msg)
 			}
-			ix.items = append(ix.items, it)
-			ix.byID[id] = it
+			fresh.items = append(fresh.items, item)
+			fresh.byID[id] = item
 		}
 	}
-	if ix.used, err = a.st.Used(); err != nil {
+	if fresh.used, err = a.st.Used(); err != nil {
 		return nil, err
 	}
-	if ix.size, err = a.st.LogSize(); err != nil {
+	if fresh.size, err = a.st.LogSize(); err != nil {
 		return nil, err
 	}
 	policy, err := a.st.Policy()
 	if err != nil {
 		return nil, err
 	}
-	ix.known = classify.NewKnown(inbox, policy, addresses(acc)...)
-	for _, it := range ix.items {
-		if it.Group == Spam {
-			m := *it.msg
-			m.SpamFlag = false // the flag alone does not mean fake
-			if it.fake = len(ix.known.Suspicious(&m)) > 0; it.fake {
-				it.Unsub = nil
+	fresh.known = classify.NewKnown(inbox, policy, addresses(acc)...)
+	for _, item := range fresh.items {
+		if item.Group == Spam {
+			msg := *item.msg
+			msg.SpamFlag = false // the flag alone does not mean fake
+			if item.fake = len(fresh.known.Suspicious(&msg)) > 0; item.fake {
+				item.Unsub = nil
 			}
 		}
 	}
-	sort.Slice(ix.items, func(i, j int) bool {
-		x, y := ix.items[i], ix.items[j]
-		return x.Date > y.Date || x.Date == y.Date && x.ID > y.ID
+	sort.Slice(fresh.items, func(i, other int) bool {
+		first, second := fresh.items[i], fresh.items[other]
+		return first.Date > second.Date || first.Date == second.Date && first.ID > second.ID
 	})
-	c.mu.Lock()
+	cache.mu.Lock()
 	// A running task changes the data, so only a settled result is kept.
-	if c.gen == gen && a.op.TryLock() {
-		c.ix = ix
+	if cache.gen == gen && a.op.TryLock() {
+		cache.ix = fresh
 		a.op.Unlock()
 	}
-	c.mu.Unlock()
-	return ix, nil
+	cache.mu.Unlock()
+	return fresh, nil
 }
 
 // Filter selects mails. Empty fields match everything.
@@ -158,25 +158,25 @@ type Page struct {
 }
 
 // fold makes a search ignore case and accents: "ksiazki" finds "KSIĄŻKI".
-func fold(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
+func fold(text string) string {
+	return strings.Map(func(char rune) rune {
+		if unicode.Is(unicode.Mn, char) {
 			return -1
 		}
-		if r == 'ł' {
+		if char == 'ł' {
 			return 'l'
 		}
-		return r
-	}, norm.NFD.String(strings.ToLower(s)))
+		return char
+	}, norm.NFD.String(strings.ToLower(text)))
 }
 
 // sorted returns the items in the order of the filter. The index is newest first.
-func sorted(items []*Item, f Filter) []*Item {
+func sorted(items []*Item, filter Filter) []*Item {
 	text := map[string]func(*Item) string{
-		"from":    func(it *Item) string { return cmp.Or(it.Name, it.Addr) },
-		"subject": func(it *Item) string { return pattern.Clean(it.Subject) },
-	}[f.Sort]
-	if text == nil && !f.Asc {
+		"from":    func(item *Item) string { return cmp.Or(item.Name, item.Addr) },
+		"subject": func(item *Item) string { return pattern.Clean(item.Subject) },
+	}[filter.Sort]
+	if text == nil && !filter.Asc {
 		return items
 	}
 	items = slices.Clone(items)
@@ -184,83 +184,83 @@ func sorted(items []*Item, f Filter) []*Item {
 		slices.Reverse(items)
 		return items
 	}
-	c, buf := collate.New(language.Und, collate.IgnoreCase), collate.Buffer{}
+	collator, buf := collate.New(language.Und, collate.IgnoreCase), collate.Buffer{}
 	keys := make(map[*Item][]byte, len(items))
-	for _, it := range items {
-		keys[it] = c.KeyFromString(&buf, text(it))
+	for _, item := range items {
+		keys[item] = collator.KeyFromString(&buf, text(item))
 	}
-	slices.SortStableFunc(items, func(a, b *Item) int {
-		if n := bytes.Compare(keys[a], keys[b]); f.Asc {
-			return n
+	slices.SortStableFunc(items, func(item, next *Item) int {
+		if order := bytes.Compare(keys[item], keys[next]); filter.Asc {
+			return order
 		} else {
-			return -n
+			return -order
 		}
 	})
 	return items
 }
 
-func (a *App) List(f Filter) (*Page, error) {
-	ix, err := a.indexed()
+func (a *App) List(filter Filter) (*Page, error) {
+	index, err := a.indexed()
 	if err != nil {
 		return nil, err
 	}
-	w := want(f.Query)
+	wanted := want(filter.Query)
 	exact, similar, lit := map[int][]*Item{}, map[int][]*Item{}, map[string]bool{}
 	seen := map[*Item]int{}
-	items := sorted(ix.items, f)
+	items := sorted(index.items, filter)
 	total := 0
-	for _, it := range items {
-		if !f.fits(it) {
+	for _, item := range items {
+		if !filter.fits(item) {
 			continue
 		}
-		at := 0
-		if len(w.words) > 0 {
-			at = w.rank(it.text)
+		score := 0
+		if len(wanted.words) > 0 {
+			score = wanted.rank(item.text)
 		}
-		if at < 0 {
+		if score < 0 {
 			continue
 		}
-		seen[it] = at
+		seen[item] = score
 		total++
-		if f.Sort != "" {
-			at = 0 // the order of the user wins
+		if filter.Sort != "" {
+			score = 0 // the order of the user wins
 		}
-		exact[at] = append(exact[at], it)
+		exact[score] = append(exact[score], item)
 	}
-	if f.Near && f.Offset == 0 && total < nearShow || f.Near && total == 0 {
-		for _, it := range items {
-			if _, ok := seen[it]; ok || !f.fits(it) || len(w.words) == 0 {
+	if filter.Near && filter.Offset == 0 && total < nearShow || filter.Near && total == 0 {
+		for _, item := range items {
+			if _, ok := seen[item]; ok || !filter.fits(item) || len(wanted.words) == 0 {
 				continue
 			}
-			if at := w.near(it.text, lit); at >= 0 {
-				similar[at] = append(similar[at], it)
+			if score := wanted.near(item.text, lit); score >= 0 {
+				similar[score] = append(similar[score], item)
 			}
 		}
 	}
-	p := &Page{Items: []*Item{}, Keys: map[string]int{}}
+	page := &Page{Items: []*Item{}, Keys: map[string]int{}}
 	found, more := byRank(exact), byRank(similar)
 	if total == 0 && len(more) > 0 {
-		p.Near, found, more = true, more, nil
-		if f.Sort != "" {
-			in := map[*Item]bool{}
-			for _, it := range found {
-				in[it] = true
+		page.Near, found, more = true, more, nil
+		if filter.Sort != "" {
+			inside := map[*Item]bool{}
+			for _, item := range found {
+				inside[item] = true
 			}
-			found = slices.DeleteFunc(slices.Clone(items), func(it *Item) bool { return !in[it] })
+			found = slices.DeleteFunc(slices.Clone(items), func(item *Item) bool { return !inside[item] })
 		}
 	}
-	p.Total = len(found)
-	p.Items = append(p.Items, found[min(f.Offset, len(found)):min(f.Offset+f.Limit, len(found))]...)
-	p.Similar = more[:min(len(more), nearShow)]
-	p.Lit = slices.Sorted(maps.Keys(lit))
-	if len(w.words) > 0 {
-		for i, it := range found {
-			if p.Keys[it.Key] == 0 {
-				p.Keys[it.Key] = i + 1
+	page.Total = len(found)
+	page.Items = append(page.Items, found[min(filter.Offset, len(found)):min(filter.Offset+filter.Limit, len(found))]...)
+	page.Similar = more[:min(len(more), nearShow)]
+	page.Lit = slices.Sorted(maps.Keys(lit))
+	if len(wanted.words) > 0 {
+		for i, item := range found {
+			if page.Keys[item.Key] == 0 {
+				page.Keys[item.Key] = i + 1
 			}
 		}
 	}
-	return p, nil
+	return page, nil
 }
 
 // reader keeps one connection per account, so mails open fast.
@@ -276,8 +276,8 @@ type reader struct {
 func (r *reader) close(acct int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if s := r.open[acct]; s != nil {
-		s.Close()
+	if session := r.open[acct]; session != nil {
+		session.Close()
 		delete(r.open, acct)
 	}
 	r.cache.Lock()
@@ -292,33 +292,33 @@ func (r *reader) cached(id int64) *mailbox.Body {
 }
 
 // use runs f and connects again once if the old connection is dead.
-func (a *App) use(acct int64, f func(*mailbox.Session) error) error {
-	return a.useOf(&a.reader, acct, f)
+func (a *App) use(acct int64, work func(*mailbox.Session) error) error {
+	return a.useOf(&a.reader, acct, work)
 }
 
-func (a *App) useOf(r *reader, acct int64, f func(*mailbox.Session) error) error {
+func (a *App) useOf(source *reader, acct int64, work func(*mailbox.Session) error) error {
 	for {
-		s := r.open[acct]
-		fresh := s == nil
+		session := source.open[acct]
+		fresh := session == nil
 		if fresh {
-			ac, err := a.account(acct)
+			account, err := a.account(acct)
 			if err != nil {
 				return err
 			}
-			if s, err = a.open(ac); err != nil {
+			if session, err = a.open(account); err != nil {
 				return err
 			}
-			if r.open == nil {
-				r.open = map[int64]*mailbox.Session{}
+			if source.open == nil {
+				source.open = map[int64]*mailbox.Session{}
 			}
-			r.open[acct] = s
+			source.open[acct] = session
 		}
-		err := f(s)
+		err := work(session)
 		if err == nil || errors.Is(err, mailbox.ErrGone) {
 			return err
 		}
-		s.Close()
-		delete(r.open, acct)
+		session.Close()
+		delete(source.open, acct)
 		if fresh {
 			return err
 		}
@@ -327,54 +327,54 @@ func (a *App) useOf(r *reader, acct int64, f func(*mailbox.Session) error) error
 
 // Read loads one mail. Bodies stay in memory only.
 func (a *App) Read(id int64) (*Item, *mailbox.Body, error) {
-	ix, err := a.indexed()
+	index, err := a.indexed()
 	if err != nil {
 		return nil, nil, err
 	}
-	it := a.item(ix, id)
-	if it == nil {
+	item := a.item(index, id)
+	if item == nil {
 		return nil, nil, mailbox.ErrGone
 	}
-	r := &a.reader
-	if b := r.cached(id); b != nil {
-		return it, b, nil
+	reader := &a.reader
+	if body := reader.cached(id); body != nil {
+		return item, body, nil
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if b := r.cached(id); b != nil {
-		return it, b, nil
+	reader.mu.Lock()
+	defer reader.mu.Unlock()
+	if body := reader.cached(id); body != nil {
+		return item, body, nil
 	}
-	var b *mailbox.Body
-	if err := a.use(it.Account, func(s *mailbox.Session) (err error) {
-		b, err = s.Read(folderOf(it), it.msg.UIDValidity, it.msg.UID)
+	var loaded *mailbox.Body
+	if err := a.use(item.Account, func(session *mailbox.Session) (err error) {
+		loaded, err = session.Read(folderOf(item), item.msg.UIDValidity, item.msg.UID)
 		return
 	}); err != nil {
 		return nil, nil, err
 	}
-	r.cache.Lock()
-	defer r.cache.Unlock()
-	if len(r.order) >= 8 {
-		delete(r.bodies, r.order[0])
-		r.order = r.order[1:]
+	reader.cache.Lock()
+	defer reader.cache.Unlock()
+	if len(reader.order) >= 8 {
+		delete(reader.bodies, reader.order[0])
+		reader.order = reader.order[1:]
 	}
-	if r.bodies == nil {
-		r.bodies = map[int64]*mailbox.Body{}
+	if reader.bodies == nil {
+		reader.bodies = map[int64]*mailbox.Body{}
 	}
-	r.bodies[id] = b
-	r.order = append(r.order, id)
-	return it, b, nil
+	reader.bodies[id] = loaded
+	reader.order = append(reader.order, id)
+	return item, loaded, nil
 }
 
 // pick groups the selected mails by account.
 func (a *App) pick(ids []int64, want func(*Item) bool) (map[int64][]*Item, error) {
-	ix, err := a.indexed()
+	index, err := a.indexed()
 	if err != nil {
 		return nil, err
 	}
 	out := map[int64][]*Item{}
 	for _, id := range ids {
-		if it := a.item(ix, id); it != nil && want(it) {
-			out[it.Account] = append(out[it.Account], it)
+		if item := a.item(index, id); item != nil && want(item) {
+			out[item.Account] = append(out[item.Account], item)
 		}
 	}
 	if len(out) == 0 {
@@ -384,8 +384,8 @@ func (a *App) pick(ids []int64, want func(*Item) bool) (map[int64][]*Item, error
 }
 
 // SetFlag changes the star or the read state of the selected mails.
-func (a *App) SetFlag(ids []int64, seen, on bool) error {
-	sel, err := a.pick(ids, func(it *Item) bool { return it.Group != Spam })
+func (a *App) SetFlag(ids []int64, seen, isOn bool) error {
+	sel, err := a.pick(ids, func(item *Item) bool { return item.Group != Spam })
 	if err != nil {
 		return err
 	}
@@ -399,25 +399,25 @@ func (a *App) SetFlag(ids []int64, seen, on bool) error {
 			live   bool
 		}
 		byBox := map[box][]*Item{}
-		for _, it := range items {
-			k := box{folderOf(it), it.msg.UIDValidity, it.ID > liveBase}
-			byBox[k] = append(byBox[k], it)
+		for _, item := range items {
+			place := box{folderOf(item), item.msg.UIDValidity, item.ID > liveBase}
+			byBox[place] = append(byBox[place], item)
 		}
-		for k, items := range byBox {
-			for c := range slices.Chunk(items, mailbox.Chunk) {
+		for box, items := range byBox {
+			for group := range slices.Chunk(items, mailbox.Chunk) {
 				var uids []uint32
 				var done []int64
-				for _, it := range c {
-					uids, done = append(uids, it.msg.UID), append(done, it.ID)
+				for _, item := range group {
+					uids, done = append(uids, item.msg.UID), append(done, item.ID)
 				}
-				if err := a.use(acct, func(s *mailbox.Session) error { return s.SetFlag(k.folder, k.valid, uids, seen, on) }); err != nil {
+				if err := a.use(acct, func(session *mailbox.Session) error { return session.SetFlag(box.folder, box.valid, uids, seen, isOn) }); err != nil {
 					return err
 				}
 				if done[0] > liveBase {
-					a.live.flag(done, seen, on)
+					a.live.flag(done, seen, isOn)
 					continue
 				}
-				if err := a.st.SetFlag(done, seen, on); err != nil {
+				if err := a.st.SetFlag(done, seen, isOn); err != nil {
 					return err
 				}
 			}
@@ -438,7 +438,7 @@ func (a *App) moveMails(ids []int64, to int) (*Result, error) {
 }
 
 func (a *App) moveSelected(ids []int64, to int) (*Result, error) {
-	sel, err := a.pick(ids, func(it *Item) bool { return it.Group < Spam || it.Group == Spam && to == store.ToTrash })
+	sel, err := a.pick(ids, func(item *Item) bool { return item.Group < Spam || item.Group == Spam && to == store.ToTrash })
 	if err != nil {
 		return nil, err
 	}
@@ -447,27 +447,27 @@ func (a *App) moveSelected(ids []int64, to int) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Errors: []string{}}
-	for _, ac := range accounts {
-		var j job
+	for _, account := range accounts {
+		var picked job
 		senders := map[string]bool{}
-		for _, it := range sel[ac.ID] {
-			if to != store.ToArchive || it.Group != Suspicious {
-				j.msgs = append(j.msgs, it.msg)
-				senders[it.Addr] = true
-				j.title = it.Addr + ": " + it.Subject
+		for _, item := range sel[account.ID] {
+			if to != store.ToArchive || item.Group != Suspicious {
+				picked.msgs = append(picked.msgs, item.msg)
+				senders[item.Addr] = true
+				picked.title = item.Addr + ": " + item.Subject
 			}
 		}
-		if len(j.msgs) > 1 {
-			j.title = "Selected mails"
+		if len(picked.msgs) > 1 {
+			picked.title = "Selected mails"
 			if len(senders) == 1 {
-				j.title = sel[ac.ID][0].Addr
+				picked.title = sel[account.ID][0].Addr
 			}
 		}
-		n, err := a.move(ac, []job{j}, false, to)
-		res.Skipped -= n
-		res.count(to, n)
+		moved, err := a.move(account, []job{picked}, false, to)
+		res.Skipped -= moved
+		res.count(to, moved)
 		if err != nil {
-			res.Errors = append(res.Errors, ac.Name+": "+err.Error())
+			res.Errors = append(res.Errors, account.Name+": "+err.Error())
 		}
 	}
 	res.Skipped += len(ids)
@@ -481,14 +481,14 @@ func (a *App) ToInbox(ids []int64) (*Result, error) {
 }
 
 func (a *App) toInbox(ids []int64) (*Result, error) {
-	sel, err := a.pick(ids, func(it *Item) bool { return it.Group >= Spam })
+	sel, err := a.pick(ids, func(item *Item) bool { return item.Group >= Spam })
 	if err != nil {
 		return nil, err
 	}
 	var msgs []*classify.Msg
 	for _, items := range sel {
-		for _, it := range items {
-			msgs = append(msgs, it.msg)
+		for _, item := range items {
+			msgs = append(msgs, item.msg)
 		}
 	}
 	return a.rescue(msgs)
@@ -500,63 +500,63 @@ func (a *App) rescue(msgs []*classify.Msg) (*Result, error) {
 		return nil, err
 	}
 	res := &Result{Errors: []string{}}
-	for _, ac := range accounts {
-		var ms []*classify.Msg
-		for _, m := range msgs {
-			if m.Account == ac.ID {
-				ms = append(ms, m)
+	for _, account := range accounts {
+		var found []*classify.Msg
+		for _, msg := range msgs {
+			if msg.Account == account.ID {
+				found = append(found, msg)
 			}
 		}
-		if len(ms) == 0 {
+		if len(found) == 0 {
 			continue
 		}
-		n, err := a.rescueFrom(ac, ms)
-		res.Restored += n
-		err = errors.Join(err, a.resync(ac))
+		moved, err := a.rescueFrom(account, found)
+		res.Restored += moved
+		err = errors.Join(err, a.resync(account))
 		if err != nil {
-			res.Errors = append(res.Errors, ac.Name+": "+err.Error())
+			res.Errors = append(res.Errors, account.Name+": "+err.Error())
 		}
 	}
 	return res, nil
 }
 
-func (a *App) rescueFrom(ac store.Account, ms []*classify.Msg) (int, error) {
-	s, release, err := a.lease(ac)
+func (a *App) rescueFrom(account store.Account, msgs []*classify.Msg) (int, error) {
+	session, release, err := a.lease(account)
 	if err != nil {
 		return 0, err
 	}
 	defer release()
 	byFolder := map[string][]*classify.Msg{}
-	for _, m := range ms {
-		byFolder[m.Folder] = append(byFolder[m.Folder], m)
+	for _, msg := range msgs {
+		byFolder[msg.Folder] = append(byFolder[msg.Folder], msg)
 	}
-	n := 0
-	for folder, ms := range byFolder {
-		box, err := s.Folder(folder, false)
+	moved := 0
+	for folder, again := range byFolder {
+		box, err := session.Folder(folder, false)
 		if err != nil {
-			return n, err
+			return moved, err
 		}
 		var uids []uint32
 		var ids []string
-		for _, m := range ms {
-			if m.UIDValidity == box.Validity && box.All[m.UID] {
-				uids = append(uids, m.UID)
-				if m.MessageID != "" {
-					ids = append(ids, m.MessageID)
+		for _, msg := range again {
+			if msg.UIDValidity == box.Validity && box.All[msg.UID] {
+				uids = append(uids, msg.UID)
+				if msg.MessageID != "" {
+					ids = append(ids, msg.MessageID)
 				}
 			}
 		}
-		if err := a.st.Stay(ac.ID, ids); err != nil {
-			return n, err
+		if err := a.st.Stay(account.ID, ids); err != nil {
+			return moved, err
 		}
-		for c := range slices.Chunk(uids, mailbox.Chunk) {
-			if err := s.ToInbox(c, folder); err != nil {
-				return n, err
+		for chunk := range slices.Chunk(uids, mailbox.Chunk) {
+			if err := session.ToInbox(chunk, folder); err != nil {
+				return moved, err
 			}
-			n += len(c)
+			moved += len(chunk)
 		}
 	}
-	return n, nil
+	return moved, nil
 }
 
 // Folders is the folder setup of one account.
@@ -570,51 +570,51 @@ type Folders struct {
 }
 
 func (a *App) Folders(id int64) (*Folders, error) {
-	ac, err := a.account(id)
+	account, err := a.account(id)
 	if err != nil {
 		return nil, err
 	}
-	f := &Folders{ID: id, RulesOff: strings.FieldsFunc(ac.RulesOff, func(r rune) bool { return r == '\n' })}
+	folders := &Folders{ID: id, RulesOff: strings.FieldsFunc(account.RulesOff, func(char rune) bool { return char == '\n' })}
 	a.reader.mu.Lock()
 	defer a.reader.mu.Unlock()
-	err = a.use(id, func(s *mailbox.Session) (err error) {
-		if f.All, err = s.Folders(); err != nil {
+	err = a.use(id, func(session *mailbox.Session) (err error) {
+		if folders.All, err = session.Folders(); err != nil {
 			return
 		}
-		if f.Spam, err = s.SpamFolders(ac.Spam); err != nil {
+		if folders.Spam, err = session.SpamFolders(account.Spam); err != nil {
 			return
 		}
-		f.Archive = ac.Archive
-		if f.Archive == "" {
-			f.Archive, err = s.FindArchive("")
+		folders.Archive = account.Archive
+		if folders.Archive == "" {
+			folders.Archive, err = session.FindArchive("")
 		}
 		return
 	})
-	if f.Spam == nil {
-		f.Spam = []string{}
+	if folders.Spam == nil {
+		folders.Spam = []string{}
 	}
-	return f, err
+	return folders, err
 }
 
 // SetFolders saves which folders are the archive and spam.
-func (a *App) SetFolders(f Folders) error {
+func (a *App) SetFolders(folders Folders) error {
 	defer a.begin()()
-	if slices.Contains(f.Spam, f.Archive) || slices.Contains(f.Spam, mailbox.Inbox) || f.Archive == mailbox.Inbox {
+	if slices.Contains(folders.Spam, folders.Archive) || slices.Contains(folders.Spam, mailbox.Inbox) || folders.Archive == mailbox.Inbox {
 		return errors.New("Spam, archive and inbox must be different folders")
 	}
-	spam := strings.Join(f.Spam, "\n")
+	spam := strings.Join(folders.Spam, "\n")
 	if spam == "" {
 		spam = "-"
 	}
-	return a.st.SetFolders(f.ID, f.Archive, spam, strings.Join(f.RulesOff, "\n"))
+	return a.st.SetFolders(folders.ID, folders.Archive, spam, strings.Join(folders.RulesOff, "\n"))
 }
 
 // AnswersAway returns the addresses for answers that are not in the domain of the sender.
-func AnswersAway(it *Item, b *mailbox.Body) []string {
+func AnswersAway(item *Item, body *mailbox.Body) []string {
 	away := []string{}
-	for _, s := range b.ReplyTo {
-		if a, err := mail.ParseAddress(s); err == nil && classify.Domain(a.Address) != classify.Domain(it.Addr) {
-			away = append(away, a.Address)
+	for _, address := range body.ReplyTo {
+		if sender, err := mail.ParseAddress(address); err == nil && classify.Domain(sender.Address) != classify.Domain(item.Addr) {
+			away = append(away, sender.Address)
 		}
 	}
 	return away
@@ -625,17 +625,17 @@ var sentKey = strconv.Itoa(People) + "|sent|"
 
 // byRank puts the lists in one list, the lowest number first.
 func byRank(lists map[int][]*Item) (out []*Item) {
-	for _, at := range slices.Sorted(maps.Keys(lists)) {
-		out = append(out, lists[at]...)
+	for _, score := range slices.Sorted(maps.Keys(lists)) {
+		out = append(out, lists[score]...)
 	}
 	return
 }
 
 // fits tells if a mail is in the view. The words of a search do not count here.
-func (f Filter) fits(it *Item) bool {
-	if it.Group == Spam && f.Group != Spam && f.Key != it.Key {
+func (f Filter) fits(item *Item) bool {
+	if item.Group == Spam && f.Group != Spam && f.Key != item.Key {
 		return false
 	}
-	return !(f.Account != 0 && it.Account != f.Account || f.Group != 0 && (it.Group != f.Group || strings.HasPrefix(it.Key, sentKey)) ||
-		f.Key != "" && it.Key != f.Key || f.Folder != "" && it.Folder != f.Folder || f.Unread && it.Seen || f.Starred && !it.Flagged)
+	return !(f.Account != 0 && item.Account != f.Account || f.Group != 0 && (item.Group != f.Group || strings.HasPrefix(item.Key, sentKey)) ||
+		f.Key != "" && item.Key != f.Key || f.Folder != "" && item.Folder != f.Folder || f.Unread && item.Seen || f.Starred && !item.Flagged)
 }

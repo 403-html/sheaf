@@ -20,20 +20,20 @@ func (q OldLog) until() (int64, error) {
 	return time.Now().AddDate(0, 0, -q.Days).Unix(), nil
 }
 
-func (a *App) CountLog(q OldLog) (store.LogInfo, error) {
-	at, err := q.until()
+func (a *App) CountLog(request OldLog) (store.LogInfo, error) {
+	before, err := request.until()
 	if err != nil {
 		return store.LogInfo{}, err
 	}
-	return a.st.CountLog(q.Account, at)
+	return a.st.CountLog(request.Account, before)
 }
 
 // CleanLog removes entries of the undo log. No mail moves.
-func (a *App) CleanLog(q OldLog) (store.LogInfo, error) {
+func (a *App) CleanLog(request OldLog) (store.LogInfo, error) {
 	defer a.begin()()
-	at, err := q.until()
+	before, err := request.until()
 	if err != nil {
 		return store.LogInfo{}, err
 	}
-	return a.st.CleanLog(q.Account, at)
+	return a.st.CleanLog(request.Account, before)
 }

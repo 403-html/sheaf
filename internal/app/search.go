@@ -24,13 +24,13 @@ type text struct {
 }
 
 func textOf(name, addr, real, subject, folder string) text {
-	t := text{fields: []string{fold(name), fold(addr), fold(real), fold(subject)}}
-	t.all = strings.Join(append(slices.Clone(t.fields), fold(folder)), " ")
-	t.words = strings.FieldsFunc(t.all, func(r rune) bool { return !letter(r) })
-	return t
+	words := text{fields: []string{fold(name), fold(addr), fold(real), fold(subject)}}
+	words.all = strings.Join(append(slices.Clone(words.fields), fold(folder)), " ")
+	words.words = strings.FieldsFunc(words.all, func(char rune) bool { return !letter(char) })
+	return words
 }
 
-func letter(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+func letter(char rune) bool { return unicode.IsLetter(char) || unicode.IsDigit(char) }
 
 // wanted is the text that the user typed.
 type wanted struct {
@@ -40,57 +40,57 @@ type wanted struct {
 }
 
 func want(query string) *wanted {
-	w := strings.Fields(fold(query))
-	return &wanted{full: strings.Join(w, " "), words: w, seen: map[string]int{}}
+	words := strings.Fields(fold(query))
+	return &wanted{full: strings.Join(words, " "), words: words, seen: map[string]int{}}
 }
 
 // edges tells if a word starts before s[i:j], and if one ends after it. It takes the best place.
-func edges(s, part string) (start, whole bool) {
-	for at := 0; ; {
-		i := strings.Index(s[at:], part)
+func edges(text, part string) (start, whole bool) {
+	for from := 0; ; {
+		i := strings.Index(text[from:], part)
 		if i < 0 {
 			return
 		}
-		i += at
-		j := i + len(part)
-		before, after := []rune(s[:i]), []rune(s[j:])
+		i += from
+		end := i + len(part)
+		before, after := []rune(text[:i]), []rune(text[end:])
 		if len(before) == 0 || !letter(before[len(before)-1]) {
 			start = true
 			if len(after) == 0 || !letter(after[0]) {
 				return true, true
 			}
 		}
-		at = j
+		from = end
 	}
 }
 
 // rank gives 0 for the best match, and -1 if a word is not in the mail.
 // The sender comes before the subject, and both come before the folder.
-func (w *wanted) rank(t text) int {
-	for _, x := range w.words {
-		if !strings.Contains(t.all, x) {
+func (w *wanted) rank(words text) int {
+	for _, word := range w.words {
+		if !strings.Contains(words.all, word) {
 			return -1
 		}
 	}
 	best := 10 // a word is only in the folder name
-	fields := strings.Join(t.fields, " ")
+	fields := strings.Join(words.fields, " ")
 	if spread(fields, w.words, false) {
 		best = 9
 	}
 	if spread(fields, w.words, true) {
 		best = 8
 	}
-	for i, f := range t.fields {
-		if !strings.Contains(f, w.full) {
+	for i, field := range words.fields {
+		if !strings.Contains(field, w.full) {
 			continue
 		}
 		title := 0
-		if i == len(t.fields)-1 {
+		if i == len(words.fields)-1 {
 			title = 1
 		}
-		start, whole := edges(f, w.full)
+		start, whole := edges(field, w.full)
 		switch {
-		case f == w.full:
+		case field == w.full:
 			best = min(best, 3*title)
 		case whole:
 			best = min(best, 3*title+1)
@@ -104,12 +104,12 @@ func (w *wanted) rank(t text) int {
 }
 
 // spread tells if all words are in s, in any order. With starts, a word must begin there.
-func spread(s string, words []string, starts bool) bool {
-	for _, x := range words {
-		if !strings.Contains(s, x) {
+func spread(text string, words []string, starts bool) bool {
+	for _, word := range words {
+		if !strings.Contains(text, word) {
 			return false
 		}
-		if start, _ := edges(s, x); starts && !start {
+		if start, _ := edges(text, word); starts && !start {
 			return false
 		}
 	}
@@ -118,22 +118,22 @@ func spread(s string, words []string, starts bool) bool {
 
 // near gives the cost of a mail with similar words, and -1 if a word has none.
 // The words that matched go to lit, so the page can mark them.
-func (w *wanted) near(t text, lit map[string]bool) int {
+func (w *wanted) near(words text, lit map[string]bool) int {
 	sum, marks := 0, []string{}
-	for _, x := range w.words {
+	for _, part := range w.words {
 		best, mark := -1, ""
 		take := func(cost int, word string) {
 			if cost >= 0 && (best < 0 || cost < best) {
 				best, mark = cost, word
 			}
 		}
-		if strings.Contains(t.all, x) {
-			take(0, x)
+		if strings.Contains(words.all, part) {
+			take(0, part)
 		}
-		for i := 0; i < len(t.words) && best != 0; i++ {
-			take(w.like(x, t.words[i]), t.words[i])
-			if i > 0 && joined(x, t.words[i-1], t.words[i]) {
-				take(4, t.words[i-1]+" "+t.words[i])
+		for i := 0; i < len(words.words) && best != 0; i++ {
+			take(w.like(part, words.words[i]), words.words[i])
+			if i > 0 && joined(part, words.words[i-1], words.words[i]) {
+				take(4, words.words[i-1]+" "+words.words[i])
 			}
 		}
 		if best < 0 {
@@ -142,60 +142,60 @@ func (w *wanted) near(t text, lit map[string]bool) int {
 		sum += best
 		marks = append(marks, strings.Fields(mark)...)
 	}
-	for _, m := range marks {
-		lit[m] = true
+	for _, mark := range marks {
+		lit[mark] = true
 	}
 	return sum
 }
 
-func (w *wanted) like(x, word string) int {
-	key := x + " " + word
-	c, ok := w.seen[key]
+func (w *wanted) like(typed, word string) int {
+	key := typed + " " + word
+	best, ok := w.seen[key]
 	if !ok {
-		c = like([]rune(x), []rune(word))
-		w.seen[key] = c
+		best = like([]rune(typed), []rune(word))
+		w.seen[key] = best
 	}
-	return c
+	return best
 }
 
 // like compares one typed word with one word of a mail. Wrong, extra or swapped letters cost
 // the least. Then come words with all typed letters in the same order.
-func like(x, word []rune) int {
-	if len(x) < nearMin || len(word) < nearMin {
+func like(typed, word []rune) int {
+	if len(typed) < nearMin || len(word) < nearMin {
 		return -1
 	}
 	limit := 0
-	if len(x) >= 4 {
-		limit = 1 + len(x)/8
+	if len(typed) >= 4 {
+		limit = 1 + len(typed)/8
 	}
 	best := limit + 1
-	for n := max(1, len(x)-limit); n <= min(len(word), len(x)+limit) && limit > 0; n++ {
-		if d := typos(x, word[:n]); d < best {
-			best = d
+	for length := max(1, len(typed)-limit); length <= min(len(word), len(typed)+limit) && limit > 0; length++ {
+		if distance := typos(typed, word[:length]); distance < best {
+			best = distance
 		}
 	}
 	if best <= limit {
 		return best
 	}
-	if x[0] != word[0] || len(word) > 2*len(x) {
+	if typed[0] != word[0] || len(word) > 2*len(typed) {
 		return -1
 	}
 	i := 0
-	for _, r := range word {
-		if i < len(x) && x[i] == r {
+	for _, char := range word {
+		if i < len(typed) && typed[i] == char {
 			i++
 		}
 	}
-	if i < len(x) {
+	if i < len(typed) {
 		return -1
 	}
-	return 3 + len(word) - len(x)
+	return 3 + len(word) - len(typed)
 }
 
 // joined reports a typed word made of the starts of two words: "gitact" for "GitHub Actions".
-func joined(x, a, b string) bool {
-	for i := 2; i <= len(x)-2; i++ {
-		if strings.HasPrefix(a, x[:i]) && strings.HasPrefix(b, x[i:]) {
+func joined(whole, first, second string) bool {
+	for i := 2; i <= len(whole)-2; i++ {
+		if strings.HasPrefix(first, whole[:i]) && strings.HasPrefix(second, whole[i:]) {
 			return true
 		}
 	}
@@ -203,38 +203,38 @@ func joined(x, a, b string) bool {
 }
 
 // typos counts the letters to change, add, remove or swap.
-func typos(a, b []rune) int {
+func typos(first, second []rune) int {
 	var old, prev []int
-	row := make([]int, len(b)+1)
-	for j := range row {
-		row[j] = j
+	row := make([]int, len(second)+1)
+	for column := range row {
+		row[column] = column
 	}
-	for i := 1; i <= len(a); i++ {
-		old, prev, row = prev, row, make([]int, len(b)+1)
+	for i := 1; i <= len(first); i++ {
+		old, prev, row = prev, row, make([]int, len(second)+1)
 		row[0] = i
-		for j := 1; j <= len(b); j++ {
+		for column := 1; column <= len(second); column++ {
 			cost := 1
-			if a[i-1] == b[j-1] {
+			if first[i-1] == second[column-1] {
 				cost = 0
 			}
-			row[j] = min(prev[j]+1, row[j-1]+1, prev[j-1]+cost)
-			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
-				row[j] = min(row[j], old[j-2]+1)
+			row[column] = min(prev[column]+1, row[column-1]+1, prev[column-1]+cost)
+			if i > 1 && column > 1 && first[i-1] == second[column-2] && first[i-2] == second[column-1] {
+				row[column] = min(row[column], old[column-2]+1)
 			}
 		}
 	}
-	return row[len(b)]
+	return row[len(second)]
 }
 
 // Inside finds mails by their text, then by their headers. Only the mail server has these.
 // Mails that List finds are not in the result.
-func (a *App) Inside(ctx context.Context, f Filter) (*Page, error) {
-	p := &Page{Items: []*Item{}}
-	w := want(f.Query)
-	if len(w.full) < nearMin {
-		return p, nil
+func (a *App) Inside(ctx context.Context, filter Filter) (*Page, error) {
+	found := &Page{Items: []*Item{}}
+	wanted := want(filter.Query)
+	if len(wanted.full) < nearMin {
+		return found, nil
 	}
-	ix, err := a.indexed()
+	index, err := a.indexed()
 	if err != nil {
 		return nil, err
 	}
@@ -244,50 +244,50 @@ func (a *App) Inside(ctx context.Context, f Filter) (*Page, error) {
 	}
 	type uid struct{ validity, uid uint32 }
 	places, order := map[place]map[uid]*Item{}, []place{}
-	for _, it := range ix.items {
-		if it.Group == Spam || !f.fits(it) || w.rank(it.text) >= 0 {
+	for _, item := range index.items {
+		if item.Group == Spam || !filter.fits(item) || wanted.rank(item.text) >= 0 {
 			continue
 		}
-		at := place{it.Account, folderOf(it)}
-		if places[at] == nil {
-			places[at] = map[uid]*Item{}
-			order = append(order, at)
+		where := place{item.Account, folderOf(item)}
+		if places[where] == nil {
+			places[where] = map[uid]*Item{}
+			order = append(order, where)
 		}
-		places[at][uid{it.msg.UIDValidity, it.msg.UID}] = it
+		places[where][uid{item.msg.UIDValidity, item.msg.UID}] = item
 	}
 	hits := map[string][]*Item{}
-	for _, at := range order {
+	for _, place := range order {
 		var validity uint32
 		var body, head []uint32
-		err := a.threadUse(ctx, at.acct, func(s *mailbox.Session) (err error) {
-			validity, body, head, err = s.Contents(at.folder, strings.Fields(f.Query))
+		err := a.threadUse(ctx, place.acct, func(session *mailbox.Session) (err error) {
+			validity, body, head, err = session.Contents(place.folder, strings.Fields(filter.Query))
 			return
 		})
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // the user typed something else
 		}
 		if err != nil {
-			ac, _ := a.account(at.acct)
-			p.Errors = append(p.Errors, ac.Name+": "+err.Error())
+			account, _ := a.account(place.acct)
+			found.Errors = append(found.Errors, account.Name+": "+err.Error())
 			continue
 		}
 		// A word that most mails have in their headers, such as your address, tells nothing.
-		if len(head) > 20 && len(head)*4 > len(places[at]) {
+		if len(head) > 20 && len(head)*4 > len(places[place]) {
 			head = nil
 		}
 		for hit, uids := range map[string][]uint32{"text": body, "head": head} {
-			for _, u := range uids {
-				if it := places[at][uid{validity, u}]; it != nil {
-					c := *it
-					c.Hit = hit
-					hits[hit] = append(hits[hit], &c)
+			for _, oneFound := range uids {
+				if item := places[place][uid{validity, oneFound}]; item != nil {
+					copied := *item
+					copied.Hit = hit
+					hits[hit] = append(hits[hit], &copied)
 				}
 			}
 		}
 	}
-	for _, k := range []string{"text", "head"} {
-		p.Items = append(p.Items, sorted(hits[k], Filter{})...)
+	for _, place := range []string{"text", "head"} {
+		found.Items = append(found.Items, sorted(hits[place], Filter{})...)
 	}
-	p.Total = len(p.Items)
-	return p, nil
+	found.Total = len(found.Items)
+	return found, nil
 }

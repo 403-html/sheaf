@@ -7,7 +7,7 @@ import (
 )
 
 func TestOrigin(t *testing.T) {
-	b := ParseBody([]byte(strings.ReplaceAll(`Return-Path: <b+1@Bounce.shop.example>
+	body := ParseBody([]byte(strings.ReplaceAll(`Return-Path: <b+1@Bounce.shop.example>
 Authentication-Results: mx.example (id dmarc=pass); spf=softfail (x) smtp.mailfrom=b; dkim=pass header.d=shop.example;
  dmarc=fail action=none
 Authentication-Results: evil.example; dmarc=pass
@@ -20,10 +20,10 @@ From: a@shop.example
 
 Hi
 `, "\n", "\r\n")))
-	if got, want := fmt.Sprint(b.Origin), "{<1@x> bounce.shop.example [shop.example sender.example] Café <news.shop.example> [{SPF softfail} {DKIM pass} {DMARC fail}] mx.example}"; got != want {
+	if got, want := fmt.Sprint(body.Origin), "{<1@x> bounce.shop.example [shop.example sender.example] Café <news.shop.example> [{SPF softfail} {DKIM pass} {DMARC fail}] mx.example}"; got != want {
 		t.Fatalf("%s\n%s", got, want)
 	}
-	if o := ParseBody([]byte("From: a@b\r\n\r\nHi")).Origin; o.CheckedBy != "" || o.Checks == nil || o.SignedBy == nil {
-		t.Fatal(o)
+	if origin := ParseBody([]byte("From: a@b\r\n\r\nHi")).Origin; origin.CheckedBy != "" || origin.Checks == nil || origin.SignedBy == nil {
+		t.Fatal(origin)
 	}
 }

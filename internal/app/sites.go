@@ -54,7 +54,7 @@ type sites struct {
 	lists [3]loaded // the same order as siteLists
 	// File keeps the lists between starts. Empty means memory only.
 	file string
-	get  func(l siteList, etag string) ([]byte, string, error)
+	get  func(list siteList, etag string) ([]byte, string, error)
 }
 
 // errSame means that the saved list is still the newest.
@@ -77,8 +77,8 @@ type SiteInfo struct {
 func (a *App) KeepSites(file string, fixed ...string) {
 	a.sites.file = file
 	if len(fixed) > 0 {
-		a.sites.get = func(l siteList, _ string) ([]byte, string, error) {
-			if l.file != "" {
+		a.sites.get = func(list siteList, _ string) ([]byte, string, error) {
+			if list.file != "" {
 				return nil, "", nil
 			}
 			return []byte(strings.Join(fixed, "\n")), "", nil
@@ -86,18 +86,18 @@ func (a *App) KeepSites(file string, fixed ...string) {
 	}
 }
 
-func getSites(l siteList, etag string) ([]byte, string, error) {
-	c := publicClient(false)
-	c.Timeout = time.Minute
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }
-	req, err := http.NewRequest("GET", l.url, nil)
+func getSites(list siteList, etag string) ([]byte, string, error) {
+	client := publicClient(false)
+	client.Timeout = time.Minute
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }
+	req, err := http.NewRequest("GET", list.url, nil)
 	if err != nil {
 		return nil, "", err
 	}
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
 	}
-	res, err := c.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, "", err
 	}
@@ -108,23 +108,23 @@ func getSites(l siteList, etag string) ([]byte, string, error) {
 	if res.StatusCode != 200 {
 		return nil, "", fmt.Errorf("status %d", res.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
-	if err == nil && len(parseSites(b)) < sitesMin {
+	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err == nil && len(parseSites(data)) < sitesMin {
 		err = fmt.Errorf("status %d", res.StatusCode) // not a list
 	}
-	return b, res.Header.Get("ETag"), err
+	return data, res.Header.Get("ETag"), err
 }
 
 // parseSites takes the domains from a text list or from a CSV table.
-func parseSites(b []byte) map[string]bool {
+func parseSites(data []byte) map[string]bool {
 	set := map[string]bool{}
-	for line := range strings.Lines(string(b)) {
+	for line := range strings.Lines(string(data)) {
 		if strings.HasPrefix(line, "#") {
 			continue
 		}
-		for _, d := range strings.FieldsFunc(line, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
-			if d = strings.Trim(strings.ToLower(d), "."); strings.Contains(d, ".") && hostName.MatchString(d) {
-				set[strings.Clone(d)] = true // a part of the file would keep all of it in memory
+		for _, domain := range strings.FieldsFunc(line, func(char rune) bool { return char == ',' || unicode.IsSpace(char) }) {
+			if domain = strings.Trim(strings.ToLower(domain), "."); strings.Contains(domain, ".") && hostName.MatchString(domain) {
+				set[strings.Clone(domain)] = true // a part of the file would keep all of it in memory
 			}
 		}
 	}
@@ -132,47 +132,47 @@ func parseSites(b []byte) map[string]bool {
 }
 
 func (a *App) sitesOn() bool {
-	p, err := a.st.Prefs()
-	return err == nil && p[sitesPref] == "1"
+	prefs, err := a.st.Prefs()
+	return err == nil && prefs[sitesPref] == "1"
 }
 
 // SitesInfo is for the settings page.
 func (a *App) SitesInfo() Sites {
-	s := &a.sites
+	sites := &a.sites
 	i := Sites{On: a.sitesOn(), Lists: []SiteInfo{}}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for n, l := range s.lists {
-		if len(l.set) > 0 || l.last != "" {
-			x := SiteInfo{Name: siteLists[n].name, Count: len(l.set), Error: l.last}
-			if !l.at.IsZero() {
-				x.At = l.at.Unix()
+	sites.mu.RLock()
+	defer sites.mu.RUnlock()
+	for index, list := range sites.lists {
+		if len(list.set) > 0 || list.last != "" {
+			info := SiteInfo{Name: siteLists[index].name, Count: len(list.set), Error: list.last}
+			if !list.at.IsZero() {
+				info.At = list.at.Unix()
 			}
-			i.Lists = append(i.Lists, x)
+			i.Lists = append(i.Lists, info)
 		}
 	}
 	return i
 }
 
 // SetSites switches the check. Off removes the lists from this computer.
-func (a *App) SetSites(on bool) (Sites, error) {
-	if err := a.st.SetPref(sitesPref, map[bool]string{true: "1", false: ""}[on]); err != nil {
+func (a *App) SetSites(isOn bool) (Sites, error) {
+	if err := a.st.SetPref(sitesPref, map[bool]string{true: "1", false: ""}[isOn]); err != nil {
 		return Sites{}, err
 	}
-	if on {
+	if isOn {
 		a.freshSites()
 		return a.SitesInfo(), nil
 	}
-	s := &a.sites
-	s.load.Lock()
-	defer s.load.Unlock()
-	s.mu.Lock()
-	s.lists = [3]loaded{}
-	s.mu.Unlock()
+	sites := &a.sites
+	sites.load.Lock()
+	defer sites.load.Unlock()
+	sites.mu.Lock()
+	sites.lists = [3]loaded{}
+	sites.mu.Unlock()
 	var bad error
-	for _, l := range siteLists {
-		if s.file != "" {
-			if err := os.Remove(s.file + l.file); err != nil && !errors.Is(err, os.ErrNotExist) {
+	for _, list := range siteLists {
+		if sites.file != "" {
+			if err := os.Remove(sites.file + list.file); err != nil && !errors.Is(err, os.ErrNotExist) {
 				bad = err
 			}
 		}
@@ -182,65 +182,65 @@ func (a *App) SetSites(on bool) (Sites, error) {
 
 // freshSites reads the saved lists, and downloads the old ones again.
 func (a *App) freshSites() {
-	s := &a.sites
-	s.load.Lock()
-	defer s.load.Unlock()
+	sites := &a.sites
+	sites.load.Lock()
+	defer sites.load.Unlock()
 	if !a.sitesOn() {
 		return
 	}
 	var all sync.WaitGroup
-	for n := range siteLists {
-		all.Go(func() { s.fresh(n) })
+	for index := range siteLists {
+		all.Go(func() { sites.fresh(index) })
 	}
 	all.Wait()
 }
 
-func (s *sites) fresh(n int) {
-	l, file := siteLists[n], ""
+func (s *sites) fresh(index int) {
+	list, file := siteLists[index], ""
 	if s.file != "" {
-		file = s.file + l.file
+		file = s.file + list.file
 	}
 	s.mu.RLock()
-	now := s.lists[n]
+	now := s.lists[index]
 	s.mu.RUnlock()
 	if now.set == nil && file != "" {
-		if b, err := os.ReadFile(file); err == nil {
+		if data, err := os.ReadFile(file); err == nil {
 			if i, err := os.Stat(file); err == nil {
-				now = loaded{set: parseSites(b), at: i.ModTime()}
-				s.put(n, now)
+				now = loaded{set: parseSites(data), at: i.ModTime()}
+				s.put(index, now)
 			}
 		}
 	}
-	if now.set != nil && time.Since(now.at) < l.age && now.last == "" {
+	if now.set != nil && time.Since(now.at) < list.age && now.last == "" {
 		return
 	}
 	get := s.get
 	if get == nil {
 		get = getSites
 	}
-	b, etag, err := get(l, now.etag)
-	at := time.Now()
+	text, etag, err := get(list, now.etag)
+	started := time.Now()
 	switch {
 	case errors.Is(err, errSame):
-		s.put(n, loaded{now.set, at, "", etag})
+		s.put(index, loaded{now.set, started, "", etag})
 		if file != "" {
-			os.Chtimes(file, at, at)
+			os.Chtimes(file, started, started)
 		}
 	case err != nil: // the old list still helps
 		now.last = err.Error()
-		s.put(n, now)
+		s.put(index, now)
 	default:
-		s.put(n, loaded{parseSites(b), at, "", etag})
-		if file != "" && os.WriteFile(file+".new", b, 0o600) == nil {
+		s.put(index, loaded{parseSites(text), started, "", etag})
+		if file != "" && os.WriteFile(file+".new", text, 0o600) == nil {
 			os.Rename(file+".new", file)
 		}
 	}
 }
 
-func (s *sites) put(n int, l loaded) {
+func (s *sites) put(index int, list loaded) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lists[n] = l
+	s.lists[index] = list
 }
 
 var linkHost = regexp.MustCompile(`(?i)https?:/{2,}([^\s/\\"'<>?#]+)`)
@@ -250,23 +250,23 @@ func hostsIn(text string) (out []string) {
 	seen := map[string]bool{}
 	text = html.UnescapeString(text)
 	for range 3 {
-		for _, m := range linkHost.FindAllStringSubmatch(text, -1) {
-			h := strings.ToLower(m[1][strings.LastIndex(m[1], "@")+1:])
-			if i := strings.LastIndex(h, ":"); i > 0 {
-				if _, err := strconv.Atoi(h[i+1:]); err == nil {
-					h = h[:i]
+		for _, match := range linkHost.FindAllStringSubmatch(text, -1) {
+			host := strings.ToLower(match[1][strings.LastIndex(match[1], "@")+1:])
+			if i := strings.LastIndex(host, ":"); i > 0 {
+				if _, err := strconv.Atoi(host[i+1:]); err == nil {
+					host = host[:i]
 				}
 			}
-			h = strings.Trim(h, ".,;:!)]")
-			if x, err := url.PathUnescape(h); err == nil {
-				h = x
+			host = strings.Trim(host, ".,;:!)]")
+			if decoded, err := url.PathUnescape(host); err == nil {
+				host = decoded
 			}
-			if x, err := idna.Lookup.ToASCII(h); err == nil {
-				h = x
+			if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+				host = ascii
 			}
-			if !seen[h] {
-				seen[h] = true
-				out = append(out, h)
+			if !seen[host] {
+				seen[host] = true
+				out = append(out, host)
 			}
 		}
 		next := encodedLink.Replace(text)
@@ -289,33 +289,33 @@ type SiteHit struct {
 
 // BadSites finds the sites of a mail that are on a list: in links, or as sender.
 // Bad is from an official list. Odd is only from a community list, so it needs care but no lock.
-func (a *App) BadSites(it *Item, b *mailbox.Body) (bad, odd []SiteHit) {
-	s := &a.sites
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+func (a *App) BadSites(item *Item, body *mailbox.Body) (bad, odd []SiteHit) {
+	sites := &a.sites
+	sites.mu.RLock()
+	defer sites.mu.RUnlock()
 	bad, odd = []SiteHit{}, []SiteHit{}
-	if !slices.ContainsFunc(s.lists[:], func(l loaded) bool { return len(l.set) > 0 }) {
+	if !slices.ContainsFunc(sites.lists[:], func(list loaded) bool { return len(list.set) > 0 }) {
 		return
 	}
-	hosts := hostsIn(b.HTML + "\n" + b.Text)
-	for _, addr := range append([]string{it.Addr, it.Real}, b.ReplyTo...) {
+	hosts := hostsIn(body.HTML + "\n" + body.Text)
+	for _, addr := range append([]string{item.Addr, item.Real}, body.ReplyTo...) {
 		if i := strings.LastIndex(addr, "@"); i >= 0 {
-			if h := strings.ToLower(strings.Trim(addr[i+1:], "> ")); !slices.Contains(hosts, h) {
-				hosts = append(hosts, h)
+			if host := strings.ToLower(strings.Trim(addr[i+1:], "> ")); !slices.Contains(hosts, host) {
+				hosts = append(hosts, host)
 			}
 		}
 	}
-	for _, h := range hosts {
-		for n, l := range siteLists {
-			if !s.lists[n].has(h) {
+	for _, host := range hosts {
+		for index, list := range siteLists {
+			if !sites.lists[index].has(host) {
 				continue
 			}
 			to := &bad
-			if l.soft {
+			if list.soft {
 				to = &odd
 			}
 			if len(*to) < 5 {
-				*to = append(*to, SiteHit{h, l.name})
+				*to = append(*to, SiteHit{host, list.name})
 			}
 			break
 		}
@@ -324,9 +324,9 @@ func (a *App) BadSites(it *Item, b *mailbox.Body) (bad, odd []SiteHit) {
 }
 
 // A site under a listed site is also dangerous. The site above it is not.
-func (l loaded) has(h string) bool {
-	for d := h; strings.Contains(d, "."); _, d, _ = strings.Cut(d, ".") {
-		if l.set[d] && !classify.Shared(d) {
+func (l loaded) has(host string) bool {
+	for domain := host; strings.Contains(domain, "."); _, domain, _ = strings.Cut(domain, ".") {
+		if l.set[domain] && !classify.Shared(domain) {
 			return true
 		}
 	}

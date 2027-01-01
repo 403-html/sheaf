@@ -25,43 +25,43 @@ type GroupEdit struct {
 }
 
 // SaveGroup returns the name of the group.
-func (a *App) SaveGroup(q GroupEdit) (string, error) {
+func (a *App) SaveGroup(edit GroupEdit) (string, error) {
 	defer a.begin()()
 	policy, err := a.st.Policy()
 	if err != nil {
 		return "", err
 	}
-	q.Title = strings.Join(strings.Fields(q.Title), " ")
-	if q.Name == "" {
-		n := 0
+	edit.Title = strings.Join(strings.Fields(edit.Title), " ")
+	if edit.Name == "" {
+		number := 0
 		for name := range policy {
 			if classify.IsOwn(name) {
 				i, _ := strconv.Atoi(name[3:])
-				n = max(n, i)
+				number = max(number, i)
 			}
 		}
 		if len(policy.Names())-len(classify.Builtins) >= maxGroups {
 			return "", errors.New("There are too many groups")
 		}
-		q.Name = "own" + strconv.Itoa(n+1)
-	} else if !classify.Named(q.Name) || !policy.Has(q.Name) {
+		edit.Name = "own" + strconv.Itoa(number+1)
+	} else if !classify.Named(edit.Name) || !policy.Has(edit.Name) {
 		return "", errors.New("Unknown group")
 	}
-	if q.Title == "" && classify.IsOwn(q.Name) {
+	if edit.Title == "" && classify.IsOwn(edit.Name) {
 		return "", errors.New("Enter a name")
 	}
-	if utf8.RuneCountInString(q.Title) > 30 || strings.ContainsFunc(q.Title, func(r rune) bool { return r < ' ' }) {
+	if utf8.RuneCountInString(edit.Title) > 30 || strings.ContainsFunc(edit.Title, func(char rune) bool { return char < ' ' }) {
 		return "", errors.New("Use a name with at most 30 characters")
 	}
-	if q.Icon != "" && !iconName.MatchString(q.Icon) {
+	if edit.Icon != "" && !iconName.MatchString(edit.Icon) {
 		return "", errors.New("Unknown icon")
 	}
-	if q.Title != "" && slices.ContainsFunc(policy.Names(), func(n string) bool { return n != q.Name && strings.EqualFold(policy[n].Title, q.Title) }) {
+	if edit.Title != "" && slices.ContainsFunc(policy.Names(), func(name string) bool { return name != edit.Name && strings.EqualFold(policy[name].Title, edit.Title) }) {
 		return "", errors.New("This name is in use")
 	}
-	b := policy[q.Name]
-	b.Title, b.Icon = q.Title, q.Icon
-	return q.Name, a.st.SetBuiltin(q.Name, b)
+	builtin := policy[edit.Name]
+	builtin.Title, builtin.Icon = edit.Title, edit.Icon
+	return edit.Name, a.st.SetBuiltin(edit.Name, builtin)
 }
 
 // RemoveGroup deletes a group of the user and the rules that lead to it. No mail moves.
@@ -78,9 +78,9 @@ func (a *App) RemoveGroup(name string) error {
 	if err != nil {
 		return err
 	}
-	for _, r := range rules {
-		if r.Action == toGroup+name {
-			if err := a.st.DeleteRule(r.ID); err != nil {
+	for _, rule := range rules {
+		if rule.Action == toGroup+name {
+			if err := a.st.DeleteRule(rule.ID); err != nil {
 				return err
 			}
 		}

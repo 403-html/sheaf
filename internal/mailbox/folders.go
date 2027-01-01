@@ -41,26 +41,26 @@ func (s *Session) Roles() ([]Role, error) {
 	}
 	out := []Role{}
 	used := map[string]bool{}
-	for _, b := range boxes {
-		if slices.Contains(b.Attrs, imap.MailboxAttrNoSelect) || b.Mailbox == Inbox {
+	for _, listed := range boxes {
+		if slices.Contains(listed.Attrs, imap.MailboxAttrNoSelect) || listed.Mailbox == Inbox {
 			continue
 		}
-		r := Role{Name: b.Mailbox}
-		for _, a := range b.Attrs {
-			r.Role = cmp.Or(r.Role, roleAttr[a])
+		role := Role{Name: listed.Mailbox}
+		for _, attr := range listed.Attrs {
+			role.Role = cmp.Or(role.Role, roleAttr[attr])
 		}
-		used[r.Role] = true
-		out = append(out, r)
+		used[role.Role] = true
+		out = append(out, role)
 	}
 	delim := map[string]string{}
-	for _, b := range boxes {
-		delim[b.Mailbox] = string(b.Delim)
+	for _, listed := range boxes {
+		delim[listed.Mailbox] = string(listed.Delim)
 	}
 	for i := range out {
 		leaf := out[i].Name[strings.LastIndex(out[i].Name, delim[out[i].Name])+1:]
-		for _, n := range roleName {
-			if out[i].Role == "" && !used[n.role] && n.re.MatchString(leaf) {
-				out[i].Role, used[n.role] = n.role, true
+		for _, known := range roleName {
+			if out[i].Role == "" && !used[known.role] && known.re.MatchString(leaf) {
+				out[i].Role, used[known.role] = known.role, true
 			}
 		}
 	}
@@ -90,41 +90,41 @@ func (s *Session) UserFolders(not []string) ([]string, error) {
 		return nil, err
 	}
 	skip := map[string]bool{}
-	for _, n := range not {
-		skip[n] = true
+	for _, role := range not {
+		skip[role] = true
 	}
-	for _, r := range roles {
-		skip[r.Name] = skip[r.Name] || r.Role != ""
+	for _, role := range roles {
+		skip[role.Name] = skip[role.Name] || role.Role != ""
 	}
 	special := func(leaf string) bool {
-		return notMail.MatchString(leaf) || slices.ContainsFunc(roleName, func(n struct {
+		return notMail.MatchString(leaf) || slices.ContainsFunc(roleName, func(known struct {
 			role string
 			re   *regexp.Regexp
 		}) bool {
-			return n.re.MatchString(leaf)
+			return known.re.MatchString(leaf)
 		})
 	}
 	var out []string
-	for _, b := range boxes {
-		if b.Mailbox == Inbox || slices.ContainsFunc(b.Attrs, func(a imap.MailboxAttr) bool {
-			return a == imap.MailboxAttrNoSelect || a == imap.MailboxAttrNonExistent || a == imap.MailboxAttrFlagged || a == imap.MailboxAttrImportant
+	for _, listed := range boxes {
+		if listed.Mailbox == Inbox || slices.ContainsFunc(listed.Attrs, func(attr imap.MailboxAttr) bool {
+			return attr == imap.MailboxAttrNoSelect || attr == imap.MailboxAttrNonExistent || attr == imap.MailboxAttrFlagged || attr == imap.MailboxAttrImportant
 		}) {
 			continue
 		}
 		// A folder below the archive or the trash belongs to it.
-		parts, at, ok := []string{b.Mailbox}, "", true
-		if b.Delim != 0 {
-			parts = strings.Split(b.Mailbox, string(b.Delim))
+		parts, delimiter, ok := []string{listed.Mailbox}, "", true
+		if listed.Delim != 0 {
+			parts = strings.Split(listed.Mailbox, string(listed.Delim))
 		}
-		for i, p := range parts {
+		for i, part := range parts {
 			if i > 0 {
-				at += string(b.Delim)
+				delimiter += string(listed.Delim)
 			}
-			at += p
-			ok = ok && !skip[at] && !special(p)
+			delimiter += part
+			ok = ok && !skip[delimiter] && !special(part)
 		}
 		if ok {
-			out = append(out, b.Mailbox)
+			out = append(out, listed.Mailbox)
 		}
 	}
 	return out, nil
@@ -132,8 +132,8 @@ func (s *Session) UserFolders(not []string) ([]string, error) {
 
 // Refused reports that the server said no, but the connection still works.
 func Refused(err error) bool {
-	var e *imap.Error
-	return errors.As(err, &e)
+	var refusal *imap.Error
+	return errors.As(err, &refusal)
 }
 
 // TrashFolder finds the trash. It creates nothing.
@@ -142,9 +142,9 @@ func (s *Session) TrashFolder() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, r := range roles {
-		if r.Role == "trash" {
-			return r.Name, nil
+	for _, role := range roles {
+		if role.Role == "trash" {
+			return role.Name, nil
 		}
 	}
 	return "", errors.New("this account has no trash folder, so nothing was deleted")
@@ -163,9 +163,9 @@ func (s *Session) SpamFolder(choice string) (string, error) {
 		return "", errors.New("this account has no spam folder, so nothing was moved")
 	}
 	roles, err := s.Roles()
-	for _, r := range roles {
-		if r.Role == "spam" && slices.Contains(names, r.Name) {
-			return r.Name, err
+	for _, role := range roles {
+		if role.Role == "spam" && slices.Contains(names, role.Name) {
+			return role.Name, err
 		}
 	}
 	return names[0], err
@@ -173,35 +173,35 @@ func (s *Session) SpamFolder(choice string) (string, error) {
 
 // Related finds the mails that belong to a conversation, by the ids in their headers.
 func (s *Session) Related(folder string, ids []string) ([]*classify.Msg, error) {
-	h := func(k, v string) imap.SearchCriteria {
-		return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: k, Value: v}}}
+	byHeader := func(key, value string) imap.SearchCriteria {
+		return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: key, Value: value}}}
 	}
 	// The first id started the conversation, so all replies name it.
-	c := h("References", ids[0])
-	c = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{c, h("In-Reply-To", ids[0])}}}
+	criteria := byHeader("References", ids[0])
+	criteria = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{criteria, byHeader("In-Reply-To", ids[0])}}}
 	for _, id := range ids {
-		c = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{c, h("Message-ID", id)}}}
+		criteria = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{criteria, byHeader("Message-ID", id)}}}
 	}
-	msgs, _, err := s.matching(folder, &c, 0, 50)
+	msgs, _, err := s.matching(folder, &criteria, 0, 50)
 	return msgs, err
 }
 
 // Page reads the newest mails of a folder, after an optional search.
 func (s *Session) Page(folder, query string, offset, limit int) (msgs []*classify.Msg, total int, err error) {
-	c := &imap.SearchCriteria{}
-	for _, w := range strings.Fields(query) {
-		h := func(k string) imap.SearchCriteria {
-			return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: k, Value: w}}}
+	criteria := &imap.SearchCriteria{}
+	for _, word := range strings.Fields(query) {
+		byHeader := func(key string) imap.SearchCriteria {
+			return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: key, Value: word}}}
 		}
-		c.Or = append(c.Or, [2]imap.SearchCriteria{h("Subject"), {Or: [][2]imap.SearchCriteria{{h("From"), h("To")}}}})
+		criteria.Or = append(criteria.Or, [2]imap.SearchCriteria{byHeader("Subject"), {Or: [][2]imap.SearchCriteria{{byHeader("From"), byHeader("To")}}}})
 	}
-	return s.matching(folder, c, offset, limit)
+	return s.matching(folder, criteria, offset, limit)
 }
 
 // Contents searches the text of the mails, then all of each mail. head has only the extra mails.
 func (s *Session) Contents(folder string, words []string) (validity uint32, body, head []uint32, err error) {
 	s.step()
-	d, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
+	selected, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
 	if err != nil {
 		return
 	}
@@ -209,17 +209,17 @@ func (s *Session) Contents(folder string, words []string) (validity uint32, body
 		return
 	}
 	head, err = s.search(&imap.SearchCriteria{Text: words})
-	head = slices.DeleteFunc(head, func(u uint32) bool { return slices.Contains(body, u) })
-	return d.UIDValidity, body, head, err
+	head = slices.DeleteFunc(head, func(uid uint32) bool { return slices.Contains(body, uid) })
+	return selected.UIDValidity, body, head, err
 }
 
-func (s *Session) matching(folder string, c *imap.SearchCriteria, offset, limit int) (msgs []*classify.Msg, total int, err error) {
+func (s *Session) matching(folder string, criteria *imap.SearchCriteria, offset, limit int) (msgs []*classify.Msg, total int, err error) {
 	s.step()
-	d, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
+	selected, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
 	if err != nil {
 		return nil, 0, err
 	}
-	uids, err := s.search(c)
+	uids, err := s.search(criteria)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -229,11 +229,11 @@ func (s *Session) matching(folder string, c *imap.SearchCriteria, offset, limit 
 	if len(page) == 0 {
 		return nil, len(uids), nil
 	}
-	msgs, err = s.Headers(&Box{Validity: d.UIDValidity}, page)
-	for _, m := range msgs {
-		m.Folder = folder
+	msgs, err = s.Headers(&Box{Validity: selected.UIDValidity}, page)
+	for _, msg := range msgs {
+		msg.Folder = folder
 	}
-	slices.SortFunc(msgs, func(a, b *classify.Msg) int { return cmp.Compare(b.UID, a.UID) })
+	slices.SortFunc(msgs, func(msg, sent *classify.Msg) int { return cmp.Compare(sent.UID, msg.UID) })
 	return msgs, len(uids), err
 }
 
@@ -252,28 +252,28 @@ func (s *Session) ToInbox(uids []uint32, folder string) error {
 	return err
 }
 
-func replyInfo(b *Body, e *message.Entity) {
-	b.MessageID = strings.Trim(strings.TrimSpace(e.Header.Get("Message-Id")), "<>")
-	b.References = e.Header.Get("References")
-	b.InReplyTo = strings.Trim(strings.TrimSpace(e.Header.Get("In-Reply-To")), "<>")
-	list := func(k string) []string {
+func replyInfo(body *Body, entity *message.Entity) {
+	body.MessageID = strings.Trim(strings.TrimSpace(entity.Header.Get("Message-Id")), "<>")
+	body.References = entity.Header.Get("References")
+	body.InReplyTo = strings.Trim(strings.TrimSpace(entity.Header.Get("In-Reply-To")), "<>")
+	list := func(key string) []string {
 		out := []string{}
-		as, err := (&mail.AddressParser{WordDecoder: decoder}).ParseList(e.Header.Get(k))
+		addresses, err := (&mail.AddressParser{WordDecoder: decoder}).ParseList(entity.Header.Get(key))
 		if err != nil {
 			return out
 		}
-		for _, a := range as {
-			if a.Name == "" {
-				out = append(out, a.Address)
+		for _, address := range addresses {
+			if address.Name == "" {
+				out = append(out, address.Address)
 			} else {
-				out = append(out, fmt.Sprintf("%s <%s>", strings.NewReplacer(",", " ", "<", " ", ">", " ", `"`, " ").Replace(clean(a.Name)), a.Address))
+				out = append(out, fmt.Sprintf("%s <%s>", strings.NewReplacer(",", " ", "<", " ", ">", " ", `"`, " ").Replace(clean(address.Name)), address.Address))
 			}
 		}
 		return out
 	}
-	b.To, b.Cc, b.Bcc = list("To"), list("Cc"), list("Bcc")
-	if b.ReplyTo = list("Reply-To"); len(b.ReplyTo) == 0 {
-		b.ReplyTo = list("From")
+	body.To, body.Cc, body.Bcc = list("To"), list("Cc"), list("Bcc")
+	if body.ReplyTo = list("Reply-To"); len(body.ReplyTo) == 0 {
+		body.ReplyTo = list("From")
 	}
 }
 
@@ -284,25 +284,25 @@ var textLink = regexp.MustCompile(`https?://[^\s<>"]+`)
 // findUnsub looks for an unsubscribe link in the text of a mail.
 func findUnsub(htm, text string) string {
 	if htm != "" {
-		z := html.NewTokenizer(strings.NewReader(htm))
+		tokens := html.NewTokenizer(strings.NewReader(htm))
 		href, label, found := "", "", ""
 		for {
-			t := z.Next()
-			if t == html.ErrorToken {
+			kind := tokens.Next()
+			if kind == html.ErrorToken {
 				break
 			}
-			tok := z.Token()
+			tok := tokens.Token()
 			switch {
-			case t == html.StartTagToken && tok.Data == "a":
+			case kind == html.StartTagToken && tok.Data == "a":
 				href, label = "", ""
-				for _, a := range tok.Attr {
-					if a.Key == "href" {
-						href = strings.TrimSpace(a.Val)
+				for _, attr := range tok.Attr {
+					if attr.Key == "href" {
+						href = strings.TrimSpace(attr.Val)
 					}
 				}
-			case t == html.TextToken:
+			case kind == html.TextToken:
 				label += tok.Data
-			case t == html.EndTagToken && tok.Data == "a":
+			case kind == html.EndTagToken && tok.Data == "a":
 				if WebLink(href) && (leave.MatchString(label) || leave.MatchString(href)) {
 					found = href // the last one is normally in the footer
 				}
@@ -313,53 +313,53 @@ func findUnsub(htm, text string) string {
 	}
 	lines := strings.Split(text, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		u := strings.TrimRight(textLink.FindString(lines[i]), ".,;:!?)")
-		if u != "" && WebLink(u) && (leave.MatchString(lines[i]) || i > 0 && leave.MatchString(lines[i-1])) {
-			return u
+		address := strings.TrimRight(textLink.FindString(lines[i]), ".,;:!?)")
+		if address != "" && WebLink(address) && (leave.MatchString(lines[i]) || i > 0 && leave.MatchString(lines[i-1])) {
+			return address
 		}
 	}
 	return ""
 }
 
 // WebLink accepts absolute http and https links only.
-func WebLink(s string) bool {
-	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+func WebLink(target string) bool {
+	address, err := url.Parse(target)
+	return err == nil && (address.Scheme == "https" || address.Scheme == "http") && address.Host != ""
 }
 
 // plain turns HTML into text, for replies.
 func plain(htm string) string {
-	z := html.NewTokenizer(strings.NewReader(htm))
-	var b strings.Builder
+	tokens := html.NewTokenizer(strings.NewReader(htm))
+	var builder strings.Builder
 	skip := 0
 	for {
-		t := z.Next()
-		if t == html.ErrorToken {
-			if z.Err() != io.EOF {
+		kind := tokens.Next()
+		if kind == html.ErrorToken {
+			if tokens.Err() != io.EOF {
 				return ""
 			}
 			break
 		}
-		tok := z.Token()
-		switch t {
+		tok := tokens.Token()
+		switch kind {
 		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
 			switch tok.Data {
 			case "script", "style", "title":
-				if t == html.StartTagToken {
+				if kind == html.StartTagToken {
 					skip++
 				} else if skip > 0 {
 					skip--
 				}
 			case "p", "br", "div", "tr", "li", "h1", "h2", "h3", "h4", "table", "blockquote":
-				b.WriteString("\n")
+				builder.WriteString("\n")
 			}
 		case html.TextToken:
 			if skip == 0 {
-				b.WriteString(strings.Join(strings.FieldsFunc(tok.Data, func(r rune) bool { return r == '\n' || r == '\r' || r == '\t' }), " "))
+				builder.WriteString(strings.Join(strings.FieldsFunc(tok.Data, func(char rune) bool { return char == '\n' || char == '\r' || char == '\t' }), " "))
 			}
 		}
 	}
-	return strings.TrimSpace(regexp.MustCompile(`\n\s*\n+`).ReplaceAllString(b.String(), "\n\n"))
+	return strings.TrimSpace(regexp.MustCompile(`\n\s*\n+`).ReplaceAllString(builder.String(), "\n\n"))
 }
 
 // Doubles lists folders with the name of a purpose, for example "Sent", if another folder has it.
@@ -369,10 +369,10 @@ func (s *Session) Doubles() ([]string, error) {
 		return nil, err
 	}
 	var out []string
-	for _, r := range roles {
-		for _, n := range roleName {
-			if r.Role == "" && n.re.MatchString(r.Name) && slices.ContainsFunc(roles, func(x Role) bool { return x.Role == n.role }) {
-				out = append(out, r.Name)
+	for _, role := range roles {
+		for _, known := range roleName {
+			if role.Role == "" && known.re.MatchString(role.Name) && slices.ContainsFunc(roles, func(other Role) bool { return other.Role == known.role }) {
+				out = append(out, role.Name)
 			}
 		}
 	}

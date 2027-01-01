@@ -8,15 +8,15 @@ import (
 
 // Each account has its own latest mail, examples and folder.
 func TestRowParts(t *testing.T) {
-	r := &Row{Counts: map[int64]int{}, Unread: map[int64]int{}, Starred: map[int64]int{}}
-	for _, m := range []*classify.Msg{{Account: 1, Subject: "old", Date: 5, Folder: "Shop"}, {Account: 2, Subject: "new", Date: 9}, {Account: 1, Subject: "older", Date: 3, Folder: "Shop"}} {
-		r.add(m)
+	row := &Row{Counts: map[int64]int{}, Unread: map[int64]int{}, Starred: map[int64]int{}}
+	for _, msg := range []*classify.Msg{{Account: 1, Subject: "old", Date: 5, Folder: "Shop"}, {Account: 2, Subject: "new", Date: 9}, {Account: 1, Subject: "older", Date: 3, Folder: "Shop"}} {
+		row.add(msg)
 	}
-	a, b := r.Parts[1], r.Parts[2]
-	if r.Last != "new" || r.Latest != 9 || r.Folder != "" || len(r.Examples) != 3 {
-		t.Error(r.Part)
+	part, onePart := row.Parts[1], row.Parts[2]
+	if row.Last != "new" || row.Latest != 9 || row.Folder != "" || len(row.Examples) != 3 {
+		t.Error(row.Part)
 	}
-	if a.Last != "old" || a.Latest != 5 || a.Folder != "Shop" || len(a.Examples) != 2 || b.Last != "new" || b.Latest != 9 || b.Folder != "" {
-		t.Error(a, b)
+	if part.Last != "old" || part.Latest != 5 || part.Folder != "Shop" || len(part.Examples) != 2 || onePart.Last != "new" || onePart.Latest != 9 || onePart.Folder != "" {
+		t.Error(part, onePart)
 	}
 }

@@ -45,24 +45,24 @@ func run(args []string) error {
 	}
 	key := ed25519.NewKeyFromSeed(seed)
 	version, dir := args[0], args[1]
-	l := update.List{Version: version, Files: map[string]update.File{}}
+	list := update.List{Version: version, Files: map[string]update.File{}}
 	for system, end := range map[string]string{
 		"linux/amd64": "linux-amd64.tar.gz", "linux/arm64": "linux-arm64.tar.gz",
 		"windows/amd64": "windows-amd64.zip", "windows/arm64": "windows-arm64.zip",
 		"darwin/amd64": "mac.zip", "darwin/arm64": "mac.zip",
 	} {
 		name := "sheaf-" + version + "-" + end
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		data, err := os.ReadFile(filepath.Join(dir, name))
 		if errors.Is(err, os.ErrNotExist) && os.Getenv("SOME") != "" { // a test has the file of one system
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(b)
-		l.Files[system] = update.File{Name: name, Size: int64(len(b)), Sum: hex.EncodeToString(sum[:])}
+		sum := sha256.Sum256(data)
+		list.Files[system] = update.File{Name: name, Size: int64(len(data)), Sum: hex.EncodeToString(sum[:])}
 	}
-	out, err := update.Sign(l, key)
+	out, err := update.Sign(list, key)
 	if err != nil {
 		return err
 	}

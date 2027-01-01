@@ -40,28 +40,28 @@ type Queued struct {
 }
 
 // Queue checks the mail now and sends it later. It also goes out if the page is closed.
-func (a *App) Queue(d Draft) (*Queued, error) {
-	o := &a.out
-	o.mu.Lock()
-	for _, w := range o.all {
-		if d.Draft != 0 && w.draft == d.Draft {
-			o.mu.Unlock()
+func (a *App) Queue(draft Draft) (*Queued, error) {
+	box := &a.out
+	box.mu.Lock()
+	for _, waiting := range box.all {
+		if draft.Draft != 0 && waiting.draft == draft.Draft {
+			box.mu.Unlock()
 			return nil, errors.New("This mail is already on its way")
 		}
 	}
-	o.next++
-	id, w := o.next, &waiting{draft: d.Draft, now: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
-	if o.all == nil {
-		o.all = map[int64]*waiting{}
+	box.next++
+	id, entry := box.next, &waiting{draft: draft.Draft, now: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
+	if box.all == nil {
+		box.all = map[int64]*waiting{}
 	}
-	o.all[id] = w
-	o.mu.Unlock()
-	ac, m, old, err := a.compose(d, false)
+	box.all[id] = entry
+	box.mu.Unlock()
+	account, mail, old, err := a.compose(draft, false)
 	if err == nil {
-		_, err = m.Build(false)
+		_, err = mail.Build(false)
 	}
 	if err != nil {
-		o.forget(id)
+		box.forget(id)
 		return nil, err
 	}
 	wait := sendWait
@@ -69,26 +69,26 @@ func (a *App) Queue(d Draft) (*Queued, error) {
 		wait = 3 * time.Second
 	}
 	go func() {
-		defer close(w.done)
+		defer close(entry.done)
 		select {
-		case <-w.stop:
-			o.forget(id)
+		case <-entry.stop:
+			box.forget(id)
 			return
-		case <-w.now:
+		case <-entry.now:
 		case <-time.After(wait):
-			if !o.start(w) {
-				o.forget(id)
+			if !box.start(entry) {
+				box.forget(id)
 				return
 			}
 		}
-		w.res, w.err = a.deliver(ac, m, old)
-		o.mu.Lock()
-		watched := w.watched
-		o.mu.Unlock()
+		entry.res, entry.err = a.deliver(account, mail, old)
+		box.mu.Lock()
+		watched := entry.watched
+		box.mu.Unlock()
 		if !watched {
-			o.forget(id)
-			if w.err != nil {
-				a.SaveDraft(d) // nobody sees the error, so the text must not be lost
+			box.forget(id)
+			if entry.err != nil {
+				a.SaveDraft(draft) // nobody sees the error, so the text must not be lost
 			}
 		}
 	}()
@@ -98,80 +98,80 @@ func (a *App) Queue(d Draft) (*Queued, error) {
 func (o *outbox) forget(id int64) { o.mu.Lock(); defer o.mu.Unlock(); delete(o.all, id) }
 
 // start closes "now". It is false if the user was faster.
-func (o *outbox) start(w *waiting) bool {
+func (o *outbox) start(entry *waiting) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	select {
-	case <-w.stop:
+	case <-entry.stop:
 		return false
-	case <-w.now:
+	case <-entry.now:
 	default:
-		close(w.now)
+		close(entry.now)
 	}
 	return true
 }
 
 // StopSend is false if the mail is already on its way.
 func (a *App) StopSend(id int64) bool {
-	o := &a.out
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	w := o.all[id]
-	if w == nil {
+	box := &a.out
+	box.mu.Lock()
+	defer box.mu.Unlock()
+	waiting := box.all[id]
+	if waiting == nil {
 		return false
 	}
 	select {
-	case <-w.now:
+	case <-waiting.now:
 		return false
-	case <-w.stop:
+	case <-waiting.stop:
 	default:
-		close(w.stop)
+		close(waiting.stop)
 	}
 	return true
 }
 
 // WaitSend returns the result of the sending.
 func (a *App) WaitSend(ctx context.Context, id int64) (*Sent, error) {
-	o := &a.out
-	o.mu.Lock()
-	w := o.all[id]
-	if w != nil {
-		w.watched = true
+	box := &a.out
+	box.mu.Lock()
+	waiting := box.all[id]
+	if waiting != nil {
+		waiting.watched = true
 	}
-	o.mu.Unlock()
-	if w == nil {
+	box.mu.Unlock()
+	if waiting == nil {
 		return &Sent{}, nil
 	}
 	select {
-	case <-w.done:
-		o.forget(id)
-		if w.res == nil && w.err == nil {
+	case <-waiting.done:
+		box.forget(id)
+		if waiting.res == nil && waiting.err == nil {
 			return &Sent{}, nil // stopped
 		}
-		return w.res, w.err
+		return waiting.res, waiting.err
 	case <-ctx.Done():
-		o.mu.Lock()
-		w.watched = false
-		o.mu.Unlock()
+		box.mu.Lock()
+		waiting.watched = false
+		box.mu.Unlock()
 		return nil, ctx.Err()
 	}
 }
 
 // Flush sends the waiting mails at once. Call it before the program ends.
 func (a *App) Flush() {
-	o, end := &a.out, time.After(20*time.Second)
-	o.mu.Lock()
+	box, end := &a.out, time.After(20*time.Second)
+	box.mu.Lock()
 	var all []*waiting
-	for _, w := range o.all {
-		all = append(all, w)
+	for _, waiting := range box.all {
+		all = append(all, waiting)
 	}
-	o.mu.Unlock()
-	for _, w := range all {
-		o.start(w)
+	box.mu.Unlock()
+	for _, waiting := range all {
+		box.start(waiting)
 	}
-	for _, w := range all {
+	for _, waiting := range all {
 		select {
-		case <-w.done:
+		case <-waiting.done:
 		case <-end:
 			return
 		}
@@ -193,32 +193,32 @@ const (
 )
 
 // wrote is the list of people that the user sent mail to, newest first.
-func (a *App) wrote() (l []Contact) {
-	if p, err := a.st.Prefs(); err == nil {
-		json.Unmarshal([]byte(p[wrotePref]), &l)
+func (a *App) wrote() (contacts []Contact) {
+	if prefs, err := a.st.Prefs(); err == nil {
+		json.Unmarshal([]byte(prefs[wrotePref]), &contacts)
 	}
 	return
 }
 
-func (a *App) remember(l []Contact) {
+func (a *App) remember(contacts []Contact) {
 	a.out.mu.Lock()
 	defer a.out.mu.Unlock()
-	l = unique(append(l, a.wrote()...))
-	if b, err := json.Marshal(l[:min(len(l), maxWrote)]); err == nil {
-		a.st.SetPref(wrotePref, string(b))
+	contacts = unique(append(contacts, a.wrote()...))
+	if data, err := json.Marshal(contacts[:min(len(contacts), maxWrote)]); err == nil {
+		a.st.SetPref(wrotePref, string(data))
 	}
 }
 
 // unique keeps the first of each address, but takes a name from a later one if it has none.
-func unique(l []Contact) (out []Contact) {
-	at := map[string]int{}
-	for _, c := range l {
-		k := fold(c.Addr)
-		if i, ok := at[k]; !ok {
-			at[k] = len(out)
-			out = append(out, c)
+func unique(contacts []Contact) (out []Contact) {
+	places := map[string]int{}
+	for _, contact := range contacts {
+		key := fold(contact.Addr)
+		if i, ok := places[key]; !ok {
+			places[key] = len(out)
+			out = append(out, contact)
 		} else if out[i].Name == "" {
-			out[i].Name = c.Name
+			out[i].Name = contact.Name
 		}
 	}
 	return
@@ -229,18 +229,18 @@ var noAnswer = regexp.MustCompile(`(?i)(no|not)[-_.]?(reply|answer|odpowiadaj)|n
 
 // Contacts lists people the user wrote to, then senders that are people. Robots and spam stay out.
 func (a *App) Contacts() ([]Contact, error) {
-	ix, err := a.indexed()
+	index, err := a.indexed()
 	if err != nil {
 		return nil, err
 	}
-	l := a.wrote()
+	contacts := a.wrote()
 	for _, group := range [][]int{{People}, {Single, Protected}} {
-		for _, it := range ix.items {
-			if slices.Contains(group, it.Group) && !it.Mine && it.Warn == "" && it.Addr != "" && !noAnswer.MatchString(it.Addr) && (group[0] == People || !classify.Service(it.Addr)) {
-				l = append(l, Contact{it.Name, it.Addr})
+		for _, item := range index.items {
+			if slices.Contains(group, item.Group) && !item.Mine && item.Warn == "" && item.Addr != "" && !noAnswer.MatchString(item.Addr) && (group[0] == People || !classify.Service(item.Addr)) {
+				contacts = append(contacts, Contact{item.Name, item.Addr})
 			}
 		}
 	}
-	l = unique(l)
-	return append([]Contact{}, l[:min(len(l), maxContacts)]...), nil
+	contacts = unique(contacts)
+	return append([]Contact{}, contacts[:min(len(contacts), maxContacts)]...), nil
 }

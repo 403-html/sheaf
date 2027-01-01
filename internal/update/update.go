@@ -41,57 +41,57 @@ type List struct {
 }
 
 // Sign makes the text of the list: the signature in the first line, then the list.
-func Sign(l List, key ed25519.PrivateKey) ([]byte, error) {
-	b, err := json.MarshalIndent(l, "", " ")
+func Sign(list List, key ed25519.PrivateKey) ([]byte, error) {
+	data, err := json.MarshalIndent(list, "", " ")
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte(base64.StdEncoding.EncodeToString(ed25519.Sign(key, b))+"\n"), b...), nil
+	return append([]byte(base64.StdEncoding.EncodeToString(ed25519.Sign(key, data))+"\n"), data...), nil
 }
 
 // Read checks the signature before it looks at the list.
 func Read(text []byte, pubKey string) (List, error) {
-	l := List{}
+	list := List{}
 	pub, err := base64.StdEncoding.DecodeString(pubKey)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return l, errors.New("this program has no key for updates")
+		return list, errors.New("this program has no key for updates")
 	}
 	line, body, _ := bytes.Cut(text, []byte("\n"))
 	sign, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace(line)))
 	if err != nil || !ed25519.Verify(pub, body, sign) {
-		return l, errors.New("the signature of the update is wrong")
+		return list, errors.New("the signature of the update is wrong")
 	}
-	return l, json.Unmarshal(body, &l)
+	return list, json.Unmarshal(body, &list)
 }
 
 // Newer compares versions such as 0.2.0. A version of another form is never newer.
-func Newer(a, b string) bool {
-	x, ok := parts(a)
-	y, ok2 := parts(b)
+func Newer(first, second string) bool {
+	left, ok := parts(first)
+	right, ok2 := parts(second)
 	if !ok || !ok2 {
 		return false
 	}
-	for i := range x {
-		if x[i] != y[i] {
-			return x[i] > y[i]
+	for i := range left {
+		if left[i] != right[i] {
+			return left[i] > right[i]
 		}
 	}
 	return false
 }
 
-func parts(v string) (n [3]int, ok bool) {
-	p := strings.Split(v, ".")
-	if len(p) != 3 {
-		return n, false
+func parts(value string) (numbers [3]int, ok bool) {
+	pieces := strings.Split(value, ".")
+	if len(pieces) != 3 {
+		return numbers, false
 	}
-	for i, s := range p {
-		v, err := strconv.ParseUint(s, 10, 31)
+	for i, text := range pieces {
+		number, err := strconv.ParseUint(text, 10, 31)
 		if err != nil {
-			return n, false
+			return numbers, false
 		}
-		n[i] = int(v)
+		numbers[i] = int(number)
 	}
-	return n, true
+	return numbers, true
 }
 
 // Source gives the releases to the updater of Wails, which swaps the program.
@@ -117,43 +117,43 @@ func (s Source) ask(ctx context.Context, url string) (io.ReadCloser, error) {
 	return res.Body, nil
 }
 
-func (s Source) Check(ctx context.Context, q updater.CheckRequest) (*updater.Release, error) {
+func (s Source) Check(ctx context.Context, request updater.CheckRequest) (*updater.Release, error) {
 	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
 	defer stop()
-	r, err := s.ask(ctx, s.Home+"/latest/download/"+ListName)
+	reader, err := s.ask(ctx, s.Home+"/latest/download/"+ListName)
 	if err != nil {
 		return nil, err
 	}
-	defer r.Close()
-	text, err := io.ReadAll(io.LimitReader(r, 1<<20))
+	defer reader.Close()
+	text, err := io.ReadAll(io.LimitReader(reader, 1<<20))
 	if err != nil {
 		return nil, err
 	}
-	l, err := Read(text, s.PubKey)
+	list, err := Read(text, s.PubKey)
 	if err != nil {
 		return nil, err
 	}
-	f, ok := l.Files[q.Platform+"/"+q.Arch]
-	if !ok || !Newer(l.Version, q.CurrentVersion) {
+	file, ok := list.Files[request.Platform+"/"+request.Arch]
+	if !ok || !Newer(list.Version, request.CurrentVersion) {
 		return nil, nil
 	}
-	sum, err := hex.DecodeString(f.Sum)
+	sum, err := hex.DecodeString(file.Sum)
 	if err != nil || len(sum) != 32 {
 		return nil, errors.New("the list of the update has no checksum")
 	}
-	return &updater.Release{Version: l.Version, Artifact: updater.Artifact{Filename: f.Name, Size: f.Size},
+	return &updater.Release{Version: list.Version, Artifact: updater.Artifact{Filename: file.Name, Size: file.Size},
 		Verification: &updater.Verification{DigestAlgo: "sha256", Digest: sum}}, nil
 }
 
 func (s Source) Download(ctx context.Context, rel *updater.Release, to io.Writer, onProgress func(written, total int64)) error {
 	ctx, stop := context.WithTimeout(ctx, 30*time.Minute)
 	defer stop()
-	r, err := s.ask(ctx, s.Home+"/download/v"+rel.Version+"/"+rel.Artifact.Filename)
+	reader, err := s.ask(ctx, s.Home+"/download/v"+rel.Version+"/"+rel.Artifact.Filename)
 	if err != nil {
 		return err
 	}
-	defer r.Close()
-	n, err := io.Copy(to, io.LimitReader(r, rel.Artifact.Size+1))
-	onProgress(n, rel.Artifact.Size)
+	defer reader.Close()
+	count, err := io.Copy(to, io.LimitReader(reader, rel.Artifact.Size+1))
+	onProgress(count, rel.Artifact.Size)
 	return err
 }

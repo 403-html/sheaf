@@ -19,14 +19,14 @@ const threadTime = 25 * time.Second // for one folder
 
 // related stops when the user opens another mail, or when the server is too slow.
 func (a *App) related(ctx context.Context, acct int64, folder string, ids []string, msgs *[]*classify.Msg) error {
-	return a.threadUse(ctx, acct, func(s *mailbox.Session) (err error) {
-		*msgs, err = s.Related(folder, ids)
+	return a.threadUse(ctx, acct, func(session *mailbox.Session) (err error) {
+		*msgs, err = session.Related(folder, ids)
 		return
 	})
 }
 
 // threadUse runs a search that can be slow. It stops at the time limit, or when the user leaves.
-func (a *App) threadUse(ctx context.Context, acct int64, f func(*mailbox.Session) error) error {
+func (a *App) threadUse(ctx context.Context, acct int64, work func(*mailbox.Session) error) error {
 	a.threads.mu.Lock()
 	defer a.threads.mu.Unlock()
 	if ctx.Err() != nil {
@@ -34,12 +34,12 @@ func (a *App) threadUse(ctx context.Context, acct int64, f func(*mailbox.Session
 	}
 	slow, cancel := context.WithTimeout(ctx, threadTime)
 	defer cancel()
-	err := a.useOf(&a.threads, acct, func(s *mailbox.Session) (err error) {
+	err := a.useOf(&a.threads, acct, func(session *mailbox.Session) (err error) {
 		if slow.Err() != nil {
 			return mailbox.ErrGone // no new try
 		}
-		defer context.AfterFunc(slow, s.Cut)()
-		return f(s)
+		defer context.AfterFunc(slow, session.Cut)()
+		return work(session)
 	})
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -54,17 +54,17 @@ func (a *App) threadUse(ctx context.Context, acct int64, f func(*mailbox.Session
 // The oldest mail is first. The list is empty if there is only this mail.
 func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
 	out := []*Item{}
-	it, b, err := a.Read(id)
+	item, body, err := a.Read(id)
 	if err != nil {
 		return nil, err
 	}
-	ids := mailID.FindAllString(b.References+" "+b.InReplyTo, -1)
+	ids := mailID.FindAllString(body.References+" "+body.InReplyTo, -1)
 	// Mail from machines has a conversation only if it says so.
-	machine := it.Group == Patterned || it.Group == Leftover || it.Group == Single
-	if it.Group == Spam || it.Group == Suspicious || it.Warn != "" || machine && len(ids) == 0 {
+	machine := item.Group == Patterned || item.Group == Leftover || item.Group == Single
+	if item.Group == Spam || item.Group == Suspicious || item.Warn != "" || machine && len(ids) == 0 {
 		return out, nil
 	}
-	if own := mailID.FindString(b.MessageID); own != "" {
+	if own := mailID.FindString(body.MessageID); own != "" {
 		ids = append(ids, own)
 	}
 	if len(ids) == 0 {
@@ -73,53 +73,53 @@ func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
 	if len(ids) > 12 {
 		ids = append(ids[:1:1], ids[len(ids)-11:]...)
 	}
-	ac, err := a.account(it.Account)
+	account, err := a.account(item.Account)
 	if err != nil {
 		return nil, err
 	}
-	ix, err := a.indexed()
+	index, err := a.indexed()
 	if err != nil {
 		return nil, err
 	}
-	sent := roleFolder(ac, "sent")
+	sent := roleFolder(account, "sent")
 	have := map[string]bool{}
-	folders := []string{folderOf(it), mailbox.Inbox, sent, cmp.Or(ac.Archive, roleFolder(ac, "archive"))}
-	for i, f := range folders {
-		if f == "" || slices.Contains(folders[:i], f) {
+	folders := []string{folderOf(item), mailbox.Inbox, sent, cmp.Or(account.Archive, roleFolder(account, "archive"))}
+	for i, folder := range folders {
+		if folder == "" || slices.Contains(folders[:i], folder) {
 			continue
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // the user opened another mail
 		}
 		var msgs []*classify.Msg
-		if err := a.related(ctx, ac.ID, f, ids, &msgs); errors.Is(err, context.DeadlineExceeded) {
+		if err := a.related(ctx, account.ID, folder, ids, &msgs); errors.Is(err, context.DeadlineExceeded) {
 			continue // the other folders can still answer
 		} else if err != nil {
 			return nil, err
 		}
-		for _, m := range msgs {
+		for _, msg := range msgs {
 			// Gmail shows one mail in more than one folder.
-			if m.MessageID != "" && have[m.MessageID] {
+			if msg.MessageID != "" && have[msg.MessageID] {
 				continue
 			}
-			have[m.MessageID] = true
-			j := slices.IndexFunc(ix.items, func(x *Item) bool {
-				return x.Account == ac.ID && x.Group != Spam && folderOf(x) == f && x.msg.UID == m.UID && x.msg.UIDValidity == m.UIDValidity
+			have[msg.MessageID] = true
+			place := slices.IndexFunc(index.items, func(first *Item) bool {
+				return first.Account == account.ID && first.Group != Spam && folderOf(first) == folder && first.msg.UID == msg.UID && first.msg.UIDValidity == msg.UIDValidity
 			})
-			if j >= 0 {
-				out = append(out, ix.items[j])
+			if place >= 0 {
+				out = append(out, index.items[place])
 				continue
 			}
 			role := ""
-			if f == sent {
+			if folder == sent {
 				role = "sent"
 			}
-			out = append(out, a.liveItem(ix, ac, role, m))
+			out = append(out, a.liveItem(index, account, role, msg))
 		}
 	}
 	if len(out) < 2 {
 		return []*Item{}, nil
 	}
-	slices.SortStableFunc(out, func(x, y *Item) int { return cmp.Compare(x.Date, y.Date) })
+	slices.SortStableFunc(out, func(first, second *Item) int { return cmp.Compare(first.Date, second.Date) })
 	return out, nil
 }

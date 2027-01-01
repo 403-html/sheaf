@@ -3,7 +3,7 @@ package classify
 import "testing"
 
 func TestAutomated(t *testing.T) {
-	for _, c := range []struct {
+	for _, test := range []struct {
 		m    Msg
 		want bool
 	}{
@@ -15,14 +15,14 @@ func TestAutomated(t *testing.T) {
 		{Msg{FromAddr: "anna@x.com", ListUnsub: true, ListPost: true}, false},
 		{Msg{FromAddr: "anna@x.com", Auto: "auto-replied"}, false},
 	} {
-		if Automated(&c.m) != c.want {
-			t.Errorf("%+v", c.m)
+		if Automated(&test.m) != test.want {
+			t.Errorf("%+v", test.m)
 		}
 	}
 }
 
 func TestProtected(t *testing.T) {
-	for _, c := range []struct{ addr, subj, want string }{
+	for _, test := range []struct{ addr, subj, want string }{
 		{"noreply@github.com", "Your login code is 123456", "Security"},
 		{"noreply@x.com", "Setze dein Passwort zurück", "Security"},
 		{"noreply@x.com", "Zresetuj hasło", "Security"},
@@ -33,19 +33,19 @@ func TestProtected(t *testing.T) {
 		{"a@mit.edu", "Hello", "School"}, {"a@ox.ac.uk", "Hello", "School"},
 		{"notifications@github.com", "[a/b] Run failed: CI", ""}, {"news@shopping.com", "Weekly deals", ""},
 	} {
-		if got := Policy(nil).Locked(&Msg{FromAddr: c.addr, Subject: c.subj}); got != c.want {
-			t.Errorf("%s %q: got %q, want %q", c.addr, c.subj, got, c.want)
+		if got := Policy(nil).Locked(&Msg{FromAddr: test.addr, Subject: test.subj}); got != test.want {
+			t.Errorf("%s %q: got %q, want %q", test.addr, test.subj, got, test.want)
 		}
 	}
 }
 
 func TestSuspicious(t *testing.T) {
-	var ms []*Msg
+	var msgs []*Msg
 	for range 10 {
-		ms = append(ms, &Msg{Kind: "work", FromName: "Acme Robot", FromAddr: "bot@acmecorp.com"})
+		msgs = append(msgs, &Msg{Kind: "work", FromName: "Acme Robot", FromAddr: "bot@acmecorp.com"})
 	}
-	k := NewKnown(ms, nil)
-	for _, c := range []struct {
+	known := NewKnown(msgs, nil)
+	for _, test := range []struct {
 		m    Msg
 		want bool
 	}{
@@ -64,46 +64,46 @@ func TestSuspicious(t *testing.T) {
 		{Msg{FromName: "Google", FromAddr: "a@youtube.com"}, false},
 		{Msg{FromName: "Müller", FromAddr: "a@xn--mller-kva.de"}, false},
 	} {
-		if got := k.Suspicious(&c.m); len(got) > 0 != c.want {
-			t.Errorf("%+v: %v", c.m, got)
+		if got := known.Suspicious(&test.m); len(got) > 0 != test.want {
+			t.Errorf("%+v: %v", test.m, got)
 		}
 	}
 }
 
 func TestPolicy(t *testing.T) {
-	p := Policy{
+	policy := Policy{
 		"Bank":       {Also: []string{"my-broker.example", "depot"}, Except: []string{"news@mbank.pl"}},
 		"HR":         {Off: true},
 		"People":     {Also: []string{"bot@friend.example"}, Except: []string{"shop.example"}},
 		"Suspicious": {Also: []string{"bad.example"}, Except: []string{"github-news.com"}},
 	}
-	for _, c := range []struct{ addr, subj, want string }{
+	for _, test := range []struct{ addr, subj, want string }{
 		{"x@mail.my-broker.example", "Hello", "Bank"}, {"x@y.example", "Your Depot statement", "Bank"}, {"x@y.example", "Jobdepot", ""},
 		{"news@mbank.pl", "Hello", ""}, {"info@mbank.pl", "Hello", "Bank"}, {"x@notmy-broker.example", "Hello", ""}, {"hr@y.example", "Your payslip", ""},
 	} {
-		if got := p.Locked(&Msg{FromAddr: c.addr, Subject: c.subj}); got != c.want {
-			t.Errorf("%s %q: got %q", c.addr, c.subj, got)
+		if got := policy.Locked(&Msg{FromAddr: test.addr, Subject: test.subj}); got != test.want {
+			t.Errorf("%s %q: got %q", test.addr, test.subj, got)
 		}
 	}
-	for a, want := range map[string]bool{"bot@friend.example": true, "anna@shop.example": false, "anna@y.example": true, "noreply@y.example": false} {
-		if p.Person(&Msg{FromAddr: a}, false) != want {
-			t.Error(a)
+	for first, want := range map[string]bool{"bot@friend.example": true, "anna@shop.example": false, "anna@y.example": true, "noreply@y.example": false} {
+		if policy.Person(&Msg{FromAddr: first}, false) != want {
+			t.Error(first)
 		}
 	}
-	k := NewKnown(nil, p)
-	for _, c := range []struct {
+	known := NewKnown(nil, policy)
+	for _, test := range []struct {
 		m    Msg
 		want bool
 	}{
 		{Msg{FromAddr: "a@github-news.com"}, false}, {Msg{FromAddr: "a@github-news.com", DMARCFail: true}, true}, {Msg{FromAddr: "a@bad.example"}, true}, {Msg{FromAddr: "a@github-x.com"}, true},
 	} {
-		if len(k.Suspicious(&c.m)) > 0 != c.want {
-			t.Errorf("%+v", c.m)
+		if len(known.Suspicious(&test.m)) > 0 != test.want {
+			t.Errorf("%+v", test.m)
 		}
 	}
-	b := Builtin{Also: []string{" @Example.COM ", "example.com", ""}}
-	if err := b.Check("People"); err != nil || len(b.Also) != 1 || b.Also[0] != "example.com" {
-		t.Error(b, err)
+	builtin := Builtin{Also: []string{" @Example.COM ", "example.com", ""}}
+	if err := builtin.Check("People"); err != nil || len(builtin.Also) != 1 || builtin.Also[0] != "example.com" {
+		t.Error(builtin, err)
 	}
 	for name, bad := range map[string]Builtin{"People": {Also: []string{"some word"}}, "Suspicious": {Off: true}, "Starred": {Also: []string{"a.example"}}, "Bank": {Also: []string{"ab"}}, "Nope": {}} {
 		if bad.Check(name) == nil {
@@ -113,8 +113,8 @@ func TestPolicy(t *testing.T) {
 }
 
 func TestScam(t *testing.T) {
-	k := NewKnown(nil, nil, "someuser@wp.example")
-	for _, c := range []struct {
+	known := NewKnown(nil, nil, "someuser@wp.example")
+	for _, test := range []struct {
 		name, addr, subj string
 		want             bool
 	}{
@@ -127,13 +127,13 @@ func TestScam(t *testing.T) {
 		{"Forum", "noreply@forum.example", "Welcome someuser", false},
 		{"Shop", "info@shop.example", "Order [A1234] is ready", false},
 	} {
-		if why := k.Suspicious(&Msg{FromName: c.name, FromAddr: c.addr, Subject: c.subj}); len(why) > 0 != c.want {
-			t.Errorf("%s: %v", c.name, why)
+		if why := known.Suspicious(&Msg{FromName: test.name, FromAddr: test.addr, Subject: test.subj}); len(why) > 0 != test.want {
+			t.Errorf("%s: %v", test.name, why)
 		}
 	}
-	for a, want := range map[string]bool{"sklep@7x.example": true, "uber.us@uber.com": true, "joe@joesite.example": false, "monik@gmail.com": false, "info2@x.example": true} {
-		if Service(a) != want {
-			t.Error(a)
+	for first, want := range map[string]bool{"sklep@7x.example": true, "uber.us@uber.com": true, "joe@joesite.example": false, "monik@gmail.com": false, "info2@x.example": true} {
+		if Service(first) != want {
+			t.Error(first)
 		}
 	}
 }

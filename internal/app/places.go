@@ -21,18 +21,18 @@ func (a *App) Place(role string, acct int64, query string, from map[int64]int) (
 	}
 	out, fails := &Page{}, []error{}
 	var lists [][]*Item
-	for _, ac := range accounts {
-		name := roleFolder(ac, role)
-		if acct != 0 && ac.ID != acct || name == "" {
+	for _, account := range accounts {
+		name := roleFolder(account, role)
+		if acct != 0 && account.ID != acct || name == "" {
 			continue
 		}
-		p, err := a.Folder(ac.ID, name, query, max(from[ac.ID], 0))
+		found, err := a.Folder(account.ID, name, query, max(from[account.ID], 0))
 		if err != nil {
-			fails = append(fails, named(ac, err))
+			fails = append(fails, named(account, err))
 			continue
 		}
-		out.Total += p.Total
-		lists = append(lists, p.Items)
+		out.Total += found.Total
+		lists = append(lists, found.Items)
 	}
 	if len(lists) == 0 && len(fails) > 0 {
 		return nil, errors.Join(fails...)
@@ -44,7 +44,9 @@ func (a *App) Place(role string, acct int64, query string, from map[int64]int) (
 	return out, nil
 }
 
-func named(ac store.Account, err error) error { return errors.New(ac.Name + ": " + err.Error()) }
+func named(account store.Account, err error) error {
+	return errors.New(account.Name + ": " + err.Error())
+}
 
 // newestFirst takes the newest first mail of all lists, again and again. The order inside
 // a list stays, so the next page starts where this one ends.
@@ -52,8 +54,8 @@ func newestFirst(lists [][]*Item, limit int) []*Item {
 	out := []*Item{}
 	for len(out) < limit {
 		best := -1
-		for i, l := range lists {
-			if len(l) > 0 && (best < 0 || l[0].Date > lists[best][0].Date) {
+		for i, items := range lists {
+			if len(items) > 0 && (best < 0 || items[0].Date > lists[best][0].Date) {
 				best = i
 			}
 		}

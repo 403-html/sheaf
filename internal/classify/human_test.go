@@ -3,7 +3,7 @@ package classify
 import "testing"
 
 func TestHuman(t *testing.T) {
-	for _, c := range []struct {
+	for _, test := range []struct {
 		name, addr, subj string
 		want             bool
 	}{
@@ -21,15 +21,15 @@ func TestHuman(t *testing.T) {
 		{"", "mdac@imi.example", "Registration", false},
 		{"Нина", "nina@x.example", "Hello", false},
 	} {
-		if got := Human(&Msg{FromName: c.name, FromAddr: c.addr, Subject: c.subj}); got != c.want {
-			t.Errorf("%s <%s> %q: %v", c.name, c.addr, c.subj, got)
+		if got := Human(&Msg{FromName: test.name, FromAddr: test.addr, Subject: test.subj}); got != test.want {
+			t.Errorf("%s <%s> %q: %v", test.name, test.addr, test.subj, got)
 		}
 	}
 }
 
 func TestMisfitScam(t *testing.T) {
-	k := NewKnown(nil, nil, "someuser@wp.example")
-	for _, c := range []struct {
+	known := NewKnown(nil, nil, "someuser@wp.example")
+	for _, test := range []struct {
 		name, addr, subj string
 		want             bool
 	}{
@@ -44,8 +44,8 @@ func TestMisfitScam(t *testing.T) {
 		{"Kasia", "kicia22@wp.example", "Zaproszenie na urodziny", false},
 		{"Anna Nowak", "a.nowak@x.example", "Paczka dla Ciebie", false},
 	} {
-		if why := k.Suspicious(&Msg{FromName: c.name, FromAddr: c.addr, Subject: c.subj}); len(why) > 0 != c.want {
-			t.Errorf("%s: %v", c.name, why)
+		if why := known.Suspicious(&Msg{FromName: test.name, FromAddr: test.addr, Subject: test.subj}); len(why) > 0 != test.want {
+			t.Errorf("%s: %v", test.name, why)
 		}
 	}
 	shop := NewKnown(nil, nil, "someuser@wp.example")

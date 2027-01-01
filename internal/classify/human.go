@@ -12,28 +12,28 @@ import (
 var roleWord = regexp.MustCompile(`^(admin|administrator|system|team|support|service|customer|contact|kontakt|careers?|jobs?|hr|recruit\w*|rekrutacja|hiring|program|center|centre|account|accounts|konto|mail|email|info|office|biuro|newsletter|contractors|guardian|noreply|usercenter|store|shop|sklep|faktur\w*|efaktur\w*|payment|billing|daemon|test|user|client|klient\w*|security|serwis|obsluga|web|www|bot|app)$`)
 
 // plain writes a name in small Latin letters: "Gęśleń" becomes "geslen".
-func plain(s string) string {
-	s = strings.NewReplacer("ł", "l", "Ł", "l", "ß", "ss", "ø", "o", "Ø", "o", "đ", "d", "æ", "ae").Replace(s)
-	return strings.ToLower(strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
+func plain(text string) string {
+	text = strings.NewReplacer("ł", "l", "Ł", "l", "ß", "ss", "ø", "o", "Ø", "o", "đ", "d", "æ", "ae").Replace(text)
+	return strings.ToLower(strings.Map(func(char rune) rune {
+		if unicode.Is(unicode.Mn, char) {
 			return -1
 		}
-		return r
-	}, norm.NFKD.String(s)))
+		return char
+	}, norm.NFKD.String(text)))
 }
 
 // nameWords returns the words of a display name that can be a part of an address.
 // "known" is false if the name says nothing: it is empty, an address, or not in Latin letters.
-func nameWords(m *Msg) (out []string, known bool) {
-	if strings.Contains(m.FromName, "@") {
+func nameWords(msg *Msg) (out []string, known bool) {
+	if strings.Contains(msg.FromName, "@") {
 		return nil, false
 	}
-	for _, w := range strings.FieldsFunc(plain(m.FromName), func(r rune) bool { return !unicode.IsLetter(r) }) {
-		if !unicode.Is(unicode.Latin, []rune(w)[0]) {
+	for _, word := range strings.FieldsFunc(plain(msg.FromName), func(char rune) bool { return !unicode.IsLetter(char) }) {
+		if !unicode.Is(unicode.Latin, []rune(word)[0]) {
 			return nil, false
 		}
-		if len(w) >= 3 {
-			out = append(out, w)
+		if len(word) >= 3 {
+			out = append(out, word)
 		}
 	}
 	return out, len(out) > 0
@@ -41,18 +41,18 @@ func nameWords(m *Msg) (out []string, known bool) {
 
 // fits reports whether a word of the name is in the address, as in
 // "Anna Nowak" <a.nowak@...>.
-func fits(m *Msg) bool {
-	local, _, _ := strings.Cut(plain(m.Sender()), "@")
-	words, _ := nameWords(m)
+func fits(msg *Msg) bool {
+	local, _, _ := strings.Cut(plain(msg.Sender()), "@")
+	words, _ := nameWords(msg)
 	first := ""
-	for _, w := range strings.Fields(plain(m.FromName)) {
-		first += w[:1]
+	for _, word := range strings.Fields(plain(msg.FromName)) {
+		first += word[:1]
 	}
 	if len(first) >= 2 && local == first { // "Anna Nowak" <an@...>
 		return true
 	}
-	for _, w := range words {
-		if !roleWord.MatchString(w) && strings.Contains(local, w) {
+	for _, word := range words {
+		if !roleWord.MatchString(word) && strings.Contains(local, word) {
 			return true
 		}
 	}
@@ -61,17 +61,17 @@ func fits(m *Msg) bool {
 
 // Misfit reports a name that has nothing to do with the address. Senders of fakes
 // change both all the time. A shared mailbox can have any name.
-func Misfit(m *Msg) bool {
-	words, known := nameWords(m)
-	if !known || fits(m) || Service(m.Sender()) || relays(m.Sender()) {
+func Misfit(msg *Msg) bool {
+	words, known := nameWords(msg)
+	if !known || fits(msg) || Service(msg.Sender()) || relays(msg.Sender()) {
 		return false
 	}
-	local, host, _ := strings.Cut(plain(m.Sender()), "@")
+	local, host, _ := strings.Cut(plain(msg.Sender()), "@")
 	if robotLocal.MatchString(local) || roleWord.MatchString(local) {
 		return false
 	}
-	for _, w := range words { // a company that writes from its own domain
-		if strings.Contains(host, w) && !roleWord.MatchString(w) {
+	for _, word := range words { // a company that writes from its own domain
+		if strings.Contains(host, word) && !roleWord.MatchString(word) {
 			return false
 		}
 	}
@@ -80,12 +80,12 @@ func Misfit(m *Msg) bool {
 
 // Human reports whether the mail shows signs of a person: an answer, a discussion
 // list, or a name that fits the address.
-func Human(m *Msg) bool {
-	if m.ListPost {
+func Human(msg *Msg) bool {
+	if msg.ListPost {
 		return true
 	}
-	if Answered(m) {
-		return !Misfit(m) || Shared(Domain(m.Sender())) // friends can have any nickname
+	if Answered(msg) {
+		return !Misfit(msg) || Shared(Domain(msg.Sender())) // friends can have any nickname
 	}
-	return fits(m) && !Service(m.Sender()) && !relays(m.Sender())
+	return fits(msg) && !Service(msg.Sender()) && !relays(msg.Sender())
 }

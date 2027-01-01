@@ -11,32 +11,32 @@ import (
 var errFolder = errors.New("Choose a folder of this account")
 
 func (a *App) checkFolder(id int64, name string) (store.Account, error) {
-	ac, err := a.account(id)
-	if err == nil && !slices.ContainsFunc(ac.Folders, func(f store.Folder) bool { return f.Name == name && f.Role == "" }) {
+	account, err := a.account(id)
+	if err == nil && !slices.ContainsFunc(account.Folders, func(folder store.Folder) bool { return folder.Name == name && folder.Role == "" }) {
 		err = errFolder
 	}
-	return ac, err
+	return account, err
 }
 
 // wholeFolder reads all mails of a folder, and their ids.
-func wholeFolder(s *mailbox.Session, acct int64, name string) (j job, ids []string, err error) {
-	box, err := s.Folder(name, true)
+func wholeFolder(session *mailbox.Session, acct int64, name string) (todo job, ids []string, err error) {
+	box, err := session.Folder(name, true)
 	if err != nil {
-		return j, nil, err
+		return todo, nil, err
 	}
-	j = job{title: name, all: true}
-	for c := range slices.Chunk(box.UIDs, 200) {
-		ms, err := s.Headers(box, c)
+	todo = job{title: name, all: true}
+	for chunk := range slices.Chunk(box.UIDs, 200) {
+		msgs, err := session.Headers(box, chunk)
 		if err != nil {
-			return j, nil, err
+			return todo, nil, err
 		}
-		for _, m := range ms {
-			m.Account, m.Folder = acct, name
-			if m.MessageID != "" {
-				ids = append(ids, m.MessageID)
+		for _, msg := range msgs {
+			msg.Account, msg.Folder = acct, name
+			if msg.MessageID != "" {
+				ids = append(ids, msg.MessageID)
 			}
 		}
-		j.msgs = append(j.msgs, ms...)
+		todo.msgs = append(todo.msgs, msgs...)
 	}
-	return j, ids, nil
+	return todo, ids, nil
 }

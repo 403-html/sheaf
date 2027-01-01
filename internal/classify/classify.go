@@ -43,12 +43,12 @@ type Msg struct {
 	Kept        bool   // the app moved it from a folder of the user to the inbox
 }
 
-func words(s string) map[string]bool {
-	m := map[string]bool{}
-	for _, w := range strings.Fields(s) {
-		m[w] = true
+func words(text string) map[string]bool {
+	set := map[string]bool{}
+	for _, word := range strings.Fields(text) {
+		set[word] = true
 	}
-	return m
+	return set
 }
 
 // Domain returns the registrable domain of an address, in Unicode.
@@ -57,14 +57,14 @@ func Domain(addr string) string { return domains(addr) }
 var domains = memo.Of(domain)
 
 func domain(addr string) string {
-	h := addr[strings.LastIndex(addr, "@")+1:]
-	if u, err := idna.ToUnicode(h); err == nil {
-		h = u
+	host := addr[strings.LastIndex(addr, "@")+1:]
+	if readable, err := idna.ToUnicode(host); err == nil {
+		host = readable
 	}
-	if d, err := publicsuffix.EffectiveTLDPlusOne(h); err == nil {
-		return d
+	if domain, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return domain
 	}
-	return h
+	return host
 }
 
 func label(domain string) string { return strings.SplitN(domain, ".", 2)[0] }
@@ -74,19 +74,19 @@ func label(domain string) string { return strings.SplitN(domain, ".", 2)[0] }
 var robotLocal = regexp.MustCompile(`(^|[._+-])(no-?reply|do-?not-?reply|donotreply|notifications?|notify|news|newsletters?|mailer|mailer-daemon|postmaster|alerts?|automated?|bot|jenkins|builds?|ci|updates?|digest|marketing|billing|invoices?|receipts?|orders?|shipping|nicht-?antworten|powiadomieni[ae])([._+-]|\d*$)`)
 
 // Automated reports whether a machine sent the mail.
-func Automated(m *Msg) bool {
-	a := strings.ToLower(m.Auto)
-	if strings.HasPrefix(a, "auto-replied") {
+func Automated(msg *Msg) bool {
+	auto := strings.ToLower(msg.Auto)
+	if strings.HasPrefix(auto, "auto-replied") {
 		return false // an out-of-office reply comes from a person
 	}
-	local, _, _ := strings.Cut(strings.ToLower(m.Sender()), "@")
+	local, _, _ := strings.Cut(strings.ToLower(msg.Sender()), "@")
 	if robotLocal.MatchString(local) {
 		return true
 	}
-	if m.ListPost {
+	if msg.ListPost {
 		return false // a discussion list carries mail from people
 	}
-	return m.ListUnsub || strings.HasPrefix(a, "auto-") || strings.HasPrefix(a, "bulk")
+	return msg.ListUnsub || strings.HasPrefix(auto, "auto-") || strings.HasPrefix(auto, "bulk")
 }
 
 // ---- protected ----
@@ -115,10 +115,10 @@ var looksLike = memo.Of(func(key string) (bits int) {
 	sender, subject, _ := strings.Cut(key, "\n")
 	subj, dom := pattern.Clean(subject), Domain(sender)
 	local, host, _ := strings.Cut(strings.ToLower(sender), "@")
-	for i, r := range protected {
-		if r.subject != nil && r.subject.MatchString(subj) ||
-			r.domain != nil && (r.domain.MatchString(dom) || r.domain.MatchString(host)) ||
-			r.local != nil && r.local.MatchString(local) {
+	for i, rule := range protected {
+		if rule.subject != nil && rule.subject.MatchString(subj) ||
+			rule.domain != nil && (rule.domain.MatchString(dom) || rule.domain.MatchString(host)) ||
+			rule.local != nil && rule.local.MatchString(local) {
 			bits |= 1 << i
 		}
 	}
@@ -154,33 +154,33 @@ type Known struct {
 }
 
 // NewKnown learns the usual senders. The last arguments are the own addresses.
-func NewKnown(msgs []*Msg, p Policy, own ...string) *Known {
-	k := &Known{map[string]map[string]int{}, map[string]map[string]map[string]int{}, p["Suspicious"], map[string]map[string]int{}, nil, map[string]bool{}}
-	for _, a := range own {
-		if tld := a[strings.LastIndex(a, ".")+1:]; len(tld) == 2 {
-			k.home[strings.ToLower(tld)] = true
+func NewKnown(msgs []*Msg, policy Policy, own ...string) *Known {
+	known := &Known{map[string]map[string]int{}, map[string]map[string]map[string]int{}, policy["Suspicious"], map[string]map[string]int{}, nil, map[string]bool{}}
+	for _, address := range own {
+		if tld := address[strings.LastIndex(address, ".")+1:]; len(tld) == 2 {
+			known.home[strings.ToLower(tld)] = true
 		}
-		if local, _, _ := strings.Cut(strings.ToLower(a), "@"); len(local) >= 5 && !Service(a) {
-			k.me = append(k.me, local)
+		if local, _, _ := strings.Cut(strings.ToLower(address), "@"); len(local) >= 5 && !Service(address) {
+			known.me = append(known.me, local)
 		}
 	}
-	for _, m := range msgs {
-		if k.domains[m.Kind] == nil {
-			k.domains[m.Kind] = map[string]int{}
-			k.names[m.Kind] = map[string]map[string]int{}
-			k.addrs[m.Kind] = map[string]int{}
+	for _, msg := range msgs {
+		if known.domains[msg.Kind] == nil {
+			known.domains[msg.Kind] = map[string]int{}
+			known.names[msg.Kind] = map[string]map[string]int{}
+			known.addrs[msg.Kind] = map[string]int{}
 		}
-		d := Domain(m.Sender())
-		k.domains[m.Kind][d]++
-		k.addrs[m.Kind][m.Sender()]++
-		if n := fold(m.FromName); n != "" && Automated(m) {
-			if k.names[m.Kind][n] == nil {
-				k.names[m.Kind][n] = map[string]int{}
+		domain := Domain(msg.Sender())
+		known.domains[msg.Kind][domain]++
+		known.addrs[msg.Kind][msg.Sender()]++
+		if name := fold(msg.FromName); name != "" && Automated(msg) {
+			if known.names[msg.Kind][name] == nil {
+				known.names[msg.Kind][name] = map[string]int{}
 			}
-			k.names[m.Kind][n][d]++
+			known.names[msg.Kind][name][domain]++
 		}
 	}
-	return k
+	return known
 }
 
 // relays reports a service that writes for other companies under their names.
@@ -189,17 +189,17 @@ func relays(addr string) bool {
 	return hiders[host] || host == "allegromail.pl" || protected[1].domain.MatchString(Domain(addr))
 }
 
-func sameBrand(a, b string) bool {
+func sameBrand(first, second string) bool {
 	for _, own := range brands {
-		if own[a] && own[b] {
+		if own[first] && own[second] {
 			return true
 		}
 	}
 	return false
 }
 
-func fold(s string) string {
-	return strings.Join(strings.Fields(strings.ToLower(norm.NFKC.String(s))), " ")
+func fold(text string) string {
+	return strings.Join(strings.Fields(strings.ToLower(norm.NFKC.String(text))), " ")
 }
 
 var (
@@ -210,41 +210,41 @@ var (
 	addrInName = regexp.MustCompile(`[^\s<>"'(]+@([\p{L}\d-]+\.)+\p{L}{2,}`)
 )
 
-func editDistance1(a, b string) bool {
-	x, y := []rune(a), []rune(b)
-	if len(x) > len(y) {
-		x, y = y, x
+func editDistance1(first, second string) bool {
+	shorter, longer := []rune(first), []rune(second)
+	if len(shorter) > len(longer) {
+		shorter, longer = longer, shorter
 	}
-	if len(y)-len(x) > 1 {
+	if len(longer)-len(shorter) > 1 {
 		return false
 	}
 	i := 0
-	for i < len(x) && x[i] == y[i] {
+	for i < len(shorter) && shorter[i] == longer[i] {
 		i++
 	}
-	if len(x) == len(y) {
-		if i == len(x) {
+	if len(shorter) == len(longer) {
+		if i == len(shorter) {
 			return false
 		}
-		swap := i+1 < len(x) && x[i] == y[i+1] && x[i+1] == y[i] && string(x[i+2:]) == string(y[i+2:])
-		return swap || string(x[i+1:]) == string(y[i+1:])
+		swap := i+1 < len(shorter) && shorter[i] == longer[i+1] && shorter[i+1] == longer[i] && string(shorter[i+2:]) == string(longer[i+2:])
+		return swap || string(shorter[i+1:]) == string(longer[i+1:])
 	}
-	return string(x[i:]) == string(y[i+1:])
+	return string(shorter[i:]) == string(longer[i+1:])
 }
 
-func lookalike(a, b string) bool {
-	if a == b {
+func lookalike(first, second string) bool {
+	if first == second {
 		return false
 	}
-	return homoglyph.Replace(a) == homoglyph.Replace(b) || len([]rune(b)) >= 6 && editDistance1(a, b)
+	return homoglyph.Replace(first) == homoglyph.Replace(second) || len([]rune(second)) >= 6 && editDistance1(first, second)
 }
 
-func mixedScript(s string) bool {
+func mixedScript(text string) bool {
 	latin, other := false, false
-	for _, r := range s {
-		if unicode.Is(unicode.Latin, r) {
+	for _, char := range text {
+		if unicode.Is(unicode.Latin, char) {
 			latin = true
-		} else if unicode.In(r, unicode.Cyrillic, unicode.Greek) {
+		} else if unicode.In(char, unicode.Cyrillic, unicode.Greek) {
 			other = true
 		}
 	}
@@ -253,12 +253,12 @@ func mixedScript(s string) bool {
 
 // Suspicious returns the reasons to distrust the sender. An exception of the
 // user does not cover a failed sender check, because then it is not that sender.
-func (k *Known) Suspicious(m *Msg) []string {
-	if hits(k.rule.Except, m) && !m.DMARCFail && !m.ManyFrom {
+func (k *Known) Suspicious(msg *Msg) []string {
+	if hits(k.rule.Except, msg) && !msg.DMARCFail && !msg.ManyFrom {
 		return nil
 	}
-	why := k.reasons(m)
-	if hits(k.rule.Also, m) {
+	why := k.reasons(msg)
+	if hits(k.rule.Also, msg) {
 		why = append(why, "On your list")
 	}
 	return why
@@ -266,50 +266,50 @@ func (k *Known) Suspicious(m *Msg) []string {
 
 // fakeOf finds the brand that a domain label imitates.
 var fakeOf = memo.Of(func(sld string) (fake string) {
-	for b, own := range brands {
+	for brand, own := range brands {
 		if own[sld] {
 			return ""
 		}
-		if (fake == "" || b < fake) && (lookalike(sld, b) || containsPart(sld, b)) {
-			fake = b
+		if (fake == "" || brand < fake) && (lookalike(sld, brand) || containsPart(sld, brand)) {
+			fake = brand
 		}
 	}
 	return
 })
 
-func (k *Known) reasons(m *Msg) []string {
+func (k *Known) reasons(msg *Msg) []string {
 	var why []string
-	if m.ManyFrom || !strings.Contains(m.Sender(), "@") {
+	if msg.ManyFrom || !strings.Contains(msg.Sender(), "@") {
 		why = append(why, "The sender address is not readable or there is more than one")
 	}
-	if m.DMARCFail {
+	if msg.DMARCFail {
 		why = append(why, "The sender check of the mail server failed (DMARC)")
 	}
-	dom := Domain(m.Sender())
+	dom := Domain(msg.Sender())
 	sld := label(dom)
 	// Providers make mistakes, so their flag needs a second sign.
-	if m.SpamFlag && k.domains[m.Kind][dom] < knownMin {
+	if msg.SpamFlag && k.domains[msg.Kind][dom] < knownMin {
 		why = append(why, "The mail provider calls it spam, and this sender is new")
 	}
-	if a := addrInName.FindString(m.FromName); a != "" && Domain(strings.ToLower(a)) != dom {
-		why = append(why, "The name shows a different address: "+a)
+	if shown := addrInName.FindString(msg.FromName); shown != "" && Domain(strings.ToLower(shown)) != dom {
+		why = append(why, "The name shows a different address: "+shown)
 	}
 	if mixedScript(sld) {
 		why = append(why, "The domain mixes two alphabets")
 	}
 	fake := fakeOf(sld)
-	name := fold(m.FromName)
+	name := fold(msg.FromName)
 	if fake != "" {
 		why = append(why, "The domain "+dom+" looks like "+fake)
 	} else {
-		if first := brandIn(m.FromName); first != "" && !brands[first][sld] && !relays(m.Sender()) && !strings.Contains(name, "via "+sld) {
+		if first := brandIn(msg.FromName); first != "" && !brands[first][sld] && !relays(msg.Sender()) && !strings.Contains(name, "via "+sld) {
 			why = append(why, "The name says "+first+", but the domain is "+dom)
 		}
-		doms := k.domains[m.Kind]
+		doms := k.domains[msg.Kind]
 		best := ""
-		for d, n := range doms {
-			if n >= knownMin && doms[dom]*knownMin < n && lookalike(sld, label(d)) && (best == "" || d < best) {
-				best = d
+		for domain, number := range doms {
+			if number >= knownMin && doms[dom]*knownMin < number && lookalike(sld, label(domain)) && (best == "" || domain < best) {
+				best = domain
 			}
 		}
 		if best != "" {
@@ -317,24 +317,24 @@ func (k *Known) reasons(m *Msg) []string {
 		}
 	}
 	best := ""
-	for d, n := range k.names[m.Kind][name] {
-		if d != dom && label(d) != sld && !sameBrand(label(d), sld) && n >= knownMin && k.domains[m.Kind][dom]*knownMin < n && (best == "" || d < best) {
-			best = d
+	for domain, number := range k.names[msg.Kind][name] {
+		if domain != dom && label(domain) != sld && !sameBrand(label(domain), sld) && number >= knownMin && k.domains[msg.Kind][dom]*knownMin < number && (best == "" || domain < best) {
+			best = domain
 		}
 	}
 	if best != "" {
 		why = append(why, "The same name normally writes from "+best)
 	}
-	if s := k.scam(m); s != nil {
-		why = append(why, "Looks like a scam: "+strings.Join(s, ", "))
+	if signs := k.scam(msg); signs != nil {
+		why = append(why, "Looks like a scam: "+strings.Join(signs, ", "))
 	}
 	return why
 }
 
 func containsPart(sld, brand string) bool {
 	parts := strings.Split(sld, "-")
-	for _, p := range parts {
-		if len(parts) > 1 && (p == brand || lookalike(p, brand) && len(brand) >= 6) {
+	for _, part := range parts {
+		if len(parts) > 1 && (part == brand || lookalike(part, brand) && len(brand) >= 6) {
 			return true
 		}
 	}

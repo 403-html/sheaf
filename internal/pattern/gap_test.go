@@ -8,7 +8,7 @@ import (
 )
 
 func TestGaps(t *testing.T) {
-	for _, c := range []struct {
+	for _, test := range []struct {
 		in   string // subjects, separated by "|"
 		want string
 	}{
@@ -21,26 +21,26 @@ func TestGaps(t *testing.T) {
 		{"Track your order now|Track your order now please|Rate us", ""}, // only two
 	} {
 		var toks [][]string
-		for _, s := range strings.Split(c.in, "|") {
-			toks = append(toks, Parse(s))
+		for _, text := range strings.Split(test.in, "|") {
+			toks = append(toks, Parse(text))
 		}
 		got := ""
-		if cs := Gaps(toks); len(cs) > 0 {
-			got = strings.Join(cs[0].Template, " ")
-			for _, i := range cs[0].Members {
-				if !Match(cs[0].Template, toks[i]) {
+		if clusters := Gaps(toks); len(clusters) > 0 {
+			got = strings.Join(clusters[0].Template, " ")
+			for _, i := range clusters[0].Members {
+				if !Match(clusters[0].Template, toks[i]) {
 					t.Error(got, toks[i])
 				}
 			}
 		}
-		if got != c.want {
-			t.Errorf("%q: %q, not %q", c.in, got, c.want)
+		if got != test.want {
+			t.Errorf("%q: %q, not %q", test.in, got, test.want)
 		}
 	}
 }
 
 func TestGapMatch(t *testing.T) {
-	for _, c := range []struct {
+	for _, test := range []struct {
 		pat, subject string
 		want         bool
 	}{
@@ -51,28 +51,28 @@ func TestGapMatch(t *testing.T) {
 		{"** sent you *", "Anna Nowak sent you 5 photos", false},
 		{"weekly news **", "Weekly news", true},
 	} {
-		if got := Match(strings.Fields(c.pat), Parse(c.subject)); got != c.want {
-			t.Errorf("%q %q: %v", c.pat, c.subject, got)
+		if got := Match(strings.Fields(test.pat), Parse(test.subject)); got != test.want {
+			t.Errorf("%q %q: %v", test.pat, test.subject, got)
 		}
 	}
-	hs := Holes(strings.Fields("** paid * to ** today"), []string{"Anna Nowak paid 50 to Big Shop Ltd today"})
-	if len(hs) != 3 || hs[0].Examples[0] != "anna nowak" || hs[1].Examples[0] != "50" || hs[2].Examples[0] != "big shop ltd" {
-		t.Error(hs)
+	holes := Holes(strings.Fields("** paid * to ** today"), []string{"Anna Nowak paid 50 to Big Shop Ltd today"})
+	if len(holes) != 3 || holes[0].Examples[0] != "anna nowak" || holes[1].Examples[0] != "50" || holes[2].Examples[0] != "big shop ltd" {
+		t.Error(holes)
 	}
-	for in, ok := range map[string]bool{"your ** is ready": true, "** a word ** b ** c": true, "** a1 word ** b ** c ** d": false, "word ** **": false, "**": true} {
-		if (Valid(strings.Fields(in)) == nil) != ok {
-			t.Error(in)
+	for text, ok := range map[string]bool{"your ** is ready": true, "** a word ** b ** c": true, "** a1 word ** b ** c ** d": false, "word ** **": false, "**": true} {
+		if (Valid(strings.Fields(text)) == nil) != ok {
+			t.Error(text)
 		}
 	}
-	for _, c := range []struct {
+	for _, test := range []struct {
 		broad, narrow string
 		want          bool
 	}{
 		{"order from ** is ready", "order from ? is ready", true}, {"order from ** is ready", "order from ** is ready", false},
 		{"order from ? is ready", "order from ** is ready", false}, {"order **", "order from ** is ready", true}, {"order from **", "order for web", false},
 	} {
-		if got := Covers(strings.Fields(c.broad), strings.Fields(c.narrow)); got != c.want {
-			t.Errorf("%q covers %q: %v", c.broad, c.narrow, got)
+		if got := Covers(strings.Fields(test.broad), strings.Fields(test.narrow)); got != test.want {
+			t.Errorf("%q covers %q: %v", test.broad, test.narrow, got)
 		}
 	}
 }
@@ -82,9 +82,9 @@ func TestGapsAreFast(t *testing.T) {
 	for i := range 1500 {
 		toks = append(toks, strings.Fields(fmt.Sprintf("w%d alpha beta gamma x%d y%d z%d delta epsilon q%d r%d s%d", i, i%7, i%50, i, i%3, i%11, i)))
 	}
-	at := time.Now()
+	now := time.Now()
 	Gaps(toks)
-	if d := time.Since(at); d > 3*time.Second {
-		t.Error(d)
+	if wait := time.Since(now); wait > 3*time.Second {
+		t.Error(wait)
 	}
 }

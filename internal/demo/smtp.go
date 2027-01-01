@@ -18,21 +18,21 @@ type SMTP struct {
 }
 
 func StartSMTP() (*SMTP, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	s := &SMTP{Port: ln.Addr().(*net.TCPAddr).Port, ln: ln}
+	server := &SMTP{Port: listener.Addr().(*net.TCPAddr).Port, ln: listener}
 	go func() {
 		for {
-			c, err := ln.Accept()
+			conn, err := listener.Accept()
 			if err != nil {
 				return
 			}
-			go s.serve(c)
+			go server.serve(conn)
 		}
 	}()
-	return s, nil
+	return server, nil
 }
 
 func (s *SMTP) Close() { s.ln.Close() }
@@ -44,49 +44,49 @@ func (s *SMTP) Got() (mails, rcpt []string) {
 	return append(mails, s.got...), append(rcpt, s.rcpt...)
 }
 
-func (s *SMTP) serve(c net.Conn) {
-	defer c.Close()
-	r := bufio.NewReader(c)
-	fmt.Fprint(c, "220 demo\r\n")
+func (s *SMTP) serve(conn net.Conn) {
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+	fmt.Fprint(conn, "220 demo\r\n")
 	for {
-		l, err := r.ReadString('\n')
+		line, err := reader.ReadString('\n')
 		if err != nil {
 			return
 		}
-		switch cmd := strings.ToUpper(strings.TrimSpace(l)); {
+		switch cmd := strings.ToUpper(strings.TrimSpace(line)); {
 		case strings.HasPrefix(cmd, "EHLO"):
-			fmt.Fprint(c, "250-demo\r\n250-8BITMIME\r\n250 AUTH PLAIN\r\n")
+			fmt.Fprint(conn, "250-demo\r\n250-8BITMIME\r\n250 AUTH PLAIN\r\n")
 		case strings.HasPrefix(cmd, "AUTH"):
-			fmt.Fprint(c, "235 ok\r\n")
+			fmt.Fprint(conn, "235 ok\r\n")
 		case strings.HasPrefix(cmd, "RCPT") && strings.Contains(cmd, "@BAD.EXAMPLE"):
-			fmt.Fprint(c, "550 no such user\r\n")
+			fmt.Fprint(conn, "550 no such user\r\n")
 		case strings.HasPrefix(cmd, "RCPT"):
 			s.mu.Lock()
-			s.rcpt = append(s.rcpt, strings.TrimSpace(l[len("RCPT TO:"):]))
+			s.rcpt = append(s.rcpt, strings.TrimSpace(line[len("RCPT TO:"):]))
 			s.mu.Unlock()
-			fmt.Fprint(c, "250 ok\r\n")
+			fmt.Fprint(conn, "250 ok\r\n")
 		case cmd == "DATA":
-			fmt.Fprint(c, "354 go\r\n")
-			var b strings.Builder
+			fmt.Fprint(conn, "354 go\r\n")
+			var builder strings.Builder
 			for {
-				l, err := r.ReadString('\n')
+				data, err := reader.ReadString('\n')
 				if err != nil {
 					return
 				}
-				if l == ".\r\n" {
+				if data == ".\r\n" {
 					break
 				}
-				b.WriteString(strings.TrimPrefix(l, "."))
+				builder.WriteString(strings.TrimPrefix(data, "."))
 			}
 			s.mu.Lock()
-			s.got = append(s.got, b.String())
+			s.got = append(s.got, builder.String())
 			s.mu.Unlock()
-			fmt.Fprint(c, "250 ok\r\n")
+			fmt.Fprint(conn, "250 ok\r\n")
 		case cmd == "QUIT":
-			fmt.Fprint(c, "221 bye\r\n")
+			fmt.Fprint(conn, "221 bye\r\n")
 			return
 		default:
-			fmt.Fprint(c, "250 ok\r\n")
+			fmt.Fprint(conn, "250 ok\r\n")
 		}
 	}
 }
