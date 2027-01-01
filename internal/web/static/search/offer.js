@@ -220,16 +220,13 @@ function pagesFor(text) {
 function goThere(target) {
   searchBox.value = app.query = app.seek = "";
   hideFound();
+  searchBox.blur(); // the keys work on the list again
   const address = encodeURIComponent(target);
   if (location.hash === "#" + address) showPage();
   else location.hash = address;
 }
 function pageLine([hash, mark1, name], mark) {
-  const open = () => {
-    goThere(hash);
-    searchBox.blur();
-  };
-  return option("one", open, icon(mark1), el("span", { class: "cut" }, mark(name)));
+  return option("one", () => goThere(hash), icon(mark1), el("span", { class: "cut" }, mark(name)));
 }
 const allLine = (mode, title, total) =>
   option(
