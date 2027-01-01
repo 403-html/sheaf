@@ -44,7 +44,8 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 | ------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `internal/pattern`              | Subject patterns and grouping                                                                      |
 | `internal/classify`             | Suspicious, protected, automated                                                                   |
-| `internal/mailbox`              | IMAP connector                                                                                     |
+| `internal/mailbox`              | Mail servers: read, move, send                                                                     |
+| `internal/markup`               | Text formatting: Markdown of the editor, HTML of mails                                             |
 | `internal/store`                | SQLite: headers, rules, undo log                                                                   |
 | `internal/discover`             | Mail servers of an address, and safe requests to public servers                                    |
 | `internal/groups`               | Which mail is in which row and group                                                               |
@@ -81,7 +82,7 @@ core         connections, lists, moves, the lock
    |
 groups       rows and groups, without a server or a database
    |
-classify  pattern  store  mailbox  discover  memo          the base
+classify  pattern  store  mailbox  markup  discover  memo          the base
 ```
 
 A feature does not import another feature. It is a type that holds the shared `*core.Core`, for example `rules.Rules`. `app.App` holds all of them, so `App` has all their methods.

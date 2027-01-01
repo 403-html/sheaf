@@ -14,6 +14,7 @@ import (
 	"github.com/403-html/sheaf/internal/core"
 	"github.com/403-html/sheaf/internal/discover"
 	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/markup"
 	"github.com/403-html/sheaf/internal/moves"
 	"github.com/403-html/sheaf/internal/rules"
 	"github.com/403-html/sheaf/internal/search"
@@ -146,7 +147,7 @@ func (p *pageAPI) mails(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /api/mail/{id}/source", func(w http.ResponseWriter, r *http.Request) {
 		if _, body, ok := p.mail(w, r); ok {
-			text, lost := body.Source()
+			text, lost := markup.Source(body.Text, body.HTML)
 			reply(w, map[string]any{"text": text, "lost": lost}, nil)
 		}
 	})
@@ -190,7 +191,7 @@ func (p *pageAPI) mails(mux *http.ServeMux) {
 // writing sends mail and keeps drafts.
 func (p *pageAPI) writing(mux *http.ServeMux) {
 	post(mux, "preview", func(request struct{ Text string }) (any, error) {
-		host, _ := mailbox.Rich(request.Text)
+		host, _ := markup.Rich(request.Text)
 		return host, nil
 	})
 	written(mux, "send", p.engine.Queue)

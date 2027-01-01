@@ -1,4 +1,5 @@
-package mailbox
+// Package markup changes text between the small Markdown of the editor and the HTML of mails.
+package markup
 
 import (
 	"fmt"
@@ -229,25 +230,25 @@ func closing(text, mark string) int {
 	return -1
 }
 
-// styled adds the few styles that mail programs need.
-func styled(markup string) string {
+// Styled adds the few styles that mail programs need.
+func Styled(markup string) string {
 	return strings.ReplaceAll(markup, "<blockquote>", `<blockquote style="margin:0 0 0 .8ex;border-left:2px solid #ccc;padding-left:1ex">`)
 }
 
-// Source gives the text for the editor. lost is true if the mail has pictures
-// or tables, because the editor cannot keep them.
-func (b *Body) Source() (text string, lost bool) {
-	if b.HTML == "" {
-		return b.Text, false
+// Source gives the text for the editor, from the two forms of a mail. lost is true if the mail
+// has pictures or tables, because the editor cannot keep them.
+func Source(plain, htm string) (text string, lost bool) {
+	if htm == "" {
+		return plain, false
 	}
 	// The app wrote this mail, so its text is the source.
 	flat := func(raw string) string { return strings.TrimSpace(strings.ReplaceAll(raw, "\r\n", "\n")) }
-	if markup, _ := Rich(b.Text); flat(styled(markup)) == flat(b.HTML) {
-		return b.Text, false
+	if markup, _ := Rich(plain); flat(Styled(markup)) == flat(htm) {
+		return plain, false
 	}
-	doc, err := xhtml.Parse(strings.NewReader(b.HTML))
+	doc, err := xhtml.Parse(strings.NewReader(htm))
 	if err != nil {
-		return b.Text, true
+		return plain, true
 	}
 	source := reader{}
 	text = lay(source.read(doc, mood{}))

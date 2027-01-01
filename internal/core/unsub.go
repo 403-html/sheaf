@@ -6,7 +6,7 @@ import (
 
 	"github.com/403-html/sheaf/internal/classify"
 	"github.com/403-html/sheaf/internal/groups"
-	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/markup"
 )
 
 // Unsub tells how to leave a sender.
@@ -54,7 +54,7 @@ func unsubTargets(header string) (web, mailto string) {
 		case !isClosed:
 		case strings.HasPrefix(strings.ToLower(target), "mailto:") && mailto == "":
 			mailto = target
-		case mailbox.WebLink(target) && (web == "" || strings.HasPrefix(web, "http:")):
+		case markup.WebLink(target) && (web == "" || strings.HasPrefix(web, "http:")):
 			web = target
 		}
 	}

@@ -67,7 +67,7 @@ linters:
     depguard:
       rules:
         base:
-          files: ["**/internal/{classify,discover,mailbox,memo,pattern,store,update}/**"]
+          files: ["**/internal/{classify,discover,mailbox,markup,memo,pattern,store,update}/**"]
           deny:
             - pkg: github.com/403-html/sheaf/internal/groups
               desc: the base must not know the parts above it
