@@ -30,28 +30,38 @@ import {
   wordsOf,
 } from "./ui.js";
 import { closed, help } from "./help.js";
+import { GROUP } from "./values.js";
 const $ = (s) => document.querySelector(s);
 
 const GROUPS = {
-  3: "patterns",
-  6: "people",
-  2: "protected",
-  1: "suspicious",
-  4: "mixed",
-  5: "single",
-  7: "spam", // icon and text
+  [GROUP.PATTERNS]: "patterns",
+  [GROUP.PEOPLE]: "people",
+  [GROUP.PROTECTED]: "protected",
+  [GROUP.SUSPICIOUS]: "suspicious",
+  [GROUP.MIXED]: "mixed",
+  [GROUP.SINGLE]: "single",
+  [GROUP.SPAM]: "spam", // icon and text
 };
+// The address of a group in the page. A kind is a part of Protected.
+const pageOf = (group, kind) => `g/${group}${kind ? "/" + kind : ""}`;
 const groupName = (g) => GROUPS[g] && tr("group-" + GROUPS[g]);
 const inGroup = (g) => (r) => r.group === g && !r.mine && (!r.ours || look().ours); // own sent mail in a folder is no person
 const placeName = (r) =>
-  r.mine ? tr("role-sent") : r.group === 2 && r.reasons.length === 1 ? kindName(r.reasons[0]) : groupName(r.group);
+  r.mine
+    ? tr("role-sent")
+    : r.group === GROUP.PROTECTED && r.reasons.length === 1
+      ? kindName(r.reasons[0])
+      : groupName(r.group);
 // The protected groups: built in, or made by the user. The user can change their names and icons.
 const guarded = () =>
   orderOf(
     "kinds",
     state.builtins.map((b) => b.name).filter((n) => !["People", "Suspicious", "Starred"].includes(n)),
   );
-const groupOrder = () => [3, ...orderOf("groups", [6, 2, 1, 4, 5, 7])]; // Patterns is always first
+const groupOrder = () => [
+  GROUP.PATTERNS,
+  ...orderOf("groups", [GROUP.PEOPLE, GROUP.PROTECTED, GROUP.SUSPICIOUS, GROUP.MIXED, GROUP.SINGLE, GROUP.SPAM]),
+]; // Patterns is always first
 // The user can change the order in Rules. A new group comes last.
 function orderOf(list, all) {
   let own = [];
@@ -67,36 +77,36 @@ const groupRules = () => state.builtins.filter((b) => b.name !== "Starred"); // 
 const ruleOf = (k) => state.builtins.find((b) => b.name === k);
 const kindName = (k) => ruleOf(k)?.title || (isOwn(k) ? tr("group-protected") : tr("kind-" + k));
 const kindIcon = (k) => ruleOf(k)?.icon || BUILTIN[k] || "tag";
-const ofKind = (k) => state.rows.filter((r) => r.group === 2 && r.reasons.includes(k) && sum(r.counts));
-const GROUPED = [1, 2, 3, 4, 6, 7]; // shown as rows of groups, the rest as mails
+const ofKind = (k) => state.rows.filter((r) => r.group === GROUP.PROTECTED && r.reasons.includes(k) && sum(r.counts));
+const GROUPED = [GROUP.SUSPICIOUS, GROUP.PROTECTED, GROUP.PATTERNS, GROUP.MIXED, GROUP.PEOPLE, GROUP.SPAM]; // shown as rows of groups, the rest as mails
 const ACTIONS = {
-  1: [
+  [GROUP.SUSPICIOUS]: [
     ["checked", "ok", "sender-ok"],
     ["spam", "spam", "spam-once"],
     ["trash", "remove", "delete"],
   ],
-  2: [["once", "archive", "archive-once"]],
-  3: [
+  [GROUP.PROTECTED]: [["once", "archive", "archive-once"]],
+  [GROUP.PATTERNS]: [
     ["spam", "spam", "spam-always"],
     ["always", "always", "archive-always"],
     ["later", "clock", "archive-later"],
     ["keep", "keep", "keep-always"],
     ["once", "archive", "archive-once"],
   ],
-  4: [
+  [GROUP.MIXED]: [
     ["ban", "spam", "ban"],
     ["once", "archive", "archive-once"],
   ],
-  5: [
+  [GROUP.SINGLE]: [
     ["ban", "spam", "ban"],
     ["once", "archive", "archive-once"],
   ],
-  6: [
+  [GROUP.PEOPLE]: [
     ["automated", "bot", "not-person"],
     ["ban", "spam", "ban"],
     ["once", "archive", "archive-once"],
   ],
-  7: [
+  [GROUP.SPAM]: [
     ["inbox", "toinbox", "not-spam"],
     ["trash", "remove", "delete"],
   ],
@@ -227,7 +237,7 @@ const LOOK = {
   density: "normal",
   size: "normal",
   reader: "beside",
-  start: "g/3",
+  start: pageOf(GROUP.PATTERNS),
   off: ["archive", "trash", "folders"],
   stars: false,
   quick: false,
@@ -602,7 +612,7 @@ function pour(more) {
 }
 async function look4text(f) {
   const at = insideAt();
-  if (inside.at === at || query.length < 3 || parse().arg === "7") return;
+  if (inside.at === at || query.length < 3 || parse().arg === String(GROUP.SPAM)) return;
   inside.stop?.abort();
   const stop = new AbortController();
   const mine = (inside = { at, stop, wait: true });
@@ -785,8 +795,13 @@ function conceal(items) {
 }
 // A row that waits for its new group shows there at once. For "Patterns", the server decides later if it is Mixed or Single.
 function regrouped(r, to) {
-  r.group = { People: 6, Suspicious: 1, Patterns: r.pattern ? 3 : sum(r.counts) > 1 ? 4 : 5 }[to] ?? 2;
-  r.reasons = r.group === 2 ? [to] : [];
+  r.group =
+    {
+      People: GROUP.PEOPLE,
+      Suspicious: GROUP.SUSPICIOUS,
+      Patterns: r.pattern ? GROUP.PATTERNS : sum(r.counts) > 1 ? GROUP.MIXED : GROUP.SINGLE,
+    }[to] ?? GROUP.PROTECTED;
+  r.reasons = r.group === GROUP.PROTECTED ? [to] : [];
   r.because = [];
   r.moving = true;
 }
@@ -832,7 +847,7 @@ let unseen = 0;
 let lastFresh = null;
 function tellWindow() {
   const all = state.rows
-    .filter((r) => ![1, 7, 8].includes(r.group) && !r.mine)
+    .filter((r) => ![GROUP.SUSPICIOUS, GROUP.SPAM, GROUP.OTHER].includes(r.group) && !r.mine)
     .reduce((n, r) => n + Object.values(state.fresh[r.key] ?? {}).reduce((a, b) => a + b, 0), 0);
   const more = lastFresh === null ? 0 : Math.max(0, all - lastFresh);
   lastFresh = all;
@@ -971,7 +986,7 @@ async function follow(was, key) {
   const now =
     !rowOf(key) &&
     parse().arg === key &&
-    state.rows.find((r) => r.sender === was.sender && r.pattern === was.pattern && r.group !== 7);
+    state.rows.find((r) => r.sender === was.sender && r.pattern === was.pattern && r.group !== GROUP.SPAM);
   if (!now) return;
   history.replaceState(null, "", "#" + encodeURIComponent("key/" + now.key));
   await loadMails();
@@ -1304,9 +1319,9 @@ async function readAll(view) {
 }
 const readBtn = (view) => iconBtn("read", tr("read-all"), () => readAll(view));
 // Protected mail is never spam. To send it there, move it out of the group first.
-const canSpam = (ms) => ms.some((m) => m.group !== 2);
+const canSpam = (ms) => ms.some((m) => m.group !== GROUP.PROTECTED);
 const toSpam = (ids) => {
-  const ms = mailsOf(ids).filter((m) => m.group !== 2);
+  const ms = mailsOf(ids).filter((m) => m.group !== GROUP.PROTECTED);
   if (ms.length)
     take(
       ms.map((m) => m.id),
@@ -1318,7 +1333,7 @@ const allAway = (path, ask, done) =>
   confirm(
     tr(ask, {
       n: count(
-        state.rows.filter((r) => r.group === 1),
+        state.rows.filter((r) => r.group === GROUP.SUSPICIOUS),
         "counts",
       ),
     }),
@@ -1334,10 +1349,10 @@ const quicks = () => (look().quick ? guarded().filter((k) => !ruleOf(k).off) : [
 const QUICK = 28;
 const TOOL = 36;
 const quickBtns = (r) =>
-  !r || r.moving || r.group > 6 || !r.sender.includes("@")
+  !r || r.moving || r.group > GROUP.PEOPLE || !r.sender.includes("@")
     ? []
     : quicks().map((k, i, all) => {
-        const here = r.group === 2 && r.reasons.length === 1 && r.reasons[0] === k;
+        const here = r.group === GROUP.PROTECTED && r.reasons.length === 1 && r.reasons[0] === k;
         const b = iconBtn(
           kindIcon(k),
           kindName(k),
@@ -1354,16 +1369,16 @@ const widthOf = (tools) => {
 function regroup(anchor, sender, group, why = [], pat = "") {
   // A pattern can go to a person or a protected group. "Patterns" puts it back.
   const here = {
-    3: "Patterns",
-    1: "Suspicious",
-    2: why.length === 1 ? why[0] : "",
-    4: "Patterns",
-    5: "Patterns",
-    6: "People",
+    [GROUP.PATTERNS]: "Patterns",
+    [GROUP.SUSPICIOUS]: "Suspicious",
+    [GROUP.PROTECTED]: why.length === 1 ? why[0] : "",
+    [GROUP.MIXED]: "Patterns",
+    [GROUP.SINGLE]: "Patterns",
+    [GROUP.PEOPLE]: "People",
   }[group];
   const off = new Set(state.builtins.filter((b) => b.off).map((b) => b.name));
   // Mixed and Single come from the sorting, so they show only as the group of now.
-  const now = [4, 5].includes(group) ? [[groupName(group), "✓", () => {}]] : [];
+  const now = [GROUP.MIXED, GROUP.SINGLE].includes(group) ? [[groupName(group), "✓", () => {}]] : [];
   const row = state.rows.find((r) => r.group === group && r.sender === sender && r.pattern === pat);
   const kinds = targetsOf()
     .filter((t) => (t === here && !now.length) || (t !== here && !(pat && t === "Suspicious") && !off.has(t)))
@@ -1372,8 +1387,8 @@ function regroup(anchor, sender, group, why = [], pat = "") {
       t === here ? "✓" : guarded().includes(t) ? tr("group-protected") : "",
       () => t !== here && moveTo(t, sender, pat, row),
     ]);
-  const own = group === 3 && row && row.pattern !== "**" && rowActions(row, ["spam"])[0];
-  const spam = group !== 2 && (own || banBtn(sender, row));
+  const own = group === GROUP.PATTERNS && row && row.pattern !== "**" && rowActions(row, ["spam"])[0];
+  const spam = group !== GROUP.PROTECTED && (own || banBtn(sender, row));
   menu(anchor, [
     ...now,
     ...kinds,
@@ -1383,12 +1398,14 @@ function regroup(anchor, sender, group, why = [], pat = "") {
 }
 // For mail in a pattern, the group changes only for that pattern.
 const sortBtns = (sender, subject, group, why, pat) =>
-  sender.includes("@") && group < 7
+  sender.includes("@") && group < GROUP.SPAM
     ? [
-        iconBtn("tag", tr(group === 1 ? "safe-move" : "change-group"), (e) =>
+        iconBtn("tag", tr(group === GROUP.SUSPICIOUS ? "safe-move" : "change-group"), (e) =>
           regroup(e.currentTarget ?? e.target.closest("button"), sender, group, why, pat),
         ),
-        group > 2 && (!pat || pat === OTHERS) && iconBtn("shape", tr("make-pattern"), () => make(sender, subject)),
+        group > GROUP.PROTECTED &&
+          (!pat || pat === OTHERS) &&
+          iconBtn("shape", tr("make-pattern"), () => make(sender, subject)),
       ]
     : [];
 
@@ -1461,7 +1478,7 @@ function rowMenu(r) {
     .find((x) => !account || x === account);
   const tools = rowTools(r, true);
   const bin = tools.filter((b) => b.item.icon === "remove");
-  const extra = [1, 3].includes(r.group) && banBtn(r.sender, r);
+  const extra = [GROUP.SUSPICIOUS, GROUP.PATTERNS].includes(r.group) && banBtn(r.sender, r);
   return itemsOf(
     [
       {
@@ -1473,7 +1490,7 @@ function rowMenu(r) {
       },
     ],
     [...tools.filter((b) => !bin.includes(b)), extra],
-    bySender(r.sender, r.group !== 1 && r.group !== 7 && id),
+    bySender(r.sender, r.group !== GROUP.SUSPICIOUS && r.group !== GROUP.SPAM && id),
     bin,
   );
 }
@@ -1484,16 +1501,16 @@ function mailMenu(m) {
   const one = ms.length === 1;
   const g = m.group;
   const row = rowOf(m.key);
-  const plain = g < 7;
+  const plain = g < GROUP.SPAM;
   const box = folder();
   const role = roleIn(box);
   const seen = ms.some((x) => !x.seen);
-  const risky = ms.some((x) => x.group === 1);
+  const risky = ms.some((x) => x.group === GROUP.SUSPICIOUS);
   return itemsOf(
     (one && [
       { icon: "read", text: tr("ctx-open"), run: () => open(m) },
       !unsafeMail(m) &&
-        g !== 8 && {
+        g !== GROUP.OTHER && {
           icon: "reply",
           text: tr("reply"),
           run: async () => {
@@ -1512,7 +1529,7 @@ function mailMenu(m) {
         },
     ]) ||
       [],
-    g !== 7
+    g !== GROUP.SPAM
       ? [
           starBtn(ms),
           iconBtn(seen ? "read" : "unread", tr(seen ? "mark-read" : "mark-unread"), () => flag(ids, true, seen)),
@@ -1521,7 +1538,7 @@ function mailMenu(m) {
     one && plain
       ? [
           row &&
-            g !== 5 &&
+            g !== GROUP.SINGLE &&
             parse().kind !== "key" &&
             iconBtn(GROUPS[g], tr("show-group"), () => {
               location.hash = encodeURIComponent("key/" + m.key);
@@ -1530,12 +1547,12 @@ function mailMenu(m) {
         ]
       : [],
     [
-      g === 7 || (g === 8 && !["sent", "drafts"].includes(role))
-        ? iconBtn("toinbox", tr(g === 7 ? "not-spam" : "move-to-inbox"), () => toInbox(ids))
+      g === GROUP.SPAM || (g === GROUP.OTHER && !["sent", "drafts"].includes(role))
+        ? iconBtn("toinbox", tr(g === GROUP.SPAM ? "not-spam" : "move-to-inbox"), () => toInbox(ids))
         : null,
       plain && !risky && iconBtn("archive", tr("archive"), () => archive(ids)),
       plain && canSpam(ms) && iconBtn("spam", tr("group-spam"), () => toSpam(ids)),
-      one && plain && g !== 2 && banBtn(m.addr),
+      one && plain && g !== GROUP.PROTECTED && banBtn(m.addr),
     ],
     one
       ? [
@@ -1543,7 +1560,7 @@ function mailMenu(m) {
           bySender(m.addr, !unsafeMail(m) && m.account),
         ]
       : [],
-    g !== 8 ? [iconBtn("remove", tr("delete"), () => trash(ids))] : [],
+    g !== GROUP.OTHER ? [iconBtn("remove", tr("delete"), () => trash(ids))] : [],
   );
 }
 // A page of the left menu can only mark its mail as read.
@@ -1552,7 +1569,7 @@ const viewMenu = (to) => {
   const g = Number(arg);
   if (kind === "f") return [];
   if (sub) return groupItems(sub);
-  if (g === 2 && kind === "g")
+  if (g === GROUP.PROTECTED && kind === "g")
     return [
       ...(count(state.rows.filter(inGroup(2)), "unread")
         ? [{ icon: "read", text: tr("read-all"), run: () => readAll({ Group: 2 }) }]
@@ -1560,10 +1577,10 @@ const viewMenu = (to) => {
       { icon: "plus", text: tr("group-new"), run: () => editGroup() },
     ];
   const rows =
-    kind === "g" && g < 7
+    kind === "g" && g < GROUP.SPAM
       ? state.rows.filter(inGroup(g))
       : to === "inbox"
-        ? state.rows.filter((r) => r.group !== 7)
+        ? state.rows.filter((r) => r.group !== GROUP.SPAM)
         : [];
   return count(rows, "unread")
     ? [{ icon: "read", text: tr("read-all"), run: () => readAll(kind === "g" ? { Group: g } : {}) }]
@@ -1692,7 +1709,7 @@ async function editGroup(k = "", sender = "", pat = "") {
       ...targetsOf()
         .filter((x) => x !== k)
         .map(kindName),
-      ...[1, 2, 3, 4, 5, 6, 7].map(groupName),
+      ...Object.keys(GROUPS).map(groupName),
     ].some((x) => x.toLowerCase() === v.toLowerCase());
   const v = await ask(
     tr(k ? "group-edit" : "group-new"),
@@ -1757,7 +1774,7 @@ async function removeGroup(k) {
     ))
   )
     return;
-  if (parse().sub === k) location.hash = encodeURIComponent("g/2");
+  if (parse().sub === k) location.hash = encodeURIComponent(pageOf(GROUP.PROTECTED));
   return run("group/remove", { Name: k }, () => tr("group-removed", { name }));
 }
 
@@ -2364,10 +2381,12 @@ function decide(row, action, anchor) {
 // All mail of a sender goes to spam, now and later. It asks first if that is more than the row shows.
 const ALL = "**";
 async function ban(sender, row) {
-  const rows = state.rows.filter((r) => r.sender === sender && r.group !== 7 && r.group !== 2 && sum(r.counts));
+  const rows = state.rows.filter(
+    (r) => r.sender === sender && r.group !== GROUP.SPAM && r.group !== GROUP.PROTECTED && sum(r.counts),
+  );
   const n = count(rows, "counts");
   const groups = [...new Set(rows.map((r) => groupName(r.group)))].join(", ");
-  if (look().ask && (!row || rows.length > 1 || row.group === 6))
+  if (look().ask && (!row || rows.length > 1 || row.group === GROUP.PEOPLE))
     if (
       !(await ask(
         tr("ban"),
@@ -2407,7 +2426,7 @@ const rowActions = (r, only) =>
       if (action === "automated" && r.mine) return null;
       if (action === "ban") return banBtn(r.sender, r) || null;
       // One click makes the rule and moves the mail. A second click removes the rule.
-      if (action === "spam" && r.group === 3) {
+      if (action === "spam" && r.group === GROUP.PATTERNS) {
         const rs = ids.filter((id) => r.decisions[id]?.action === "spam");
         const on = rs.length > 0 && rs.length === ids.length;
         return iconBtn(
@@ -2466,16 +2485,19 @@ const holesOf = (sender, pat) => state.rows.find((r) => r.sender === sender && r
 // A row shows only the usual actions. An open group shows all.
 const rowTools = (r, open) => {
   if (r.moving) return []; // it has a new key soon
-  const own = rowActions(r, open || ![3, 6].includes(r.group) ? null : ["spam", "ban", "always", "keep", "once"]);
+  const own = rowActions(
+    r,
+    open || ![GROUP.PATTERNS, GROUP.PEOPLE].includes(r.group) ? null : ["spam", "ban", "always", "keep", "once"],
+  );
   const sort = sortBtns(r.sender, r.examples[0] ?? "", r.group, r.reasons, r.pattern)
     .filter(Boolean)
-    .slice(0, (r.pattern || r.group === 6) && !open ? 1 : 2);
-  const seen = open && r.group !== 7 && sum(r.unread) > 0 && readBtn({ Key: r.key });
+    .slice(0, (r.pattern || r.group === GROUP.PEOPLE) && !open ? 1 : 2);
+  const seen = open && r.group !== GROUP.SPAM && sum(r.unread) > 0 && readBtn({ Key: r.key });
   const quick = open ? [] : quickBtns(r);
   if (quick.length) sort.splice(0, 1, ...quick);
-  return r.group === 7
+  return r.group === GROUP.SPAM
     ? [own[0], sweepBtn(r.sender, r.name, r.examples[0] ?? ""), own[1]]
-    : r.group === 1
+    : r.group === GROUP.SUSPICIOUS
       ? [seen, own[0], ...sort, ...own.slice(1)].filter(Boolean)
       : [seen, ...sort, ...own].filter(Boolean);
 };
@@ -2484,7 +2506,7 @@ let asking = null;
 // The other mails of the conversation. They come after the text, and a failure shows nothing.
 async function loadThread(m) {
   asking?.abort();
-  if (m.thread || m.error || [1, 7].includes(m.group)) return;
+  if (m.thread || m.error || [GROUP.SUSPICIOUS, GROUP.SPAM].includes(m.group)) return;
   asking = new AbortController();
   try {
     m.thread = await api(`mail/${m.id}/thread`, undefined, asking.signal);
@@ -2522,7 +2544,7 @@ function threadView(m) {
 }
 async function open(m) {
   // Only another draft needs the editor. All other mail opens next to it.
-  if (compose && m.group === 8 && inDrafts()) {
+  if (compose && m.group === GROUP.OTHER && inDrafts()) {
     if (compose.draft === m.id) {
       compose.small = false;
       arrange();
@@ -2545,7 +2567,7 @@ async function open(m) {
     if (current !== m) return;
   }
   // A draft opens for writing.
-  if (m.group === 8 && !m.error && inDrafts()) {
+  if (m.group === GROUP.OTHER && !m.error && inDrafts()) {
     const b = m.body;
     const line = (l) => l.join(", ");
     try {
@@ -2569,7 +2591,7 @@ async function open(m) {
   renderRead();
   renderList();
   loadThread(m);
-  if (!m.seen && m.group !== 7 && !m.error && !m.warn) flag([m.id], true, true);
+  if (!m.seen && m.group !== GROUP.SPAM && !m.error && !m.warn) flag([m.id], true, true);
 }
 function close() {
   current = null;
@@ -2912,7 +2934,8 @@ function printMail() {
     window.open(`api/mail/${m.id}/print?lang=${locale()}${images ? "&images" : ""}`, "_blank", "noopener");
 }
 // A mail of the user can start a new one, with the same people and text, but without the files.
-const isMine = (m) => !unsafeMail(m) && (ownAddr(m.addr) || (m.group === 8 && roleIn(folder(), m.account) === "sent"));
+const isMine = (m) =>
+  !unsafeMail(m) && (ownAddr(m.addr) || (m.group === GROUP.OTHER && roleIn(folder(), m.account) === "sent"));
 // The text for the editor, with its formatting. "lost": the mail has pictures or tables that do not come along.
 async function sourceOf(m) {
   if (!m.body.html) return { text: tidy(m.body.text) };
@@ -3489,7 +3512,7 @@ const unsubBtn = (id, u, who, last) =>
     () => unsubscribe(id, u, who, last),
     u.risky ? "risk" : "",
   );
-const unsafeMail = (m) => m.group === 1 || m.group === 7 || !!m.warn || m.body?.bad?.length > 0;
+const unsafeMail = (m) => m.group === GROUP.SUSPICIOUS || m.group === GROUP.SPAM || !!m.warn || m.body?.bad?.length > 0;
 function unsubList() {
   const ls = leaves.filter(
     (l) =>
@@ -3621,7 +3644,7 @@ function visit() {
     before.set(r.key, { ...state.since[r.key], ...before.get(r.key) });
     arrived.set(r.key, (arrived.get(r.key) ?? 0) + freshOf(r));
     for (const id of account ? [account] : Object.keys(state.fresh[r.key])) {
-      places.add(`${r.group === 2 ? "2/" + r.reasons[0] : r.group}@${id}`);
+      places.add(`${r.group === GROUP.PROTECTED ? "2/" + r.reasons[0] : r.group}@${id}`);
       delete state.fresh[r.key][id];
     }
   }
@@ -3676,7 +3699,7 @@ function nothing() {
           search();
         },
       ],
-      !spam && !box && kind !== "unsub" && [tr("blank-in-spam"), goTo("g/7")],
+      !spam && !box && kind !== "unsub" && [tr("blank-in-spam"), goTo(pageOf(GROUP.SPAM))],
     );
   }
   const all = account &&
@@ -3731,7 +3754,7 @@ const hasPlace = (role) =>
 function renderSide() {
   hintSoon();
   const { h } = parse();
-  const inbox = state.rows.filter((r) => r.group !== 7);
+  const inbox = state.rows.filter((r) => r.group !== GROUP.SPAM);
   // Protected and its groups stay in the menu with a 0.
   const link = (to, mark, text, n, fresh, came = 0) =>
     el(
@@ -3747,7 +3770,7 @@ function renderSide() {
       typeof mark === "string" ? icon(mark) : mark,
       el("span", { class: "name" }, text),
       arrow(came) || null,
-      n || to.startsWith("g/2") ? el("span", { class: "num" + (fresh ? " new" : "") }, num(n)) : null,
+      n || to.startsWith(pageOf(GROUP.PROTECTED)) ? el("span", { class: "num" + (fresh ? " new" : "") }, num(n)) : null,
     );
   const size = (id) =>
     num(inbox.reduce((t, r) => t + (id ? (r.counts[id] ?? 0) : Object.values(r.counts).reduce((x, y) => x + y, 0)), 0));
@@ -3757,17 +3780,17 @@ function renderSide() {
       .map((g) => {
         const n = count(state.rows.filter(inGroup(g)), "counts");
         const to = link(
-          "g/" + g,
+          pageOf(g),
           GROUPS[g],
           groupName(g),
           n,
           false,
-          g === 7 ? 0 : freshIn(state.rows.filter(inGroup(g))),
+          g === GROUP.SPAM ? 0 : freshIn(state.rows.filter(inGroup(g))),
         );
-        return n || g === 3 || g === 2 || (g === 7 && ourSpam())
+        return n || g === GROUP.PATTERNS || g === GROUP.PROTECTED || (g === GROUP.SPAM && ourSpam())
           ? [
-              g === 2 && (n || guarded().some((k) => !ruleOf(k).off)) ? foldRow(to) : to,
-              g === 2 &&
+              g === GROUP.PROTECTED && (n || guarded().some((k) => !ruleOf(k).off)) ? foldRow(to) : to,
+              g === GROUP.PROTECTED &&
                 kindsOpen() &&
                 guarded().map((k) => {
                   const n = count(ofKind(k), "counts");
@@ -3776,7 +3799,7 @@ function renderSide() {
                     el(
                       "div",
                       { class: "kind" },
-                      link(`g/2/${k}`, kindIcon(k), kindName(k), n, false, freshIn(ofKind(k))),
+                      link(pageOf(GROUP.PROTECTED, k), kindIcon(k), kindName(k), n, false, freshIn(ofKind(k))),
                     )
                   );
                 }),
@@ -3958,7 +3981,7 @@ function foldRow(row) {
     "go",
     tr(open ? "kinds-hide" : "kinds-show"),
     () => {
-      if (open && parse().sub) location.hash = encodeURIComponent("g/2");
+      if (open && parse().sub) location.hash = encodeURIComponent(pageOf(GROUP.PROTECTED));
       pref("kinds", open ? "0" : "1");
       renderSide();
       $("#side .foldrow .ib")?.focus();
@@ -4066,7 +4089,7 @@ const hintStep = () =>
       : state.prefs.intro !== "2" &&
           !off("starred") &&
           count(
-            state.rows.filter((r) => r.group !== 7),
+            state.rows.filter((r) => r.group !== GROUP.SPAM),
             "starred",
           ) > 0
         ? "starred"
@@ -4079,7 +4102,7 @@ const hintDone = (step = hintStep()) => {
 };
 function fillHint(step) {
   const n = count(
-    state.rows.filter((r) => r.group !== 7),
+    state.rows.filter((r) => r.group !== GROUP.SPAM),
     "starred",
   );
   const btn = (text, onclick, cls = "") => el("button", { type: "button", class: "btn " + cls, onclick }, tr(text));
@@ -4177,7 +4200,7 @@ const bar = (title, ...rest) =>
 const scroll = (...kids) => el("div", { class: "scroll" }, kids);
 // Scam signs of several mails make one sentence. Protected mail tells the word that decided.
 function why(r) {
-  if (r.group === 2)
+  if (r.group === GROUP.PROTECTED)
     return (
       r.reasons.map((x) => (guarded().includes(x) ? kindName(x) : srv(x))).join(", ") +
       (r.because?.length ? ": " + r.because.map(srv).join(", ") : "")
@@ -4199,7 +4222,7 @@ const lockOf = (r) =>
 // Spam that a rule or the user put there stays out of sight until the switch is on.
 const ourSpam = () =>
   count(
-    state.rows.filter((r) => r.group === 7 && r.ours),
+    state.rows.filter((r) => r.group === GROUP.SPAM && r.ours),
     "counts",
   );
 const oursSwitch = () =>
@@ -4228,13 +4251,13 @@ function groupList(g) {
     picked(rows) ??
       bar(
         sub ? kindName(sub) : groupName(g),
-        g !== 7 && !sub && count(rows, "unread") > 0 && readBtn({ Group: g }),
-        g === 1 &&
+        g !== GROUP.SPAM && !sub && count(rows, "unread") > 0 && readBtn({ Group: g }),
+        g === GROUP.SUSPICIOUS &&
           rows.length > 0 && [
             wait(iconBtn("spam", tr("all-to-spam"), () => allAway("spam", "all-to-spam-ask", spammed))),
             iconBtn("remove", tr("all-to-trash"), () => allAway("delete", "all-to-trash-ask", deleted)),
           ],
-        g === 7 && (ourSpam() > 0 || look().ours) && oursSwitch(),
+        g === GROUP.SPAM && (ourSpam() > 0 || look().ours) && oursSwitch(),
         el("span", { class: "dim num" }, num(count(rows, "counts")), " "),
       ),
     scroll(groupTable(g, rows)),
@@ -4268,19 +4291,22 @@ function bulk(rows) {
   };
   const each = (action) => () => send(rows.map((r) => one(r, action)));
   const off = new Set(state.builtins.filter((b) => b.off).map((b) => b.name));
-  const can = (t) => rows.filter((r) => r.group < 7 && r.sender.includes("@") && !(t === "Suspicious" && r.pattern));
+  const can = (t) =>
+    rows.filter((r) => r.group < GROUP.SPAM && r.sender.includes("@") && !(t === "Suspicious" && r.pattern));
   const targets = targetsOf().filter(
     (t) =>
       !off.has(t) &&
-      !(t === "Patterns" && all(3)) &&
-      !(t === "People" && all(6)) &&
-      !(t === "Suspicious" && all(1)) &&
+      !(t === "Patterns" && all(GROUP.PATTERNS)) &&
+      !(t === "People" && all(GROUP.PEOPLE)) &&
+      !(t === "Suspicious" && all(GROUP.SUSPICIOUS)) &&
       can(t).length,
   );
   const spam = rows.filter(
-    (r) => [1, 3].includes(r.group) || ([4, 5, 6].includes(r.group) && r.sender.includes("@") && !ownAddr(r.sender)),
+    (r) =>
+      [GROUP.SUSPICIOUS, GROUP.PATTERNS].includes(r.group) ||
+      ([GROUP.MIXED, GROUP.SINGLE, GROUP.PEOPLE].includes(r.group) && r.sender.includes("@") && !ownAddr(r.sender)),
   );
-  const whole = spam.filter((r) => r.group > 3);
+  const whole = spam.filter((r) => r.group > GROUP.PATTERNS);
   const toSpam = async () => {
     if (
       whole.length &&
@@ -4300,7 +4326,9 @@ function bulk(rows) {
       return;
     send(
       spam.map((r) =>
-        r.group === 1 ? one(r, "spam") : spamRule(r.sender, r.group === 3 ? r.pattern : ALL, sum(r.counts), r),
+        r.group === GROUP.SUSPICIOUS
+          ? one(r, "spam")
+          : spamRule(r.sender, r.group === GROUP.PATTERNS ? r.pattern : ALL, sum(r.counts), r),
       ),
     );
   };
@@ -4317,14 +4345,16 @@ function bulk(rows) {
             ]),
           ),
         ),
-      all(1) && iconBtn("ok", tr("sender-ok"), () => send(rows.map((r) => settle(r, "checked")))),
+      all(GROUP.SUSPICIOUS) && iconBtn("ok", tr("sender-ok"), () => send(rows.map((r) => settle(r, "checked")))),
     ],
     [
-      spam.length > 0 && iconBtn("spam", tr(all(1) ? "spam-once" : whole.length ? "ban" : "spam-always"), toSpam),
-      all(3) && iconBtn("always", tr("archive-always"), each("always")),
-      all(2, 3, 4, 5, 6) && iconBtn("archive", tr("archive-once"), each("once")),
-      all(7) && iconBtn("toinbox", tr("not-spam"), each("inbox")),
-      all(1, 7) && iconBtn("remove", tr("delete"), each("trash")),
+      spam.length > 0 &&
+        iconBtn("spam", tr(all(GROUP.SUSPICIOUS) ? "spam-once" : whole.length ? "ban" : "spam-always"), toSpam),
+      all(GROUP.PATTERNS) && iconBtn("always", tr("archive-always"), each("always")),
+      all(GROUP.PROTECTED, GROUP.PATTERNS, GROUP.MIXED, GROUP.SINGLE, GROUP.PEOPLE) &&
+        iconBtn("archive", tr("archive-once"), each("once")),
+      all(GROUP.SPAM) && iconBtn("toinbox", tr("not-spam"), each("inbox")),
+      all(GROUP.SUSPICIOUS, GROUP.SPAM) && iconBtn("remove", tr("delete"), each("trash")),
     ],
   ];
 }
@@ -4333,10 +4363,12 @@ function groupTable(g, rows) {
   const to = (r) => {
     location.hash = encodeURIComponent("key/" + r.key);
   };
-  const fresh = (r) => g === 6 && sum(r.unread);
-  const latest = g === 2 || g === 6;
+  const fresh = (r) => g === GROUP.PEOPLE && sum(r.unread);
+  const latest = g === GROUP.PROTECTED || g === GROUP.PEOPLE;
   const what = (r) =>
-    r.pattern ? [r.group === 2 && [why(r), ": "], pattern(r.pattern, r.holes)] : why(r) || here(r).examples[0] || "";
+    r.pattern
+      ? [r.group === GROUP.PROTECTED && [why(r), ": "], pattern(r.pattern, r.holes)]
+      : why(r) || here(r).examples[0] || "";
   const free = rows.filter((r) => !r.moving);
   const full = free.length > 0 && chosen.size === free.length;
   const every = tick(full, tr("select-all"), () => {
@@ -4348,7 +4380,7 @@ function groupTable(g, rows) {
   every.indeterminate = chosen.size > 0 && !full;
   const wide = Math.max(TOOL, ...rows.slice(0, 50).map((r) => widthOf(rowTools(r))));
   return rows.length
-    ? dataTable({ 2: "protected", 6: "people", 7: "spam" }[g] ?? "group", {
+    ? dataTable({ [GROUP.PROTECTED]: "protected", [GROUP.PEOPLE]: "people", [GROUP.SPAM]: "spam" }[g] ?? "group", {
         label: g ? groupName(g) : tr("groups"),
         long: true,
         rows,
@@ -4414,13 +4446,13 @@ function groupTable(g, rows) {
             up: true,
             by: (r) => (latest ? here(r).last : r.pattern || why(r) || here(r).examples[0] || ""),
             cell: (r) =>
-              here(r).folder && g !== 7
+              here(r).folder && g !== GROUP.SPAM
                 ? el(
                     "div",
                     { class: "folder" },
                     el(
                       "div",
-                      { class: "cut dim pat", title: g === 2 ? why(r) : null },
+                      { class: "cut dim pat", title: g === GROUP.PROTECTED ? why(r) : null },
                       latest ? here(r).last || tr("no-subject") : what(r),
                     ),
                     el(
@@ -4431,7 +4463,7 @@ function groupTable(g, rows) {
                   )
                 : el(
                     "div",
-                    { class: "cut dim pat", title: g === 2 ? why(r) : null },
+                    { class: "cut dim pat", title: g === GROUP.PROTECTED ? why(r) : null },
                     latest ? here(r).last || tr("no-subject") : what(r),
                   ),
           },
@@ -4441,9 +4473,9 @@ function groupTable(g, rows) {
             text: tr("group"),
             up: true,
             by: placeName,
-            cell: (r) => chip(placeName(r), r.group === 1 ? "red" : "grey"),
+            cell: (r) => chip(placeName(r), r.group === GROUP.SUSPICIOUS ? "red" : "grey"),
           },
-          g === 6 && {
+          g === GROUP.PEOPLE && {
             w: "84px",
             right: true,
             key: "unread",
@@ -4451,8 +4483,9 @@ function groupTable(g, rows) {
             by: (r) => sum(r.unread),
             cell: (r) => fresh(r) > 0 && el("span", { class: "num fresh-n" }, num(fresh(r))),
           },
-          g === 3 && rows.some((r) => here(r).locked) && { w: "34px", key: "locked", text: "", cell: lockOf },
-          g === 7 && {
+          g === GROUP.PATTERNS &&
+            rows.some((r) => here(r).locked) && { w: "34px", key: "locked", text: "", cell: lockOf },
+          g === GROUP.SPAM && {
             w: "92px",
             key: "good",
             text: tr("col-check"),
@@ -4489,7 +4522,7 @@ function mailList(kind, arg) {
   const box = folder();
   const live = box && !box.local;
   const role = roleIn(box);
-  const spam = (row?.group ?? (kind === "g" ? Number(arg) : 0)) === 7;
+  const spam = (row?.group ?? (kind === "g" ? Number(arg) : 0)) === GROUP.SPAM;
   const away = live && !["sent", "drafts"].includes(role);
   const title = box
     ? roleName(role) || box.name
@@ -4513,7 +4546,8 @@ function mailList(kind, arg) {
     row &&
       iconBtn("back", tr("back"), () => {
         location.hash =
-          cameFrom || encodeURIComponent(`g/${row.group}` + (row.group === 2 ? "/" + row.reasons[0] : ""));
+          cameFrom ||
+          encodeURIComponent(`g/${row.group}` + (row.group === GROUP.PROTECTED ? "/" + row.reasons[0] : ""));
       }),
     ids.length
       ? el("h1", { class: "num cut" }, tr("selected", { n: ids.length }))
@@ -4535,7 +4569,8 @@ function mailList(kind, arg) {
               live
                 ? away && iconBtn("toinbox", tr("move-to-inbox"), () => toInbox(ids))
                 : [
-                    !picked.every((m) => m.group === 1) && iconBtn("archive", tr("archive"), () => archive(ids)),
+                    !picked.every((m) => m.group === GROUP.SUSPICIOUS) &&
+                      iconBtn("archive", tr("archive"), () => archive(ids)),
                     canSpam(picked) && iconBtn("spam", tr("group-spam"), () => toSpam(ids)),
                     iconBtn("remove", tr("delete"), () => trash(ids)),
                   ],
@@ -4618,7 +4653,12 @@ function mailTable(label, spam, live, all) {
       iconBtn("remove", tr("delete"), () => trash([m.id])),
     ];
   };
-  const mark = (m) => (m.group === 1 || m.warn ? icon("suspicious") : m.group === 2 ? icon("protected") : null);
+  const mark = (m) =>
+    m.group === GROUP.SUSPICIOUS || m.warn
+      ? icon("suspicious")
+      : m.group === GROUP.PROTECTED
+        ? icon("protected")
+        : null;
   const props = {
     label,
     long: true,
@@ -4674,9 +4714,9 @@ function mailTable(label, spam, live, all) {
             m.hit && chip(tr("hit-" + m.hit), "grey"),
             m.flagged && icon("star", "starred"),
             mark(m),
-            m.folder && m.group !== 7 && chip(m.folder.split(/[/.]/).pop(), "grey"),
+            m.folder && m.group !== GROUP.SPAM && chip(m.folder.split(/[/.]/).pop(), "grey"),
             !account &&
-              (m.group !== 8 || folder()?.role) &&
+              (m.group !== GROUP.OTHER || folder()?.role) &&
               state.accounts.length > 1 &&
               chip(accName(m.account), "grey"),
           ),
@@ -4695,8 +4735,10 @@ function mailTable(label, spam, live, all) {
               { class: "acts over" },
               !spam && [
                 starBtn([m], true),
-                m.group !== 1 && m.group !== 8 && iconBtn("archive", tr("archive"), () => archive([m.id])),
-                m.group !== 8 && iconBtn("remove", tr("delete"), () => trash([m.id])),
+                m.group !== GROUP.SUSPICIOUS &&
+                  m.group !== GROUP.OTHER &&
+                  iconBtn("archive", tr("archive"), () => archive([m.id])),
+                m.group !== GROUP.OTHER && iconBtn("remove", tr("delete"), () => trash([m.id])),
               ],
             ),
         ],
@@ -4734,7 +4776,7 @@ function ago(t) {
   return f.format(Math.trunc(s / 60), "minute");
 }
 // The sent folder lists the people that got the mail, so its name is not the writer.
-const writer = (m) => (m.group === 8 && isMine(m) ? tr("me") : m.name);
+const writer = (m) => (m.group === GROUP.OTHER && isMine(m) ? tr("me") : m.name);
 function senderView(m, b) {
   const all = b ? [...b.to, ...b.cc] : [];
   const [before, after] = tr("to-names", { names: "|" }).split("|");
@@ -4831,7 +4873,7 @@ function factsView(m, row, box) {
         placeName(row),
         n > 1 && el("span", { class: "num" }, num(n)),
       ),
-    (m.folder || box) && m.group !== 7 && chip(placeOf(m, box), "grey"),
+    (m.folder || box) && m.group !== GROUP.SPAM && chip(placeOf(m, box), "grey"),
     state.accounts.length > 1 && chip(accName(m.account), "grey"),
     files > 0 && chip(tr("n-files", { n: files }), "grey"),
   ].filter(Boolean);
@@ -4927,14 +4969,14 @@ function renderRead() {
   const unsafe = unsafeMail(m);
   const b = m.body;
   const u = m.unsub ?? b?.unsub;
-  const box = m.group === 8 && folder();
+  const box = m.group === GROUP.OTHER && folder();
   const role = roleIn(box, m.account);
   const kind = m.error ? "error" : !b ? "wait" : b.html ? "html" : "text";
   const stamp = [m.id, kind, images, m.flagged, m.seen, m.group, state.rev, look().stars].join();
   if (p.dataset.stamp === stamp && p.firstChild) return; // keeps the scroll position
   p.dataset.stamp = stamp;
   // The same order everywhere: answer, state, sort, move. Delete is always last.
-  const plain = m.group !== 7 && m.group !== 8;
+  const plain = m.group !== GROUP.SPAM && m.group !== GROUP.OTHER;
   const sent = ["sent", "drafts"].includes(role);
   const tools = el(
     "div",
@@ -4951,7 +4993,7 @@ function renderRead() {
             iconBtn("forward", tr("forward"), forward),
           ],
         [
-          m.group !== 7 && [
+          m.group !== GROUP.SPAM && [
             starBtn([m], true),
             iconBtn("unread", tr("mark-unread"), () => {
               const id = m.id;
@@ -4975,23 +5017,27 @@ function renderRead() {
         [
           row &&
             GROUPS[m.group] &&
-            m.group !== 5 &&
+            m.group !== GROUP.SINGLE &&
             iconBtn(GROUPS[m.group], tr("show-group"), () => {
               location.hash = encodeURIComponent("key/" + m.key);
             }),
-          m.group === 6 && !row?.mine && iconBtn("bot", tr("not-person"), (e) => decide(row, "automated", e.target)),
-          m.group === 1 && row && iconBtn("ok", tr("sender-ok"), (e) => decide(row, "checked", e.target)),
+          m.group === GROUP.PEOPLE &&
+            !row?.mine &&
+            iconBtn("bot", tr("not-person"), (e) => decide(row, "automated", e.target)),
+          m.group === GROUP.SUSPICIOUS &&
+            row &&
+            iconBtn("ok", tr("sender-ok"), (e) => decide(row, "checked", e.target)),
           plain && sortBtns(m.addr, m.subject, m.group, row?.reasons, row?.pattern),
-          m.group === 3 && row && rowActions(row, ["always", "later", "keep"]),
+          m.group === GROUP.PATTERNS && row && rowActions(row, ["always", "later", "keep"]),
         ],
         [
           u && !b?.bad.length && unsubBtn(m.id, u, m.name || m.addr),
-          (m.group === 7 || (m.group === 8 && !sent)) &&
-            iconBtn("toinbox", tr(m.group === 7 ? "not-spam" : "move-to-inbox"), () => toInbox([m.id])),
-          m.group === 7 && sweepBtn(m.addr, m.name, m.subject),
-          plain && m.group !== 1 && iconBtn("archive", tr("archive"), () => archive([m.id])),
-          plain && m.group !== 2 && iconBtn("spam", tr("group-spam"), () => toSpam([m.id])),
-          m.group !== 8 && iconBtn("remove", tr("delete"), () => trash([m.id])),
+          (m.group === GROUP.SPAM || (m.group === GROUP.OTHER && !sent)) &&
+            iconBtn("toinbox", tr(m.group === GROUP.SPAM ? "not-spam" : "move-to-inbox"), () => toInbox([m.id])),
+          m.group === GROUP.SPAM && sweepBtn(m.addr, m.name, m.subject),
+          plain && m.group !== GROUP.SUSPICIOUS && iconBtn("archive", tr("archive"), () => archive([m.id])),
+          plain && m.group !== GROUP.PROTECTED && iconBtn("spam", tr("group-spam"), () => toSpam([m.id])),
+          m.group !== GROUP.OTHER && iconBtn("remove", tr("delete"), () => trash([m.id])),
         ],
       ),
     ),
@@ -5000,7 +5046,7 @@ function renderRead() {
       renderList();
     }),
   );
-  const good = m.group === 7 && row?.good;
+  const good = m.group === GROUP.SPAM && row?.good;
   const head = el(
     "div",
     { class: "head" },
@@ -5009,12 +5055,12 @@ function renderRead() {
     factsView(m, row, box),
     b && detailsView(m, b, row, box),
     b?.away.length > 0 && note("reply", tr("answers-away", { list: b.away.join(", ") }), unsafe ? "warn" : ""),
-    [1, 2, 7].includes(m.group) &&
+    [GROUP.SUSPICIOUS, GROUP.PROTECTED, GROUP.SPAM].includes(m.group) &&
       row?.reasons.length > 0 &&
       note(
-        good ? "ok" : m.group === 2 ? "protected" : "suspicious",
+        good ? "ok" : m.group === GROUP.PROTECTED ? "protected" : "suspicious",
         why(row),
-        good ? "good" : m.group === 2 ? "" : "warn",
+        good ? "good" : m.group === GROUP.PROTECTED ? "" : "warn",
       ),
     b?.bad.length > 0 && note("suspicious", tr("site-bad", listed(b.bad)), "warn"),
     b?.odd.length > 0 && note("suspicious", tr("site-odd", listed(b.odd))),
@@ -5228,23 +5274,23 @@ function groupUnits() {
       el("span", { class: "ib still", "data-tip": tr("always-on") }, icon("lock")),
     );
   const lines = {
-    1: () => builtin(ruleOf("Suspicious")),
-    2: () => fixed(2, "about-Protected"),
-    3: () => fixed(3, "about-Patterns"),
-    4: () => fixed(4, "about-Mixed"),
-    5: () => fixed(5, "about-Single"),
-    6: () => builtin(ruleOf("People")),
-    7: () => fixed(7, "about-Spam"),
+    [GROUP.SUSPICIOUS]: () => builtin(ruleOf("Suspicious")),
+    [GROUP.PROTECTED]: () => fixed(GROUP.PROTECTED, "about-Protected"),
+    [GROUP.PATTERNS]: () => fixed(GROUP.PATTERNS, "about-Patterns"),
+    [GROUP.MIXED]: () => fixed(GROUP.MIXED, "about-Mixed"),
+    [GROUP.SINGLE]: () => fixed(GROUP.SINGLE, "about-Single"),
+    [GROUP.PEOPLE]: () => builtin(ruleOf("People")),
+    [GROUP.SPAM]: () => fixed(GROUP.SPAM, "about-Spam"),
   };
   return groupOrder().map((g) =>
-    g === 3
-      ? el("div", { class: "pinned" }, lines[3]())
+    g === GROUP.PATTERNS
+      ? el("div", { class: "pinned" }, lines[GROUP.PATTERNS]())
       : unit(
           "groups",
           g,
           groupName(g),
           lines[g](),
-          g === 2 &&
+          g === GROUP.PROTECTED &&
             el(
               "div",
               { class: "inside" },
@@ -5730,7 +5776,7 @@ const sendersAt = (domain) => {
   const n = {};
   for (const r of state.rows) {
     const at = r.sender.split("@")[1] ?? "";
-    if (r.group !== 7 && domain && (at === domain || at.endsWith("." + domain)))
+    if (r.group !== GROUP.SPAM && domain && (at === domain || at.endsWith("." + domain)))
       n[r.sender] = (n[r.sender] ?? 0) + sum(r.counts);
   }
   return Object.keys(n).sort((x, y) => n[y] - n[x]);
@@ -5740,7 +5786,9 @@ const kindOf = (from) =>
   state.rows
     .find(
       (r) =>
-        r.group === 2 && from && (r.sender === from || r.sender.endsWith("@" + from) || r.sender.endsWith("." + from)),
+        r.group === GROUP.PROTECTED &&
+        from &&
+        (r.sender === from || r.sender.endsWith("@" + from) || r.sender.endsWith("." + from)),
     )
     ?.reasons.find((x) => guarded().includes(x));
 // Another action keeps the sender and the subject. The old values come back if the user returns to the first type.
@@ -5860,7 +5908,7 @@ function renderRule() {
     const s = m.sender.trim().toLowerCase();
     pats.replaceChildren(
       ...state.rows
-        .filter((r) => r.group === 3 && r.sender === s && sum(r.counts))
+        .filter((r) => r.group === GROUP.PATTERNS && r.sender === s && sum(r.counts))
         .slice(0, 8)
         .map((r) =>
           pick(
@@ -5876,7 +5924,7 @@ function renderRule() {
   const who = () => {
     if (same(m)) return field(tr("col-for"), el("div", { class: "who" }, m.sender));
     const senders = [
-      ...new Set(state.rows.filter((r) => r.group !== 7 && r.sender.includes("@")).map((r) => r.sender)),
+      ...new Set(state.rows.filter((r) => r.group !== GROUP.SPAM && r.sender.includes("@")).map((r) => r.sender)),
     ].sort();
     return field(
       tr("col-sender"),
@@ -6232,8 +6280,8 @@ function layout() {
     return option(tr(key), c, about);
   };
   const pages = [
-    ["g/3", groupName(3)],
-    ["g/6", groupName(6)],
+    [pageOf(GROUP.PATTERNS), groupName(GROUP.PATTERNS)],
+    [pageOf(GROUP.PEOPLE), groupName(GROUP.PEOPLE)],
     ["inbox", tr("whole-inbox")],
     ["unread", tr("unread")],
   ];
@@ -6787,7 +6835,8 @@ const health = (a) =>
       a.lastError ? srv(a.lastError) : a.lastScan ? tr("checked", { at: when(a.lastScan) }) : tr("not-checked"),
     ),
   );
-const mailCount = (id, what = "counts") => state.rows.reduce((n, r) => n + (r.group === 7 ? 0 : (r[what][id] ?? 0)), 0);
+const mailCount = (id, what = "counts") =>
+  state.rows.reduce((n, r) => n + (r.group === GROUP.SPAM ? 0 : (r[what][id] ?? 0)), 0);
 const accountRow = (a) =>
   el(
     "button",
@@ -7239,10 +7288,10 @@ const remember = (text) => {
 };
 // The pages and groups that a search can go to.
 const pages = () => [
-  ...groupOrder().map((g) => ["g/" + g, GROUPS[g], groupName(g)]),
+  ...groupOrder().map((g) => [pageOf(g), GROUPS[g], groupName(g)]),
   ...guarded()
     .filter((k) => !ruleOf(k).off)
-    .map((k) => ["g/2/" + k, kindIcon(k), kindName(k)]),
+    .map((k) => [pageOf(GROUP.PROTECTED, k), kindIcon(k), kindName(k)]),
   ["inbox", "inbox", tr("whole-inbox")],
   ["unread", "unread", tr("unread")],
   ["starred", "star", tr("starred")],
@@ -7336,7 +7385,7 @@ async function offer() {
           near: "",
           limit: 5,
           ...(account && { account }),
-          ...(inSpam() && { group: 7 }),
+          ...(inSpam() && { group: GROUP.SPAM }),
         }),
     );
   } catch (e) {
@@ -7378,7 +7427,11 @@ async function offer() {
       el(
         "span",
         { class: "end" },
-        m.group < 8 && chip(placeName(rowOf(m.key) ?? { group: m.group, reasons: [] }), m.group === 1 ? "red" : "grey"),
+        m.group < GROUP.OTHER &&
+          chip(
+            placeName(rowOf(m.key) ?? { group: m.group, reasons: [] }),
+            m.group === GROUP.SUSPICIOUS ? "red" : "grey",
+          ),
         el("span", { class: "when num" }, when(m.date)),
       ),
     );
@@ -7426,7 +7479,7 @@ async function offer() {
                 el(
                   "span",
                   { class: "end" },
-                  chip(placeName(r), r.group === 1 ? "red" : "grey"),
+                  chip(placeName(r), r.group === GROUP.SUSPICIOUS ? "red" : "grey"),
                   el("span", { class: "num" }, num(sum(r.counts))),
                 ),
               ),
@@ -7544,7 +7597,7 @@ addEventListener("keydown", (e) => {
   const groups = seeking() === "groups"; // no mails on the page, so no key acts on one
   const at = groups && !current ? undefined : mails.items[cursor];
   const ids = selected.size ? [...selected] : at ? [at.id] : [];
-  const spam = at?.group === 7;
+  const spam = at?.group === GROUP.SPAM;
   const move = (d) => {
     const i = Math.max(0, Math.min(mails.items.length - 1, cursor + d));
     if (!mails.items.length || groups) return;
@@ -7569,9 +7622,9 @@ addEventListener("keydown", (e) => {
         renderList();
       }
     },
-    e: () => ids.length && !spam && at?.group !== 8 && archive(ids),
-    "#": () => ids.length && !spam && at?.group !== 8 && trash(ids),
-    "!": () => ids.length && !spam && at?.group !== 8 && toSpam(ids),
+    e: () => ids.length && !spam && at?.group !== GROUP.OTHER && archive(ids),
+    "#": () => ids.length && !spam && at?.group !== GROUP.OTHER && trash(ids),
+    "!": () => ids.length && !spam && at?.group !== GROUP.OTHER && toSpam(ids),
     s: () => {
       const ms = mails.items.filter((m) => ids.includes(m.id));
       const on = at && !spam && ms.length ? nextStar(ms) : null;
