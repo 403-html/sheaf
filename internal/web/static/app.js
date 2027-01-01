@@ -897,13 +897,39 @@ function close() { current = null; renderRead(); }
 const stampOf = (d) => JSON.stringify([d.to, d.cc, d.bcc, d.subject, d.text, d.files.map((f) => f.name + f.size)]);
 const has = (d) => stampOf(d) !== d.start;
 const written = (d) => {
-  const { start, files, copied, lost, noFiles, sign, quoted, sending, ...mail } = d, f = new FormData(), old = (k) => files.map((x) => x[k]).filter((n) => n !== undefined);
+  const { start, files, copied, lost, noFiles, sign, quoted, sending, saving, savedAt, ...mail } = d, f = new FormData(), old = (k) => files.map((x) => x[k]).filter((n) => n !== undefined);
   f.append("mail", JSON.stringify({ ...mail, keep: old("keep"), take: old("take") }));
   for (const x of files) if (x.file) f.append("file", x.file, x.name);
   return f;
 };
 const endCompose = () => { compose = null; $("#read").dataset.stamp = ""; };
 const inDrafts = () => roleIn(folder()) === "drafts";
+// Saves and goes on writing. The next save replaces this draft.
+async function saveDraft() {
+  const d = compose;
+  if (!d || d.sending || d.saving || leaving || !has(d) || blank(d)) return;
+  const files = d.files, stamp = stampOf(d);
+  d.saving = api("draft/save", written(d));
+  showSave();
+  try {
+    const r = await d.saving;
+    if (r.note) toast(srv(r.note), { bad: true });
+    if (compose !== d) return;
+    // Without the new draft, a second save would make a copy.
+    if (!r.draft) { toast(tr("draft-saved")); endCompose(); renderList(); return renderRead(); }
+    d.draft = r.draft; d.start = stamp; d.savedAt = Date.now();
+    files.forEach((f, keep) => { delete f.file; delete f.take; f.keep = keep; });
+  } catch (e) { toast(srv(e.message), { bad: true }); }
+  finally { d.saving = null; showSave(); }
+  if (inDrafts()) await refresh();
+}
+function showSave() {
+  const d = compose, form = $("#read form.compose");
+  if (!d || !form) return;
+  $("#read .keep").disabled = !!d.saving || !has(d) || blank(d);
+  $("#read .from").disabled = !!(d.replyTo || d.draft || d.saving);
+  $("#read .saved").textContent = d.saving ? tr("draft-saving") : d.savedAt ? tr("draft-saved-at", { time: new Date(d.savedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) }) : "";
+}
 let leaving = null;
 // The answer is "save", "drop", or "" to go on writing. The account of the mail gets the draft.
 function askSave(d, error) {
@@ -926,6 +952,9 @@ function leaveCompose() {
     const d = compose;
     if (!d) return true;
     if (d.sending) return false;
+    await d.saving?.catch(() => {});
+    await null; // the save above ends first
+    if (compose !== d) return !compose;
     for (let error = ""; has(d) && !blank(d);) {
       const answer = await askSave(d, error);
       if (!answer) return false;
@@ -944,6 +973,7 @@ function leaveCompose() {
 }
 async function dropCompose() {
   const d = compose;
+  if (d.saving) return;
   if ((has(d) && !blank(d) || d.draft) && !await ask(tr("discard-ask"), [el("div", {}, tr(d.draft ? "discard-trash" : "leave-gone"))], tr("discard"), () => true, true)) return;
   if (toastBox.className === "bad") toast("");
   try { if (d.draft) { await api("draft/drop", { ID: d.draft }); toast(tr("done-deleted", { n: 1 })); } } catch (e) { return toast(srv(e.message), { bad: true }); }
@@ -974,6 +1004,7 @@ function signAgain(d, id) {
   d.text = d.text.slice(0, at) + next + d.text.slice(at + old.length); d.sign = next;
   if (clean) d.start = stampOf(d);
   const t = $("#read form").text; t.value = d.text; t.setSelectionRange(0, 0);
+  showSave();
 }
 const bare = (a) => (a.match(/<([^>]+)>/)?.[1] ?? a).toLowerCase();
 function reply(all) {
@@ -1033,8 +1064,8 @@ async function similar() {
 }
 // The server keeps the mail for some seconds, so the user can still stop it. It also goes out if the page is closed.
 async function send() {
-  const d = compose, btn = $("#read .btn");
-  if (!d || d.sending || leaving) return;
+  const d = compose, btn = $("#read .send");
+  if (!d || d.sending || d.saving || leaving) return;
   btn.disabled = d.sending = true;
   let r;
   try { r = await api("send", written(d)); } catch (e) { toast(srv(e.message), { bad: true }); btn.disabled = d.sending = false; return; }
@@ -1068,7 +1099,7 @@ function addressInput(d, name, label) {
   const mark = (n) => { at = n; [...box.children].forEach((o, i) => { o.setAttribute("aria-selected", String(i === n)); if (i === n) { input.setAttribute("aria-activedescendant", o.id); o.scrollIntoView({ block: "nearest" }); } }); };
   // A comma in quotes is a part of a name.
   const cut = (v) => { let q = false, i = 0; for (let k = 0; k < v.length; k++) { if (v[k] === '"') q = !q; else if (!q && (v[k] === "," || v[k] === ";")) i = k + 1; } return i; };
-  const pick = (c) => { const i = cut(input.value); input.value = d[name] = input.value.slice(0, i).trimEnd() + (i ? " " : "") + named(c) + ", "; hide(); input.focus(); input.scrollLeft = input.scrollWidth; };
+  const pick = (c) => { const i = cut(input.value); input.value = d[name] = input.value.slice(0, i).trimEnd() + (i ? " " : "") + named(c) + ", "; hide(); showSave(); input.focus(); input.scrollLeft = input.scrollWidth; };
   const show = async () => {
     const mine = ++asked, i = cut(input.value), words = wordsOf(input.value.slice(i));
     if (!words.length || input.selectionStart < i) return hide();
@@ -1106,6 +1137,7 @@ function renderFiles() {
   box.hidden = !d.files.length;
   box.replaceChildren(...d.files.map((f) => el("span", { class: "file" }, icon("file"), el("span", { class: "cut" }, f.name), el("span", { class: "dim num" }, size(f.size)),
     iconBtn("close", tr("remove-item", { item: f.name }), () => { d.files = d.files.filter((x) => x !== f); renderFiles(); }))));
+  showSave();
 }
 // Formatting in the editor. insertText keeps Ctrl + Z.
 function put(t, from, to, s, a = from + s.length, z = a) {
@@ -1176,13 +1208,13 @@ function composeView() {
   const input = (label, name) => el("label", { class: "to" }, el("span", {}, label), el("input", { name, value: d[name], autocomplete: "off", spellcheck: "false", oninput: (e) => { d[name] = e.target.value; } }));
   const more = d.cc || d.bcc;
   const extra = el("div", { hidden: !more }, addressInput(d, "cc", "Cc"), addressInput(d, "bcc", "Bcc"));
-  const from = select({ label: tr("col-from"), cls: "flat", value: d.account, disabled: !!d.replyTo || !!d.draft, onchange: (id) => signAgain(d, id), options: state.accounts.map((a) => ({ value: a.id, text: a.fromAddr || a.name, mark: avatar(a.name, a.name) })) });
+  const from = select({ label: tr("col-from"), cls: "flat from", value: d.account, disabled: !!d.replyTo || !!d.draft, onchange: (id) => signAgain(d, id), options: state.accounts.map((a) => ({ value: a.id, text: a.fromAddr || a.name, mark: avatar(a.name, a.name) })) });
   const text = el("textarea", { name: "text", "aria-label": tr("text"), oninput: (e) => { d.text = e.target.value; } });
   text.value = d.text;
   const [format, page] = formatBar(d, text);
   const pickFiles = el("input", { type: "file", multiple: true, hidden: true, onchange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
   const dropped = (e) => e.dataTransfer?.types.includes("Files");
-  const form = el("form", { class: "compose", onsubmit: (e) => { e.preventDefault(); },
+  const form = el("form", { class: "compose", onsubmit: (e) => { e.preventDefault(); }, oninput: showSave,
     ondragover: (e) => { if (dropped(e)) { e.preventDefault(); form.classList.add("drop"); } }, ondragleave: (e) => { if (!form.contains(e.relatedTarget)) form.classList.remove("drop"); },
     ondrop: (e) => { form.classList.remove("drop"); if (dropped(e)) { e.preventDefault(); addFiles(e.dataTransfer.files); } },
     onpaste: (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } } },
@@ -1191,8 +1223,9 @@ function composeView() {
   queueMicrotask(renderFiles);
   return [el("div", { class: "bar" }, from, el("span", { class: "grow" }),
       parts([iconBtn("clip", tr("attach"), () => pickFiles.click())], [iconBtn("remove", tr("discard"), dropCompose)]),
-      el("button", { type: "button", class: "btn", onclick: send, "data-tip": "Ctrl + Enter" }, tr("send")), iconBtn("close", tr("close"), async () => { if (await leaveCompose()) { renderList(); renderRead(); } })),
-    el("div", { class: "state" }, chip(tr("draft-mark"), "amber"), d.copied && el("span", { class: "copied" }, tr("copy-of", { date: new Date(d.copied * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }) })), d.lost && chip(tr("copy-lost"), "amber"), d.noFiles && chip(tr("copy-files"), "amber")), form];
+      el("button", { type: "button", class: "btn quiet keep", onclick: saveDraft, "aria-label": tr("leave-save"), "data-tip": `${tr("leave-save")}, Ctrl + S` }, icon("drafts"), el("span", {}, tr("leave-save"))),
+      el("button", { type: "button", class: "btn send", onclick: send, "data-tip": "Ctrl + Enter" }, tr("send")), iconBtn("close", tr("close"), async () => { if (await leaveCompose()) { renderList(); renderRead(); } })),
+    el("div", { class: "state" }, chip(tr("draft-mark"), "amber"), d.copied && el("span", { class: "copied" }, tr("copy-of", { date: new Date(d.copied * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }) })), d.lost && chip(tr("copy-lost"), "amber"), d.noFiles && chip(tr("copy-files"), "amber"), el("span", { class: "saved", role: "status" })), form];
 }
 
 // ---- unsubscribe ----
@@ -2271,6 +2304,7 @@ q.addEventListener("keydown", (e) => {
 });
 addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && compose) { e.preventDefault(); return send(); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s" && compose) { e.preventDefault(); return document.querySelector("dialog.box") ? null : saveDraft(); }
   if (document.querySelector("dialog.box")) return;
   if ((e.ctrlKey || e.metaKey) && e.key === "p" && !compose && current?.body && !unsafeMail(current)) { e.preventDefault(); return printMail(); }
   if (e.key === "Escape") {
@@ -2300,7 +2334,7 @@ addEventListener("keydown", (e) => {
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
 // All shortcuts on one sheet. "?" opens it.
-const KEYS = [["/", "search"], ["j", "key-next"], ["k", "key-prev"], ["o", "key-open"], ["Esc", "close"], ["x", "select"], ["s", "star"], ["u", "key-read"], ["e", "archive"], ["!", "group-spam"], ["#", "delete"], ["c", "write"], ["r", "reply"], ["a", "reply-all"], ["f", "forward"], ["p", "print"], [".", "scan"], ["?", "shortcuts"]];
+const KEYS = [["/", "search"], ["j", "key-next"], ["k", "key-prev"], ["o", "key-open"], ["Esc", "close"], ["x", "select"], ["s", "star"], ["u", "key-read"], ["e", "archive"], ["!", "group-spam"], ["#", "delete"], ["c", "write"], ["r", "reply"], ["a", "reply-all"], ["f", "forward"], ["p", "print"], ["Ctrl + S", "leave-save"], [".", "scan"], ["?", "shortcuts"]];
 function showKeys() {
   if ($("#keys")) return;
   const d = el("dialog", { id: "keys", "aria-label": tr("shortcuts"), onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); } },

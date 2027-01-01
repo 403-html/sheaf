@@ -484,8 +484,9 @@ func TestDraft(t *testing.T) {
 	e.scan()
 	file := []byte(strings.Repeat("\x00\xffbinary\r\n.\r\n", 9000))
 	d := Draft{Account: 1, Bcc: "Zoë <hidden@x.example>", Subject: "Zażółć", Text: "Half", Files: []mailbox.File{{Name: "Żółw 1.pdf", Data: file}, {Name: "note.eml", Data: []byte("x")}}}
-	if s, err := e.a.SaveDraft(d); err != nil || s.Note != "" {
-		t.Fatal(s, err)
+	saved, err := e.a.SaveDraft(d)
+	if err != nil || saved.Note != "" {
+		t.Fatal(saved, err)
 	}
 	open := func() (*Item, *mailbox.Body) {
 		t.Helper()
@@ -501,6 +502,9 @@ func TestDraft(t *testing.T) {
 		return it, b
 	}
 	it, b := open()
+	if saved.Draft != it.ID {
+		t.Fatal("a save must name the new draft", saved.Draft, it.ID)
+	}
 	if it.Subject != "Zażółć" || b.Text != "Half" || len(b.Files) != 2 || b.Files[0].Name != "Żółw 1.pdf" || !bytes.Equal(b.Files[0].Data, file) || b.Bcc[0] != "Zoë <hidden@x.example>" {
 		t.Fatal(it, b.Text, b.Bcc, len(b.Files))
 	}

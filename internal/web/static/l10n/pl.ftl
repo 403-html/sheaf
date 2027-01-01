@@ -216,6 +216,8 @@ sweep-note = Tylko w folderze ze spamem. Trafia do kosza przy każdym sprawdzani
 
 ## Pisanie
 draft-saved = Zapisano wersję roboczą
+draft-saving = Zapisywanie…
+draft-saved-at = Zapisano { $time }
 attach = Dołącz pliki
 discard = Odrzuć
 files-big = Pliki są za duże. Limit to 20 MB

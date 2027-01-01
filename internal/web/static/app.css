@@ -230,6 +230,9 @@ summary.nav { cursor: pointer; list-style: none; } summary.nav::-webkit-details-
 .folders-all .tree { margin-top: 2px; } .tree summary .av { width: 20px; height: 20px; border-radius: 6px; font-size: 9px; } .folders-all a.nav { padding-left: var(--s5); } .folders-all details.tree a.nav { padding-left: 36px; }
 .attached { padding: var(--s2) var(--s5); border-bottom: 1px solid var(--line); flex: none; max-height: 132px; overflow-y: auto; } .attached .ib { width: 24px; height: 24px; margin-right: -6px; } .attached .ib .icon { width: 14px; height: 14px; }
 .compose .to { position: relative; }
+.keep, .send { flex: none; white-space: nowrap; } .keep .icon { display: none; } .select.from { min-width: 0; } .saved:empty { display: none; }
+#read { container: read / inline-size; }
+@container read (max-width: 520px) { .keep { width: var(--control); padding: 0; justify-content: center; } .keep .icon { display: block; } .keep span { display: none; } }
 .people-list { position: absolute; z-index: 6; top: calc(100% + 2px); left: var(--s4); right: var(--s4); max-width: 460px; padding: 6px; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r3); box-shadow: 0 12px 32px #0006; }
 .people-list[hidden] { display: none; }
 .people-list .opt { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0 var(--s3); align-items: center; min-height: 44px; padding: 4px var(--s3); border-radius: var(--r2); cursor: pointer; line-height: 1.35; color: var(--text); }

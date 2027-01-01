@@ -206,6 +206,8 @@ sweep-note = Only in the spam folder. It goes to trash at each scan, and you can
 
 ## Write
 draft-saved = Draft saved
+draft-saving = Saving…
+draft-saved-at = Saved { $time }
 attach = Attach files
 discard = Discard
 files-big = The files are too big. The limit is 20 MB
