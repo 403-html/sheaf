@@ -137,3 +137,37 @@ func TestScam(t *testing.T) {
 		}
 	}
 }
+
+func TestTrick(t *testing.T) {
+	for text, want := range map[string]bool{
+		"W~y~g~r~a": true, "B_o_n_us": true, "𝐖𝐢𝐧 now": true, "ɴɪce": true, "Nеtflіх": true,
+		"Plain words": false, "snake_case_name": false, "one ɴ": false, "Привет": false, "": false,
+	} {
+		if hasTrick(text) != want {
+			t.Errorf("%q: want %v", text, want)
+		}
+	}
+	for text, want := range map[string]int{"a1b2": 3, "a-1": 0, "abc": 0, "12-34": 0} {
+		if got := swaps(text); got != want {
+			t.Errorf("%q: %d", text, got)
+		}
+	}
+}
+
+// A fake can write often. Only a proof of the sender makes its odd letters fine.
+func TestTrickOfKnownSender(t *testing.T) {
+	var old []*Msg
+	for range knownMin {
+		old = append(old, &Msg{FromAddr: "win@fake.example", Subject: "Hi"})
+	}
+	known := NewKnown(old, nil)
+	for _, test := range []struct {
+		subject string
+		hasAuth bool
+		want    int
+	}{{"𝐖𝐢𝐧 now", false, 1}, {"𝐖𝐢𝐧 now", true, 0}, {"Hi", false, 0}} {
+		if why := known.scam(&Msg{FromAddr: "win@fake.example", Subject: test.subject, AuthPass: test.hasAuth}); len(why) != test.want {
+			t.Errorf("%v: %v", test, why)
+		}
+	}
+}
