@@ -12,6 +12,7 @@ fi
 for file in $(git ls-files -co --exclude-standard "internal/web/static/*.js"); do [ ! -f "$file" ] || node --input-type=module --check < "$file" || exit 1; done
 [ "${1:-vet}" != vet ] || for system in linux windows darwin; do GOOS=$system CGO_ENABLED=0 go vet ./... & all="$all $!"; done
 [ "${1:-vet}" != vet ] || for system in linux windows darwin; do GOOS=$system CGO_ENABLED=0 go vet -tags desktop,production,purego . & all="$all $!"; done
+[ "${1:-test}" != test ] || { node --test --test-reporter=dot --import ./internal/web/pagetest/setup.js "internal/web/pagetest/*.test.js" & all="$all $!"; }
 [ "${1:-test}" != test ] || go test ./... || bad=1
 for one in $all; do wait "$one" || bad=1; done
 exit ${bad:-0}

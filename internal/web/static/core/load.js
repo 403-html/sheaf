@@ -83,8 +83,7 @@ async function fetchRole(id, box, more) {
   const answer = await api("place", { Role: box.role, Query: app.query, Account: app.account, From: from });
   if (id !== app.request) return;
   if (answer.errors) toast(answer.errors.map(srv).join("\n"), { bad: true });
-  const total = answer.items.length ? answer.total : app.mails.items.length;
-  app.mails = drop(more ? { total, items: [...app.mails.items, ...answer.items] } : answer);
+  app.mails = drop(more ? joined(app.mails.items, answer) : answer);
 }
 async function fetchFolder(id, box, more) {
   const params = new URLSearchParams({
@@ -94,8 +93,7 @@ async function fetchFolder(id, box, more) {
     offset: more ? app.mails.items.length : 0,
   });
   const listing = await api("folder?" + params);
-  if (id === app.request)
-    app.mails = drop(more ? { total: listing.total, items: [...app.mails.items, ...listing.items] } : listing);
+  if (id === app.request) app.mails = drop(more ? joined(app.mails.items, listing) : listing);
 }
 async function fetchLocal(id, box, more) {
   const query = filter();
@@ -117,18 +115,15 @@ async function fetchLocal(id, box, more) {
   pour(more);
   if (app.query && !more) look4text(query);
 }
-// New mail moves the pages, so a mail can come twice.
-function longer(found, skipped) {
-  const have = new Set(app.mails.items.map((mail) => mail.id));
+// New mail moves the pages, so a mail can come twice. A page without anything new is the end of the list.
+export function joined(shown, found) {
+  const have = new Set(shown.map((mail) => mail.id));
   const extra = found.items.filter((mail) => !have.has(mail.id));
-  return {
-    keys: found.keys,
-    near: found.near,
-    lit: found.lit,
-    total: extra.length ? found.total - skipped : app.mails.items.length,
-    items: [...app.mails.items, ...extra],
-    skip: skipped,
-  };
+  return { total: extra.length ? found.total : shown.length, items: [...shown, ...extra] };
+}
+function longer(found, skipped) {
+  const list = joined(app.mails.items, { ...found, total: found.total - skipped });
+  return { ...list, keys: found.keys, near: found.near, lit: found.lit, skip: skipped };
 }
 // The first scan of an account can take minutes. "Empty" would be wrong then.
 export const firstScan = () =>
