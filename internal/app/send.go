@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -267,15 +266,41 @@ func keepFiles(mail *mailbox.Mail, body *mailbox.Body, keep []int) error {
 	return nil
 }
 
+// compose builds the mail. For a saved draft, it also returns the old one, which the new one replaces.
 func (a *App) compose(source Draft, draft bool) (account store.Account, built *mailbox.Mail, old *Item, err error) {
 	if account, err = a.account(source.Account); err != nil {
-		return
+		return account, nil, nil, err
 	}
 	account = sending(account)
 	built = &mailbox.Mail{From: &mail.Address{Name: account.FromName, Address: account.FromAddr}, Subject: source.Subject, Text: source.Text}
 	if account.FromAddr == "" {
 		return account, nil, nil, errors.New("Set your address in Accounts first")
 	}
+	if err = address(built, source); err != nil {
+		return account, nil, nil, err
+	}
+	if len(built.To) == 0 && !draft {
+		return account, nil, nil, errors.New("Add an address")
+	}
+	if source.Draft != 0 {
+		if old, err = a.continueDraft(built, source, account); err != nil {
+			return account, nil, nil, err
+		}
+	}
+	if err = a.attach(built, source); err != nil {
+		return account, nil, nil, err
+	}
+	if source.ReplyTo != 0 {
+		// If the first mail is gone, the reply still goes out, without a thread.
+		if _, body, err := a.Read(source.ReplyTo); err == nil {
+			built.InReplyTo, built.References = body.MessageID, body.References
+		}
+	}
+	return account, built, old, nil
+}
+
+// address reads the three address fields. Commas and semicolons both work.
+func address(built *mailbox.Mail, source Draft) (err error) {
 	for _, field := range []struct {
 		in  string
 		out *[]*mail.Address
@@ -285,32 +310,34 @@ func (a *App) compose(source Draft, draft bool) (account store.Account, built *m
 			continue
 		}
 		if *field.out, err = mail.ParseAddressList(input); err != nil {
-			return account, nil, nil, fmt.Errorf("This address is not valid: %s", input)
+			return fmt.Errorf("This address is not valid: %s", input)
 		}
 	}
-	if len(built.To) == 0 && !draft {
-		return account, nil, nil, errors.New("Add an address")
+	return nil
+}
+
+// continueDraft takes the thread and the files of a saved draft.
+func (a *App) continueDraft(built *mailbox.Mail, source Draft, account store.Account) (*Item, error) {
+	item, body, err := a.Read(source.Draft)
+	if err != nil {
+		return nil, err
 	}
-	if source.Draft != 0 {
-		item, body, err := a.Read(source.Draft)
-		if err != nil {
-			return account, nil, nil, err
-		}
-		if item.Account != account.ID || folderOf(item) != roleFolder(account, mailbox.RoleDrafts) {
-			return account, nil, nil, errors.New("This mail is not a draft")
-		}
-		old, built.InReplyTo, built.References = item, body.InReplyTo, body.References
-		if err = keepFiles(built, body, source.Keep); err != nil {
-			return account, nil, nil, err
-		}
+	if item.Account != account.ID || folderOf(item) != roleFolder(account, mailbox.RoleDrafts) {
+		return nil, errors.New("This mail is not a draft")
 	}
+	built.InReplyTo, built.References = body.InReplyTo, body.References
+	return item, keepFiles(built, body, source.Keep)
+}
+
+// attach adds the files of a forwarded mail, and the new ones.
+func (a *App) attach(built *mailbox.Mail, source Draft) error {
 	if len(source.Take) > 0 {
 		_, body, err := a.Read(source.Forward)
 		if err != nil {
-			return account, nil, nil, err
+			return err
 		}
 		if err = keepFiles(built, body, source.Take); err != nil {
-			return account, nil, nil, err
+			return err
 		}
 	}
 	built.Files = append(built.Files, source.Files...)
@@ -319,15 +346,9 @@ func (a *App) compose(source Draft, draft bool) (account store.Account, built *m
 		size += len(file.Data)
 	}
 	if size > maxFiles {
-		return account, nil, nil, errors.New("The files are too big. The limit is 20 MB")
+		return errors.New("The files are too big. The limit is 20 MB")
 	}
-	if source.ReplyTo != 0 {
-		// If the first mail is gone, the reply still goes out, without a thread.
-		if _, body, err := a.Read(source.ReplyTo); err == nil {
-			built.InReplyTo, built.References = body.MessageID, body.References
-		}
-	}
-	return account, built, old, nil
+	return nil
 }
 
 func roleFolder(account store.Account, role string) string {
@@ -488,18 +509,7 @@ func unsubOf(msg *classify.Msg, group int) *Unsub {
 	if group == Suspicious || msg.DMARCFail {
 		return nil
 	}
-	var web, mailto string
-	for _, entry := range strings.Split(msg.Unsub, "<") {
-		target, _, ok := strings.Cut(entry, ">")
-		if target = strings.TrimSpace(target); !ok {
-			continue
-		}
-		if strings.HasPrefix(strings.ToLower(target), "mailto:") && mailto == "" {
-			mailto = target
-		} else if mailbox.WebLink(target) && (web == "" || strings.HasPrefix(web, "http:")) {
-			web = target
-		}
-	}
+	web, mailto := unsubTargets(msg.Unsub)
 	// A verified sender is a real company. All other spam only learns that you exist.
 	unsub := &Unsub{Risky: group == Spam && !msg.AuthPass}
 	switch {
@@ -519,6 +529,22 @@ func unsubOf(msg *classify.Msg, group int) *Unsub {
 		}
 	}
 	return unsub
+}
+
+// unsubTargets finds the best web link and the first address. A secure link wins.
+func unsubTargets(header string) (web, mailto string) {
+	for _, entry := range strings.Split(header, "<") {
+		target, _, isClosed := strings.Cut(entry, ">")
+		target = strings.TrimSpace(target)
+		switch {
+		case !isClosed:
+		case strings.HasPrefix(strings.ToLower(target), "mailto:") && mailto == "":
+			mailto = target
+		case mailbox.WebLink(target) && (web == "" || strings.HasPrefix(web, "http:")):
+			web = target
+		}
+	}
+	return web, mailto
 }
 
 // UnsubFor also uses a link from the text of an open mail.
@@ -597,69 +623,69 @@ func (a *App) Unsubscribable() ([]*Leave, error) {
 	if err != nil {
 		return nil, err
 	}
-	done, err := a.st.Unsubs()
-	if err != nil {
-		return nil, err
-	}
-	policy, err := a.st.Policy()
-	if err != nil {
+	done, doneErr := a.st.Unsubs()
+	policy, policyErr := a.st.Policy()
+	if err := errors.Join(doneErr, policyErr); err != nil {
 		return nil, err
 	}
 	bySender := map[string]*Leave{}
 	out := []*Leave{}
 	for _, item := range index.items {
-		key := item.msg.Kind + "\n" + item.Addr
 		if item.Group == Suspicious {
 			continue
 		}
-		leave := bySender[key]
-		if leave == nil {
-			leave = &Leave{Kind: item.msg.Kind, Name: item.Name, Sender: item.Addr, Real: item.Real, Inbox: map[int64]int{}, Spam: map[int64]int{}, IDs: map[int64][]int64{}, Mails: map[int64]*Item{}}
-			bySender[key] = leave
-			out = append(out, leave)
+		key := item.msg.Kind + "\n" + item.Addr
+		if bySender[key] == nil {
+			bySender[key] = &Leave{Kind: item.msg.Kind, Name: item.Name, Sender: item.Addr, Real: item.Real, Inbox: map[int64]int{}, Spam: map[int64]int{}, IDs: map[int64][]int64{}, Mails: map[int64]*Item{}}
+			out = append(out, bySender[key])
 		}
-		if item.Unsub != nil && (leave.Unsub == nil || leave.Unsub.Risky && !item.Unsub.Risky) {
-			leave.Unsub, leave.ID = item.Unsub, item.ID
-		}
-		if item.Group != Protected && !item.Flagged && policy.Locked(item.msg) == "" {
-			leave.IDs[item.Account] = append(leave.IDs[item.Account], item.ID)
-		}
-		if leave.Mail == nil || item.Date > leave.Mail.Date {
-			leave.Mail = item
-		}
-		if last := leave.Mails[item.Account]; last == nil || item.Date > last.Date {
-			leave.Mails[item.Account] = item
-		}
-		if item.Group == Spam {
-			leave.Spam[item.Account]++
-		} else {
-			leave.Inbox[item.Account]++
-		}
+		bySender[key].add(item, policy)
 	}
-	keep := out[:0]
-	for _, leave := range out {
+	out = slices.DeleteFunc(out, func(leave *Leave) bool {
 		leftAt, left := done[leave.Kind+"\n"+leave.Sender]
 		leave.Still = left && leave.Mail.Date > leftAt+leaveTime
-		if leave.Unsub != nil && (!left || leave.Still) {
-			keep = append(keep, leave)
-		}
-	}
-	size := func(leave *Leave) (total int) {
-		for _, number := range leave.Inbox {
-			total += number
-		}
-		for _, number := range leave.Spam {
-			total += number
-		}
-		return
-	}
-	sort.SliceStable(keep, func(i, other int) bool {
-		if keep[i].Unsub.Risky != keep[other].Unsub.Risky {
-			return !keep[i].Unsub.Risky
-		}
-		return size(keep[i]) > size(keep[other])
+		return leave.Unsub == nil || left && !leave.Still
 	})
-	return keep, nil
+	slices.SortStableFunc(out, func(first, second *Leave) int {
+		if first.Unsub.Risky != second.Unsub.Risky {
+			if second.Unsub.Risky {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(second.size(), first.size())
+	})
+	return out, nil
+}
+
+func (l *Leave) add(item *Item, policy classify.Policy) {
+	if item.Unsub != nil && (l.Unsub == nil || l.Unsub.Risky && !item.Unsub.Risky) {
+		l.Unsub, l.ID = item.Unsub, item.ID
+	}
+	if item.Group != Protected && !item.Flagged && policy.Locked(item.msg) == "" {
+		l.IDs[item.Account] = append(l.IDs[item.Account], item.ID)
+	}
+	if l.Mail == nil || item.Date > l.Mail.Date {
+		l.Mail = item
+	}
+	if last := l.Mails[item.Account]; last == nil || item.Date > last.Date {
+		l.Mails[item.Account] = item
+	}
+	if item.Group == Spam {
+		l.Spam[item.Account]++
+	} else {
+		l.Inbox[item.Account]++
+	}
+}
+
+func (l *Leave) size() (total int) {
+	for _, number := range l.Inbox {
+		total += number
+	}
+	for _, number := range l.Spam {
+		total += number
+	}
+	return total
 }
 
 // Unsubscribe leaves the sender of one mail. For a link, the browser opened it

@@ -152,47 +152,12 @@ func (a *App) shelve(acct int64, list []Shelving, tidy, auto bool, res *Result) 
 		return err
 	}
 	defer release()
-	a.index.drop()
-	index, err := a.indexed()
+	jobs, err := a.shelfJobs(acct, auto)
 	if err != nil {
 		return err
 	}
-	undone := map[string]bool{}
-	if auto { // a mail that the user brought back stays
-		if undone, err = a.st.Undone(acct); err != nil {
-			return err
-		}
-	}
-	jobs := map[string]job{}
-	index.shelved(func(group string, item *Item) {
-		if item.Account == acct && !undone[item.msg.MessageID] {
-			job := jobs[group]
-			job.msgs = append(job.msgs, item.msg)
-			jobs[group] = job
-		}
-	})
-	// First all folders, so that a bad name stops it before a mail moves.
-	for i, shelving := range list {
-		if shelving.Group == ownMail {
-			continue
-		}
-		if list[i].Folder, err = a.shelfFolder(session, acct, shelving.Folder); err != nil {
-			return err
-		}
-	}
-	if session.Gmail() { // from now on, the scan reads these labels too, so the mail stays in its group
-		names, err := a.labelsOf(acct)
-		if err != nil {
-			return err
-		}
-		for _, shelving := range list {
-			if !slices.Contains(names, shelving.Folder) {
-				names = append(names, shelving.Folder)
-			}
-		}
-		if err := a.st.SetPref(labelPref(acct), strings.Join(names, "\n")); err != nil {
-			return err
-		}
+	if err := a.makeShelves(session, acct, list); err != nil {
+		return err
 	}
 	failed := len(res.Errors)
 	for i, shelving := range list {
@@ -226,6 +191,56 @@ func (a *App) shelve(acct int64, list []Shelving, tidy, auto bool, res *Result) 
 		res.Errors = append(res.Errors, account.Name+": "+err.Error())
 	}
 	return nil
+}
+
+// shelfJobs collects the mails of each group. An automatic run leaves a mail that the user brought back.
+func (a *App) shelfJobs(acct int64, auto bool) (map[string]job, error) {
+	a.index.drop()
+	index, err := a.indexed()
+	if err != nil {
+		return nil, err
+	}
+	undone := map[string]bool{}
+	if auto {
+		if undone, err = a.st.Undone(acct); err != nil {
+			return nil, err
+		}
+	}
+	jobs := map[string]job{}
+	index.shelved(func(group string, item *Item) {
+		if item.Account == acct && !undone[item.msg.MessageID] {
+			job := jobs[group]
+			job.msgs = append(job.msgs, item.msg)
+			jobs[group] = job
+		}
+	})
+	return jobs, nil
+}
+
+// makeShelves makes all folders first, so that a bad name stops it before a mail moves.
+func (a *App) makeShelves(session *mailbox.Session, acct int64, list []Shelving) (err error) {
+	for i, shelving := range list {
+		if shelving.Group == ownMail {
+			continue
+		}
+		if list[i].Folder, err = a.shelfFolder(session, acct, shelving.Folder); err != nil {
+			return err
+		}
+	}
+	if !session.Gmail() {
+		return nil
+	}
+	// From now on, the scan reads these labels too, so the mail stays in its group.
+	names, err := a.labelsOf(acct)
+	if err != nil {
+		return err
+	}
+	for _, shelving := range list {
+		if !slices.Contains(names, shelving.Folder) {
+			names = append(names, shelving.Folder)
+		}
+	}
+	return a.st.SetPref(labelPref(acct), strings.Join(names, "\n"))
 }
 
 // labelsOf lists the Gmail labels that the app uses as folders. Other labels do not count:
@@ -262,9 +277,8 @@ func (a *App) shelfFolder(session *mailbox.Session, acct int64, name string) (st
 // tidy deletes the old folders, and then their parents. Their mail goes to the inbox first.
 // The server is asked, not the local list. A folder that still has mail always stays.
 func (a *App) tidy(session *mailbox.Session, account store.Account, keep []Shelving, res *Result) (gone int, err error) {
-	acct := account.ID
 	var kept []string // folders that the provider does not let go. It can change its mind, so each run asks again.
-	defer func() { err = errors.Join(err, a.st.SetPref(keptPref(acct), strings.Join(kept, "\n"))) }()
+	defer func() { err = errors.Join(err, a.st.SetPref(keptPref(account.ID), strings.Join(kept, "\n"))) }()
 	names, err := session.UserFolders([]string{account.Archive})
 	if err != nil {
 		return 0, err
@@ -273,51 +287,63 @@ func (a *App) tidy(session *mailbox.Session, account store.Account, keep []Shelv
 	if err != nil {
 		return 0, err
 	}
+	spam := strings.Split(account.Spam, "\n")
 	names = slices.DeleteFunc(append(names, doubles...), func(folder string) bool {
-		return folder == account.Archive || byProvider.MatchString(folder) || slices.ContainsFunc(strings.Split(account.Spam, "\n"), func(spam string) bool { return spam == folder }) ||
+		return folder == account.Archive || byProvider.MatchString(folder) || slices.Contains(spam, folder) ||
 			slices.ContainsFunc(keep, func(shelving Shelving) bool { return shelving.Folder == folder })
 	})
 	slices.SortFunc(names, func(first, second string) int { return cmp.Compare(len(second), len(first)) }) // parents last
 	for _, name := range names {
-		todo, _, err := wholeFolder(session, acct, name)
+		isEmpty, err := a.emptied(session, account, name, slices.Contains(doubles, name), res)
 		if err != nil {
 			return gone, err
 		}
-		if size := len(todo.msgs); size > 0 {
-			if slices.Contains(doubles, name) {
-				continue
-			}
-			moved, err := a.moveTo(account, []job{todo}, false, store.ToFolder, mailbox.Inbox)
-			res.Filed += moved
-			if err != nil {
-				return gone, err
-			}
-			if moved < size {
-				continue
-			}
-		}
-		if inside, err := session.Inside(name); err != nil {
-			return gone, err
-		} else if inside {
+		if !isEmpty {
 			continue
 		}
-		a.reader.close(acct)
-		a.threads.close(acct)
-		a.live.forget(acct)
-		if err := session.RemoveFolder(name); errors.Is(err, mailbox.ErrFolderOwn) {
+		switch err := a.removeFolder(session, account.ID, name); {
+		case errors.Is(err, mailbox.ErrFolderOwn):
 			res.Kept = append(res.Kept, name) // the provider made it, so the others go on
 			kept = append(kept, name)
 			log.Printf("folder stays: %v", err)
-			continue
-		} else if err != nil {
+		case err != nil:
 			return gone, err
+		default:
+			gone++
 		}
-		if err := a.st.ForgetFolder(acct, name); err != nil {
-			return gone, err
-		}
-		gone++
 	}
 	return gone, nil
+}
+
+// emptied moves the mail of a folder to the inbox. It is true if the folder has no mail and no folder now.
+func (a *App) emptied(session *mailbox.Session, account store.Account, name string, isDouble bool, res *Result) (bool, error) {
+	todo, _, err := wholeFolder(session, account.ID, name)
+	if err != nil {
+		return false, err
+	}
+	if size := len(todo.msgs); size > 0 {
+		if isDouble {
+			return false, nil
+		}
+		moved, err := a.moveTo(account, []job{todo}, false, store.ToFolder, mailbox.Inbox)
+		res.Filed += moved
+		if err != nil || moved < size {
+			return false, err
+		}
+	}
+	inside, err := session.Inside(name)
+	return err == nil && !inside, err
+}
+
+// removeFolder first closes our other connections, because they can have the folder open.
+func (a *App) removeFolder(session *mailbox.Session, acct int64, name string) error {
+	a.reader.close(acct)
+	a.threads.close(acct)
+	a.live.forget(acct)
+	if err := session.RemoveFolder(name); err != nil {
+		return err
+	}
+	return a.st.ForgetFolder(acct, name)
 }
 
 func shelfPref(acct int64) string { return "shelf:" + strconv.FormatInt(acct, 10) }
@@ -367,12 +393,9 @@ func (a *App) empty(account store.Account, kept string, res *Result) error {
 	if kept == "" {
 		return nil
 	}
-	skip, err := a.st.Undone(account.ID)
-	if err != nil {
-		return err
-	}
-	before, err := a.st.MovedTo(account.ID, mailbox.Inbox)
-	if err != nil {
+	skip, skipErr := a.st.Undone(account.ID)
+	before, beforeErr := a.st.MovedTo(account.ID, mailbox.Inbox)
+	if err := errors.Join(skipErr, beforeErr); err != nil {
 		return err
 	}
 	a.index.drop()
@@ -380,13 +403,16 @@ func (a *App) empty(account store.Account, kept string, res *Result) error {
 	if err != nil {
 		return err
 	}
+	names := strings.Split(kept, "\n")
 	todo := job{title: mailbox.Inbox, all: true}
 	index.shelved(func(group string, item *Item) {
 		msg := item.msg
-		if item.Account == account.ID && (group == "" || group == ownMail) && msg.MessageID != "" && !skip[msg.MessageID] && !before[msg.MessageID] &&
-			slices.ContainsFunc(strings.Split(kept, "\n"), func(name string) bool {
-				return msg.Folder == name || msg.Folder != "" && strings.HasPrefix(name, msg.Folder+"/")
-			}) {
+		if item.Account != account.ID || group != "" && group != ownMail || msg.MessageID == "" || skip[msg.MessageID] || before[msg.MessageID] {
+			return
+		}
+		if slices.ContainsFunc(names, func(name string) bool {
+			return msg.Folder == name || msg.Folder != "" && strings.HasPrefix(name, msg.Folder+"/")
+		}) {
 			todo.msgs = append(todo.msgs, msg)
 		}
 	})

@@ -28,90 +28,117 @@ func (a *App) setGroup(sender, to string) error {
 	if err != nil {
 		return err
 	}
-	protected := !slices.Contains([]string{classify.NamePeople, toPatterns, classify.NameSuspicious}, to)
 	if to == classify.NameStarred || to != toPatterns && !policy.Has(to) {
 		return errors.New("Unknown group")
 	}
 	if policy[to].Off {
 		return errors.New(policy.Title(to) + " is off in Rules")
 	}
-	// Forget earlier choices for this sender.
-	next := classify.Policy{}
-	for _, name := range policy.Names() {
-		builtin := policy[name]
-		other := func(entry string) bool { return entry == sender }
-		builtin.Also = slices.DeleteFunc(slices.Clone(builtin.Also), other)
-		builtin.Except = slices.DeleteFunc(slices.Clone(builtin.Except), other)
-		next[name] = builtin
+	next := choice{sender, to, forget(policy, sender)}
+	marks, err := a.decideMails(next, msgs)
+	if err != nil {
+		return err
 	}
-	also := func(name string) {
-		builtin := next[name]
-		builtin.Also = append(builtin.Also, sender)
-		next[name] = builtin
+	if to == toPatterns {
+		next.except(classify.NamePeople)
+	} else {
+		next.also(to)
 	}
-	except := func(name string) {
-		if builtin := next[name]; !slices.Contains(builtin.Except, sender) {
-			builtin.Except = append(builtin.Except, sender)
-			next[name] = builtin
-		}
+	mark := store.MarkAutomated
+	if to == classify.NameSuspicious {
+		mark = store.MarkChecked
 	}
-	var marks []store.Mark
 	kinds := map[string]bool{}
-	accounts, err := a.st.Accounts()
-	if err != nil {
-		return err
-	}
-	inbox, err := a.st.Messages(store.Inbox)
-	if err != nil {
-		return err
-	}
-	known := classify.NewKnown(inbox, next, addresses(accounts)...)
 	for _, msg := range msgs {
 		kinds[msg.Kind] = true
-		if to == classify.NameSuspicious {
-			continue
-		}
-		for _, why := range known.Suspicious(msg) {
-			except(classify.NameSuspicious)
-			marks = append(marks, store.Mark{Kind: msg.Kind, Sender: sender, Mark: store.MarkChecked, Reason: why})
-		}
-		for why := next.Protected(msg); why != "" && why != to; why = next.Protected(msg) {
-			except(why)
-		}
-		// The user decided, so the lock goes too. Login codes stay locked.
-		if to == toPatterns || to == classify.NamePeople {
-			for why := next.Locked(msg); why != "" && why != classify.NameSecurity; why = next.Locked(msg) {
-				except(why)
-			}
-		}
-	}
-	switch {
-	case to == toPatterns:
-		except(classify.NamePeople)
-	case to == classify.NameSuspicious || to == classify.NamePeople || protected:
-		also(to)
 	}
 	for kind := range kinds {
-		mark := store.MarkAutomated
-		if to == classify.NameSuspicious {
-			mark = store.MarkChecked
-		}
 		if err := a.st.RemoveMark(kind, sender, mark); err != nil {
 			return err
 		}
 	}
+	if err := a.savePolicy(next.policy); err != nil {
+		return err
+	}
+	return a.st.AddMarks(marks)
+}
+
+// choice is the group that the user wants for a sender, and the lists of all groups after it.
+type choice struct {
+	sender, to string
+	policy     classify.Policy
+}
+
+func (c choice) also(name string) {
+	builtin := c.policy[name]
+	builtin.Also = append(builtin.Also, c.sender)
+	c.policy[name] = builtin
+}
+
+func (c choice) except(name string) {
+	if builtin := c.policy[name]; !slices.Contains(builtin.Except, c.sender) {
+		builtin.Except = append(builtin.Except, c.sender)
+		c.policy[name] = builtin
+	}
+}
+
+// forget copies the groups without the earlier choices for this sender.
+func forget(policy classify.Policy, sender string) classify.Policy {
+	next := classify.Policy{}
+	isSender := func(entry string) bool { return entry == sender }
 	for _, name := range policy.Names() {
-		builtin := next[name]
+		builtin := policy[name]
+		builtin.Also = slices.DeleteFunc(slices.Clone(builtin.Also), isSender)
+		builtin.Except = slices.DeleteFunc(slices.Clone(builtin.Except), isSender)
+		next[name] = builtin
+	}
+	return next
+}
+
+// decideMails takes the mails of the sender out of each group that wins over the chosen one.
+func (a *App) decideMails(next choice, msgs []*classify.Msg) (marks []store.Mark, err error) {
+	if next.to == classify.NameSuspicious {
+		return nil, nil
+	}
+	accounts, accountsErr := a.st.Accounts()
+	inbox, inboxErr := a.st.Messages(store.Inbox)
+	if err := errors.Join(accountsErr, inboxErr); err != nil {
+		return nil, err
+	}
+	known := classify.NewKnown(inbox, next.policy, addresses(accounts)...)
+	for _, msg := range msgs {
+		for _, why := range known.Suspicious(msg) {
+			next.except(classify.NameSuspicious)
+			marks = append(marks, store.Mark{Kind: msg.Kind, Sender: next.sender, Mark: store.MarkChecked, Reason: why})
+		}
+		for why := next.policy.Protected(msg); why != "" && why != next.to; why = next.policy.Protected(msg) {
+			next.except(why)
+		}
+		// The user decided, so the lock goes too. Login codes stay locked.
+		if next.to != toPatterns && next.to != classify.NamePeople {
+			continue
+		}
+		for why := next.policy.Locked(msg); why != "" && why != classify.NameSecurity; why = next.policy.Locked(msg) {
+			next.except(why)
+		}
+	}
+	return marks, nil
+}
+
+// savePolicy checks all groups before it saves the first one.
+func (a *App) savePolicy(policy classify.Policy) error {
+	for _, name := range policy.Names() {
+		builtin := policy[name]
 		if err := builtin.Check(name); err != nil {
 			return err
 		}
 	}
 	for _, name := range policy.Names() {
-		if err := a.st.SetBuiltin(name, next[name]); err != nil {
+		if err := a.st.SetBuiltin(name, policy[name]); err != nil {
 			return err
 		}
 	}
-	return a.st.AddMarks(marks)
+	return nil
 }
 
 func (a *App) from(sender string) ([]*classify.Msg, error) {
@@ -138,6 +165,12 @@ type Preview struct {
 	Stay     []string       `json:"stay"`  // some mails that a pattern for all leaves out
 }
 
+// maxFits and maxStay are the numbers of subjects that the preview shows.
+const (
+	maxFits = 6
+	maxStay = 4
+)
+
 // PreviewPattern returns the words of the subject if there is no pattern yet.
 func (a *App) PreviewPattern(sender, subject, pat string, account int64) (*Preview, error) {
 	msgs, err := a.from(sender)
@@ -154,26 +187,33 @@ func (a *App) PreviewPattern(sender, subject, pat string, account int64) (*Previ
 		return nil, err
 	}
 	for _, msg := range msgs {
-		if account != 0 && msg.Account != account {
-			continue
-		}
-		preview.Total++
-		why := policy.Locked(msg)
-		hit := why == "" && pattern.Match(preview.Words, pattern.Parse(msg.Subject))
-		if hit || pat == pattern.Rest && why != classify.NameSecurity && policy.Protected(msg) == "" {
-			preview.Spam++
-		}
-		if !hit && len(preview.Stay) < 4 && !slices.Contains(preview.Stay, msg.Subject) {
-			preview.Stay = append(preview.Stay, msg.Subject)
-		}
-		if hit {
-			preview.Count++
-			if len(preview.Examples) < 6 && !slices.Contains(preview.Examples, msg.Subject) {
-				preview.Examples = append(preview.Examples, msg.Subject)
-			}
+		if account == 0 || msg.Account == account {
+			preview.count(msg, policy, pat == pattern.Rest)
 		}
 	}
 	return preview, nil
+}
+
+func (p *Preview) count(msg *classify.Msg, policy classify.Policy, isWhole bool) {
+	p.Total++
+	why := policy.Locked(msg)
+	fits := why == "" && pattern.Match(p.Words, pattern.Parse(msg.Subject))
+	if fits || isWhole && why != classify.NameSecurity && policy.Protected(msg) == "" {
+		p.Spam++
+	}
+	if !fits {
+		p.Stay = addNew(p.Stay, msg.Subject, maxStay)
+		return
+	}
+	p.Count++
+	p.Examples = addNew(p.Examples, msg.Subject, maxFits)
+}
+
+func addNew(list []string, entry string, most int) []string {
+	if len(list) >= most || slices.Contains(list, entry) {
+		return list
+	}
+	return append(list, entry)
 }
 
 // toGroup starts the action of a rule that moves a pattern to a group.
@@ -239,26 +279,13 @@ func (a *App) setPatternGroup(sender, pat, to string) error {
 // MakePattern saves a pattern by hand, and archives the mails if asked.
 func (a *App) MakePattern(sender, pat, action string, account int64) (*Result, error) {
 	defer a.begin()()
+	rule := store.Rule{Account: account, Sender: sender, Pattern: strings.Join(strings.Fields(pat), " "), Action: action}
 	msgs, err := a.from(sender)
 	if err != nil {
 		return nil, err
 	}
-	words := strings.Fields(pat)
-	if err := pattern.Valid(words); err != nil {
+	if err := a.checkPattern(rule); err != nil {
 		return nil, err
-	}
-	if action != store.DoArchive && action != store.DoKeep && action != store.DoSpam {
-		return nil, errors.New("Unknown action")
-	}
-	if action == store.DoSpam && pat == pattern.Rest {
-		if err := a.checkBan(sender); err != nil {
-			return nil, err
-		}
-	}
-	if account != 0 {
-		if _, err := a.account(account); err != nil {
-			return nil, err
-		}
 	}
 	// Patterns only work on mail from machines.
 	policy, err := a.st.Policy()
@@ -268,8 +295,7 @@ func (a *App) MakePattern(sender, pat, action string, account int64) (*Result, e
 	if err := a.automate(sender, msgs, policy); err != nil {
 		return nil, err
 	}
-	pat = strings.Join(words, " ")
-	if err := a.st.SetRule(store.Rule{Account: account, Sender: sender, Pattern: pat, Action: action}); err != nil {
+	if err := a.st.SetRule(rule); err != nil {
 		return nil, err
 	}
 	if err := a.tidyRules(); err != nil {
@@ -277,18 +303,45 @@ func (a *App) MakePattern(sender, pat, action string, account int64) (*Result, e
 	}
 	a.index.drop()
 	res := &Result{Errors: []string{}}
-	if to := map[string]int{store.DoArchive: store.ToArchive, store.DoSpam: store.ToSpam}; action != store.DoKeep {
-		if rows, accounts, _, err := a.rows(); err != nil {
-			return nil, err
-		} else if i := slices.IndexFunc(rows, func(row *Row) bool { return row.Group == Patterned && row.Sender == sender && row.Pattern == pat }); i >= 0 {
-			jobs := map[int64][]job{}
-			for id, todo := range a.rowJobs(res, rows[i], accounts, ask{account, true, to[action]}) {
-				jobs[id] = []job{todo}
-			}
-			a.moveJobs(accounts, jobs, to[action], func(int64, int) *Result { return res })
+	to, moves := map[string]int{store.DoArchive: store.ToArchive, store.DoSpam: store.ToSpam}[action]
+	if !moves {
+		return res, nil
+	}
+	rows, accounts, _, err := a.rows()
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(rows, func(row *Row) bool {
+		return row.Group == Patterned && row.Sender == sender && row.Pattern == rule.Pattern
+	})
+	if i < 0 {
+		return res, nil
+	}
+	jobs := map[int64][]job{}
+	for id, todo := range a.rowJobs(res, rows[i], accounts, ask{account, true, to}) {
+		jobs[id] = []job{todo}
+	}
+	a.moveJobs(accounts, jobs, to, func(int64, int) *Result { return res })
+	return res, nil
+}
+
+func (a *App) checkPattern(rule store.Rule) error {
+	if err := pattern.Valid(strings.Fields(rule.Pattern)); err != nil {
+		return err
+	}
+	if rule.Action != store.DoArchive && rule.Action != store.DoKeep && rule.Action != store.DoSpam {
+		return errors.New("Unknown action")
+	}
+	if bans(rule) {
+		if err := a.checkBan(rule.Sender); err != nil {
+			return err
 		}
 	}
-	return res, nil
+	if rule.Account == 0 {
+		return nil
+	}
+	_, err := a.account(rule.Account)
+	return err
 }
 
 // SpamMails moves the selected mails to the spam folder of their account.

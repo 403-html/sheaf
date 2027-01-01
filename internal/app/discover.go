@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/mail"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -127,39 +129,45 @@ func parseSetup(data []byte, address, source string) *Setup {
 	}
 	split := strings.LastIndex(address, "@")
 	fill := strings.NewReplacer("%EMAILADDRESS%", address, "%EMAILLOCALPART%", address[:split], "%EMAILDOMAIN%", address[split+1:]).Replace
-	// Servers without encryption never count. A password login wins over OAuth.
-	best := func(list []serverXML, typ string) (out *serverXML, password bool) {
-		for i := range list {
-			server := &list[i]
-			server.Hostname = strings.ToLower(strings.TrimSpace(fill(server.Hostname)))
-			server.Socket = map[string]string{"SSL": mailbox.TLS, "STARTTLS": mailbox.StartTLS}[strings.ToUpper(strings.TrimSpace(server.Socket))]
-			if !strings.EqualFold(server.Type, typ) || server.Socket == "" || server.Port < 1 || server.Port > 65535 || !hostName.MatchString(server.Hostname) {
-				continue
-			}
-			withPassword := len(server.Auth) == 0
-			for _, method := range server.Auth {
-				withPassword = withPassword || strings.HasPrefix(strings.TrimSpace(method), "password") || strings.TrimSpace(method) == "plain"
-			}
-			if out == nil || withPassword && !password || withPassword == password && server.Socket == mailbox.TLS && out.Socket != mailbox.TLS {
-				out, password = server, withPassword
-			}
-		}
-		return
-	}
-	host, password := best(config.Provider.In, "imap")
+	host := bestServer(config.Provider.In, "imap", fill)
 	if host == nil {
 		return nil
 	}
-	setup := &Setup{Username: strings.TrimSpace(fill(host.Username)), Host: host.Hostname, Port: host.Port, Security: host.Socket, Source: source, NoPassword: !password}
-	if setup.Username == "" {
-		setup.Username = address
-	}
-	if out, _ := best(config.Provider.Out, "smtp"); out != nil {
+	setup := &Setup{Username: cmp.Or(strings.TrimSpace(fill(host.Username)), address), Host: host.Hostname, Port: host.Port, Security: host.Socket, Source: source, NoPassword: !host.takesPassword()}
+	if out := bestServer(config.Provider.Out, "smtp", fill); out != nil {
 		setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = out.Hostname, out.Port, out.Socket
 	} else {
 		setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = guessSMTP(setup.Host)
 	}
 	return setup
+}
+
+// bestServer never takes a server without encryption. A password login wins over OAuth, then TLS wins.
+func bestServer(list []serverXML, typ string, fill func(string) string) (best *serverXML) {
+	for i := range list {
+		server := &list[i]
+		server.Hostname = strings.ToLower(strings.TrimSpace(fill(server.Hostname)))
+		server.Socket = map[string]string{"SSL": mailbox.TLS, "STARTTLS": mailbox.StartTLS}[strings.ToUpper(strings.TrimSpace(server.Socket))]
+		isGood := strings.EqualFold(server.Type, typ) && server.Socket != "" && server.Port >= 1 && server.Port <= maxPort && hostName.MatchString(server.Hostname)
+		if isGood && (best == nil || server.beats(best)) {
+			best = server
+		}
+	}
+	return best
+}
+
+func (s *serverXML) beats(other *serverXML) bool {
+	if s.takesPassword() != other.takesPassword() {
+		return s.takesPassword()
+	}
+	return s.Socket == mailbox.TLS && other.Socket != mailbox.TLS
+}
+
+func (s *serverXML) takesPassword() bool {
+	return len(s.Auth) == 0 || slices.ContainsFunc(s.Auth, func(method string) bool {
+		method = strings.TrimSpace(method)
+		return strings.HasPrefix(method, "password") || method == "plain"
+	})
 }
 
 func (l *lookup) fromSRV(ctx context.Context, address, domain string) *Setup {

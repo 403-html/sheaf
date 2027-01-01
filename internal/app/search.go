@@ -237,6 +237,21 @@ func typos(first, second []rune) int {
 	return row[len(second)]
 }
 
+// place is a folder of an account, and serverID is a mail in it.
+type (
+	mailPlace struct {
+		acct   int64
+		folder string
+	}
+	serverID struct{ validity, uid uint32 }
+)
+
+// commonHead and commonShare tell when too many mails of a folder have a word in their headers.
+const (
+	commonHead  = 20
+	commonShare = 4
+)
+
 // Inside finds mails by their text, then by their headers. Only the mail server has these.
 // Mails that List finds are not in the result.
 func (a *App) Inside(ctx context.Context, filter Filter) (*Page, error) {
@@ -249,31 +264,10 @@ func (a *App) Inside(ctx context.Context, filter Filter) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	type place struct {
-		acct   int64
-		folder string
-	}
-	type uid struct{ validity, uid uint32 }
-	places, order := map[place]map[uid]*Item{}, []place{}
-	for _, item := range index.items {
-		if item.Group == Spam || !filter.fits(item) || wanted.rank(item.text) >= 0 {
-			continue
-		}
-		where := place{item.Account, folderOf(item)}
-		if places[where] == nil {
-			places[where] = map[uid]*Item{}
-			order = append(order, where)
-		}
-		places[where][uid{item.msg.UIDValidity, item.msg.UID}] = item
-	}
-	hits := map[string][]*Item{}
+	places, order := index.notFound(filter, wanted)
+	var inText, inHead []*Item
 	for _, place := range order {
-		var validity uint32
-		var body, head []uint32
-		err := a.threadUse(ctx, place.acct, func(session *mailbox.Session) (err error) {
-			validity, body, head, err = session.Contents(place.folder, strings.Fields(filter.Query))
-			return
-		})
+		text, head, err := a.inFolder(ctx, place, strings.Fields(filter.Query), places[place])
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // the user typed something else
 		}
@@ -282,23 +276,53 @@ func (a *App) Inside(ctx context.Context, filter Filter) (*Page, error) {
 			found.Errors = append(found.Errors, account.Name+": "+err.Error())
 			continue
 		}
-		// A word that most mails have in their headers, such as your address, tells nothing.
-		if len(head) > 20 && len(head)*4 > len(places[place]) {
-			head = nil
-		}
-		for hit, uids := range map[string][]uint32{"text": body, "head": head} {
-			for _, oneFound := range uids {
-				if item := places[place][uid{validity, oneFound}]; item != nil {
-					copied := *item
-					copied.Hit = hit
-					hits[hit] = append(hits[hit], &copied)
-				}
-			}
-		}
+		inText, inHead = append(inText, text...), append(inHead, head...)
 	}
-	for _, place := range []string{"text", "head"} {
-		found.Items = append(found.Items, sorted(hits[place], Filter{})...)
-	}
+	found.Items = append(append(found.Items, sorted(inText, Filter{})...), sorted(inHead, Filter{})...)
 	found.Total = len(found.Items)
 	return found, nil
+}
+
+// notFound are the mails of a view that List does not find, and their folders in order.
+func (x *index) notFound(filter Filter, wanted *wanted) (places map[mailPlace]map[serverID]*Item, order []mailPlace) {
+	places = map[mailPlace]map[serverID]*Item{}
+	for _, item := range x.items {
+		if item.Group == Spam || !filter.fits(item) || wanted.rank(item.text) >= 0 {
+			continue
+		}
+		where := mailPlace{item.Account, folderOf(item)}
+		if places[where] == nil {
+			places[where] = map[serverID]*Item{}
+			order = append(order, where)
+		}
+		places[where][serverID{item.msg.UIDValidity, item.msg.UID}] = item
+	}
+	return places, order
+}
+
+// inFolder asks the server for mails with these words in the text and in the headers.
+func (a *App) inFolder(ctx context.Context, place mailPlace, words []string, items map[serverID]*Item) (inText, inHead []*Item, err error) {
+	var validity uint32
+	var body, head []uint32
+	if err := a.threadUse(ctx, place.acct, func(session *mailbox.Session) (err error) {
+		validity, body, head, err = session.Contents(place.folder, words)
+		return err
+	}); err != nil {
+		return nil, nil, err
+	}
+	// A word that most mails have in their headers, such as your address, tells nothing.
+	if len(head) > commonHead && len(head)*commonShare > len(items) {
+		head = nil
+	}
+	pick := func(hit string, uids []uint32) (out []*Item) {
+		for _, uid := range uids {
+			if item := items[serverID{validity, uid}]; item != nil {
+				copied := *item
+				copied.Hit = hit
+				out = append(out, &copied)
+			}
+		}
+		return out
+	}
+	return pick("text", body), pick("head", head), nil
 }

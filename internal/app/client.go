@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/mail"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,52 +77,10 @@ func (a *App) indexed() (*index, error) {
 	if fresh != nil {
 		return fresh, nil
 	}
-	rows, acc, rules, err := a.rows()
+	fresh, err := a.newIndex()
 	if err != nil {
 		return nil, err
 	}
-	fresh = &index{rows: rows, accounts: acc, rules: rules, byID: map[int64]*Item{}}
-	var inbox []*classify.Msg
-	for _, row := range rows {
-		for _, msg := range row.msgs {
-			id := msg.ID
-			if row.Group == Spam {
-				id = -id // the two tables count separately
-			}
-			item := &Item{ID: id, Account: msg.Account, Key: row.Key, Group: row.Group, Name: msg.FromName, Addr: msg.FromAddr, Real: msg.Hidden(), Subject: msg.Subject,
-				Date: msg.Date, Seen: msg.Seen, Flagged: msg.Flagged, Folder: msg.Folder, Unsub: unsubOf(msg, row.Group), msg: msg,
-				text: textOf(msg.FromName, msg.FromAddr, msg.Hidden(), msg.Subject, msg.Folder)}
-			if row.Group != Spam {
-				inbox = append(inbox, msg)
-			}
-			fresh.items = append(fresh.items, item)
-			fresh.byID[id] = item
-		}
-	}
-	if fresh.used, err = a.st.Used(); err != nil {
-		return nil, err
-	}
-	if fresh.size, err = a.st.LogSize(); err != nil {
-		return nil, err
-	}
-	policy, err := a.st.Policy()
-	if err != nil {
-		return nil, err
-	}
-	fresh.known = classify.NewKnown(inbox, policy, addresses(acc)...)
-	for _, item := range fresh.items {
-		if item.Group == Spam {
-			msg := *item.msg
-			msg.SpamFlag = false // the flag alone does not mean fake
-			if item.fake = len(fresh.known.Suspicious(&msg)) > 0; item.fake {
-				item.Unsub = nil
-			}
-		}
-	}
-	sort.Slice(fresh.items, func(i, other int) bool {
-		first, second := fresh.items[i], fresh.items[other]
-		return first.Date > second.Date || first.Date == second.Date && first.ID > second.ID
-	})
 	cache.mu.Lock()
 	// A running task changes the data, so only a settled result is kept.
 	if cache.gen == gen && a.op.TryLock() {
@@ -132,6 +89,61 @@ func (a *App) indexed() (*index, error) {
 	}
 	cache.mu.Unlock()
 	return fresh, nil
+}
+
+func (a *App) newIndex() (*index, error) {
+	rows, accounts, rules, err := a.rows()
+	if err != nil {
+		return nil, err
+	}
+	used, usedErr := a.st.Used()
+	size, sizeErr := a.st.LogSize()
+	policy, policyErr := a.st.Policy()
+	if err := errors.Join(usedErr, sizeErr, policyErr); err != nil {
+		return nil, err
+	}
+	fresh := &index{rows: rows, accounts: accounts, rules: rules, used: used, size: size, byID: map[int64]*Item{}}
+	var inbox []*classify.Msg
+	for _, row := range rows {
+		if row.Group != Spam {
+			inbox = append(inbox, row.msgs...)
+		}
+		for _, msg := range row.msgs {
+			item := itemOf(row, msg)
+			fresh.items = append(fresh.items, item)
+			fresh.byID[item.ID] = item
+		}
+	}
+	fresh.known = classify.NewKnown(inbox, policy, addresses(accounts)...)
+	fresh.markFakes()
+	slices.SortFunc(fresh.items, func(first, second *Item) int {
+		return cmp.Or(cmp.Compare(second.Date, first.Date), cmp.Compare(second.ID, first.ID))
+	})
+	return fresh, nil
+}
+
+func itemOf(row *Row, msg *classify.Msg) *Item {
+	id := msg.ID
+	if row.Group == Spam {
+		id = -id // the two tables count separately
+	}
+	return &Item{ID: id, Account: msg.Account, Key: row.Key, Group: row.Group, Name: msg.FromName, Addr: msg.FromAddr, Real: msg.Hidden(), Subject: msg.Subject,
+		Date: msg.Date, Seen: msg.Seen, Flagged: msg.Flagged, Folder: msg.Folder, Unsub: unsubOf(msg, row.Group), msg: msg,
+		text: textOf(msg.FromName, msg.FromAddr, msg.Hidden(), msg.Subject, msg.Folder)}
+}
+
+// markFakes finds spam with a false sender. Such a mail gets no button to unsubscribe.
+func (x *index) markFakes() {
+	for _, item := range x.items {
+		if item.Group != Spam {
+			continue
+		}
+		msg := *item.msg
+		msg.SpamFlag = false // the flag alone does not mean fake
+		if item.fake = len(x.known.Suspicious(&msg)) > 0; item.fake {
+			item.Unsub = nil
+		}
+	}
 }
 
 // Filter selects mails. Empty fields match everything.
@@ -208,54 +220,22 @@ func (a *App) List(filter Filter) (*Page, error) {
 		return nil, err
 	}
 	wanted := want(filter.Query)
-	exact, similar, lit := map[int][]*Item{}, map[int][]*Item{}, map[string]bool{}
-	seen := map[*Item]int{}
-	items := sorted(index.items, filter)
-	total := 0
-	for _, item := range items {
-		if !filter.fits(item) {
-			continue
-		}
-		score := 0
-		if len(wanted.words) > 0 {
-			score = wanted.rank(item.text)
-		}
-		if score < 0 {
-			continue
-		}
-		seen[item] = score
-		total++
-		if filter.Sort != "" {
-			score = 0 // the order of the user wins
-		}
-		exact[score] = append(exact[score], item)
-	}
-	if filter.Near && filter.Offset == 0 && total < nearShow || filter.Near && total == 0 {
-		for _, item := range items {
-			if _, ok := seen[item]; ok || !filter.fits(item) || len(wanted.words) == 0 {
-				continue
-			}
-			if score := wanted.near(item.text, lit); score >= 0 {
-				similar[score] = append(similar[score], item)
-			}
-		}
-	}
+	items := slices.DeleteFunc(slices.Clone(sorted(index.items, filter)), func(item *Item) bool { return !filter.fits(item) })
+	found, others := exactHits(items, wanted, filter.Sort != "")
 	page := &Page{Items: []*Item{}, Keys: map[string]int{}}
-	found, more := byRank(exact), byRank(similar)
-	if total == 0 && len(more) > 0 {
+	var more []*Item
+	if filter.Near && len(wanted.words) > 0 && (len(found) == 0 || filter.Offset == 0 && len(found) < nearShow) {
+		more, page.Lit = nearHits(others, wanted)
+	}
+	if len(found) == 0 && len(more) > 0 {
 		page.Near, found, more = true, more, nil
 		if filter.Sort != "" {
-			inside := map[*Item]bool{}
-			for _, item := range found {
-				inside[item] = true
-			}
-			found = slices.DeleteFunc(slices.Clone(items), func(item *Item) bool { return !inside[item] })
+			found = inOrderOf(items, found)
 		}
 	}
 	page.Total = len(found)
 	page.Items = append(page.Items, found[min(filter.Offset, len(found)):min(filter.Offset+filter.Limit, len(found))]...)
 	page.Similar = more[:min(len(more), nearShow)]
-	page.Lit = slices.Sorted(maps.Keys(lit))
 	if len(wanted.words) > 0 {
 		for i, item := range found {
 			if page.Keys[item.Key] == 0 {
@@ -264,6 +244,45 @@ func (a *App) List(filter Filter) (*Page, error) {
 		}
 	}
 	return page, nil
+}
+
+// exactHits are the mails with all words, the best first, and the mails without them.
+func exactHits(items []*Item, wanted *wanted, keepOrder bool) (found, others []*Item) {
+	byScore := map[int][]*Item{}
+	for _, item := range items {
+		score := 0
+		if len(wanted.words) > 0 {
+			score = wanted.rank(item.text)
+		}
+		if score < 0 {
+			others = append(others, item)
+			continue
+		}
+		if keepOrder {
+			score = 0 // the order of the user wins
+		}
+		byScore[score] = append(byScore[score], item)
+	}
+	return byRank(byScore), others
+}
+
+// nearHits are mails with similar words, and these words.
+func nearHits(items []*Item, wanted *wanted) (found []*Item, words []string) {
+	byScore, lit := map[int][]*Item{}, map[string]bool{}
+	for _, item := range items {
+		if score := wanted.near(item.text, lit); score >= 0 {
+			byScore[score] = append(byScore[score], item)
+		}
+	}
+	return byRank(byScore), slices.Sorted(maps.Keys(lit))
+}
+
+func inOrderOf(items, some []*Item) []*Item {
+	isIn := map[*Item]bool{}
+	for _, item := range some {
+		isIn[item] = true
+	}
+	return slices.DeleteFunc(slices.Clone(items), func(item *Item) bool { return !isIn[item] })
 }
 
 // reader keeps one connection per account, so mails open fast.
@@ -636,9 +655,11 @@ func byRank(lists map[int][]*Item) (out []*Item) {
 
 // fits tells if a mail is in the view. The words of a search do not count here.
 func (f Filter) fits(item *Item) bool {
-	if item.Group == Spam && f.Group != Spam && f.Key != item.Key {
+	if item.Group == Spam && f.Group != Spam && f.Key != item.Key || f.Unread && item.Seen || f.Starred && !item.Flagged {
 		return false
 	}
-	return !(f.Account != 0 && item.Account != f.Account || f.Group != 0 && (item.Group != f.Group || strings.HasPrefix(item.Key, sentKey)) ||
-		f.Key != "" && item.Key != f.Key || f.Folder != "" && item.Folder != f.Folder || f.Unread && item.Seen || f.Starred && !item.Flagged)
+	if f.Group != 0 && (item.Group != f.Group || strings.HasPrefix(item.Key, sentKey)) {
+		return false
+	}
+	return (f.Account == 0 || item.Account == f.Account) && (f.Key == "" || item.Key == f.Key) && (f.Folder == "" || item.Folder == f.Folder)
 }

@@ -164,32 +164,45 @@ func (p Policy) Protected(msg *Msg) string { return p.find(msg, false) }
 func (p Policy) Locked(msg *Msg) string { return p.find(msg, true) }
 
 func (p Policy) find(msg *Msg, guess bool) string {
-	if builtin, ok := p[msg.Group]; ok && Named(msg.Group) && !builtin.Off && !hits(builtin.Except, msg) {
-		return msg.Group
-	}
-	looks := -1 // the kinds that this mail looks like, found only when needed
-	match := func(i int) bool {
-		if looks < 0 {
-			looks = looksLike(msg.Sender() + "\n" + msg.Subject)
+	if Named(msg.Group) && p.takes(msg.Group, msg) {
+		if _, isKnown := p[msg.Group]; isKnown {
+			return msg.Group
 		}
-		return looks>>i&1 == 1
 	}
+	looks := look{msg: msg}
 	for i, rule := range protected {
-		builtin := p[rule.reason]
-		if !builtin.Off && !hits(builtin.Except, msg) && (hits(builtin.Also, msg) || (guess || builtin.Auto) && match(i)) {
+		if p.takes(rule.reason, msg) && (hits(p[rule.reason].Also, msg) || (guess || p[rule.reason].Auto) && looks.like(i)) {
 			return rule.reason
 		}
 		// Login codes come first. Then the groups of the user win.
-		if i == 0 {
-			for _, name := range p.own() {
-				if known := p[name]; !known.Off && !hits(known.Except, msg) && hits(known.Also, msg) {
-					return name
-				}
+		if i > 0 {
+			continue
+		}
+		for _, name := range p.own() {
+			if p.takes(name, msg) && hits(p[name].Also, msg) {
+				return name
 			}
 		}
 	}
 	return ""
 }
+
+// look finds the kinds that a mail looks like. This is slow, so it does it only when needed.
+type look struct {
+	msg    *Msg
+	kinds  int
+	isDone bool
+}
+
+func (l *look) like(kind int) bool {
+	if !l.isDone {
+		l.kinds, l.isDone = looksLike(l.msg.Sender()+"\n"+l.msg.Subject), true
+	}
+	return l.kinds>>kind&1 == 1
+}
+
+// takes is false if the group is off, or if the user took this sender out of it.
+func (p Policy) takes(name string, msg *Msg) bool { return !p[name].Off && !hits(p[name].Except, msg) }
 
 // Person reports whether the People rule keeps this mail.
 func (p Policy) Person(msg *Msg, robot bool) bool {

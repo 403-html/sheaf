@@ -10,6 +10,7 @@ import (
 
 	"github.com/403-html/sheaf/internal/classify"
 	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/store"
 )
 
 const (
@@ -57,25 +58,13 @@ func (a *App) threadUse(ctx context.Context, acct int64, work func(*mailbox.Sess
 // Thread finds the other mails of a conversation, also the ones that the user sent.
 // The oldest mail is first. The list is empty if there is only this mail.
 func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
-	out := []*Item{}
 	item, body, err := a.Read(id)
 	if err != nil {
 		return nil, err
 	}
-	ids := mailID.FindAllString(body.References+" "+body.InReplyTo, -1)
-	// Mail from machines has a conversation only if it says so.
-	machine := item.Group == Patterned || item.Group == Leftover || item.Group == Single
-	if item.Group == Spam || item.Group == Suspicious || item.Warn != "" || machine && len(ids) == 0 {
-		return out, nil
-	}
-	if own := mailID.FindString(body.MessageID); own != "" {
-		ids = append(ids, own)
-	}
+	ids := threadIDs(item, body)
 	if len(ids) == 0 {
-		return out, nil
-	}
-	if len(ids) > maxThread {
-		ids = append(ids[:1:1], ids[len(ids)-maxThread+1:]...)
+		return []*Item{}, nil
 	}
 	account, err := a.account(item.Account)
 	if err != nil {
@@ -85,9 +74,8 @@ func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	sent := roleFolder(account, mailbox.RoleSent)
-	have := map[string]bool{}
-	folders := []string{folderOf(item), mailbox.Inbox, sent, cmp.Or(account.Archive, roleFolder(account, mailbox.RoleArchive))}
+	find := &threadFinder{app: a, account: account, index: index, sent: roleFolder(account, mailbox.RoleSent), have: map[string]bool{}}
+	folders := []string{folderOf(item), mailbox.Inbox, find.sent, cmp.Or(account.Archive, roleFolder(account, mailbox.RoleArchive))}
 	for i, folder := range folders {
 		if folder == "" || slices.Contains(folders[:i], folder) {
 			continue
@@ -101,29 +89,61 @@ func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		for _, msg := range msgs {
-			// Gmail shows one mail in more than one folder.
-			if msg.MessageID != "" && have[msg.MessageID] {
-				continue
-			}
-			have[msg.MessageID] = true
-			place := slices.IndexFunc(index.items, func(first *Item) bool {
-				return first.Account == account.ID && first.Group != Spam && folderOf(first) == folder && first.msg.UID == msg.UID && first.msg.UIDValidity == msg.UIDValidity
-			})
-			if place >= 0 {
-				out = append(out, index.items[place])
-				continue
-			}
-			role := ""
-			if folder == sent {
-				role = mailbox.RoleSent
-			}
-			out = append(out, a.liveItem(index, account, role, msg))
-		}
+		find.add(folder, msgs)
 	}
-	if len(out) < 2 {
+	if len(find.out) < 2 {
 		return []*Item{}, nil
 	}
-	slices.SortStableFunc(out, func(first, second *Item) int { return cmp.Compare(first.Date, second.Date) })
-	return out, nil
+	slices.SortStableFunc(find.out, func(first, second *Item) int { return cmp.Compare(first.Date, second.Date) })
+	return find.out, nil
+}
+
+// threadIDs are the ids of the conversation. There are none if the mail looks bad, or comes from a machine that names none.
+func threadIDs(item *Item, body *mailbox.Body) []string {
+	if item.Group == Spam || item.Group == Suspicious || item.Warn != "" {
+		return nil
+	}
+	ids := mailID.FindAllString(body.References+" "+body.InReplyTo, -1)
+	isMachine := item.Group == Patterned || item.Group == Leftover || item.Group == Single
+	if isMachine && len(ids) == 0 {
+		return nil
+	}
+	if own := mailID.FindString(body.MessageID); own != "" {
+		ids = append(ids, own)
+	}
+	if len(ids) > maxThread {
+		ids = append(ids[:1:1], ids[len(ids)-maxThread+1:]...)
+	}
+	return ids
+}
+
+// threadFinder collects the mails of a conversation from several folders.
+type threadFinder struct {
+	app     *App
+	account store.Account
+	index   *index
+	sent    string
+	have    map[string]bool // Gmail shows one mail in more than one folder
+	out     []*Item
+}
+
+func (t *threadFinder) add(folder string, msgs []*classify.Msg) {
+	role := ""
+	if folder == t.sent {
+		role = mailbox.RoleSent
+	}
+	for _, msg := range msgs {
+		if msg.MessageID != "" && t.have[msg.MessageID] {
+			continue
+		}
+		t.have[msg.MessageID] = true
+		i := slices.IndexFunc(t.index.items, func(item *Item) bool {
+			return item.Account == t.account.ID && item.Group != Spam && folderOf(item) == folder && item.msg.UID == msg.UID && item.msg.UIDValidity == msg.UIDValidity
+		})
+		if i >= 0 {
+			t.out = append(t.out, t.index.items[i])
+		} else {
+			t.out = append(t.out, t.app.liveItem(t.index, t.account, role, msg))
+		}
+	}
 }

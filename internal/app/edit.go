@@ -29,31 +29,15 @@ type EditView struct {
 
 // edited checks a change. It also works if the sender has no mail left.
 func (a *App) edited(edit RuleEdit) (rule store.Rule, err error) {
-	rules, err := a.st.Rules()
-	if err != nil {
+	if rule, err = a.ruleToEdit(edit); err != nil {
 		return rule, err
 	}
-	if i := slices.IndexFunc(rules, func(other store.Rule) bool { return other.ID == edit.ID }); i >= 0 {
-		rule = rules[i]
-	} else if edit.ID != 0 {
-		return rule, ErrStale
-	} else if rule.Sender = strings.ToLower(strings.TrimSpace(edit.Sender)); !strings.Contains(strings.Trim(rule.Sender, "@"), "@") {
-		return rule, errors.New("The address is not valid")
+	sorts := strings.HasPrefix(edit.Action, toGroup)
+	if err := a.checkAction(edit.Action); err != nil {
+		return rule, err
 	}
-	old, days, timed := strings.Fields(rule.Pattern), 0, false
-	if days, timed = waits(edit.Action); timed && days > maxDays {
-		return rule, errors.New("Use 1 to 3650 days")
-	}
-	group, sorts := strings.CutPrefix(edit.Action, toGroup)
-	switch {
-	case timed:
-	case sorts:
-		if err := a.checkGroup(group); err != nil {
-			return rule, err
-		}
+	if sorts {
 		edit.Account = 0
-	case edit.Action != store.DoKeep && edit.Action != store.DoSpam:
-		return rule, errors.New("Unknown action")
 	}
 	if edit.Account != 0 {
 		if _, err := a.account(edit.Account); err != nil {
@@ -61,7 +45,7 @@ func (a *App) edited(edit RuleEdit) (rule store.Rule, err error) {
 		}
 	}
 	rule.Account, rule.Action = edit.Account, edit.Action
-	words := pattern.Typed(edit.Pattern, old)
+	words := pattern.Typed(edit.Pattern, strings.Fields(rule.Pattern))
 	// A saved rule for "all other mail" has no word, and that is right.
 	if others := strings.Join(words, " ") == pattern.Others && rule.Pattern == pattern.Others; others && sorts {
 		words = []string{pattern.Rest}
@@ -71,16 +55,53 @@ func (a *App) edited(edit RuleEdit) (rule store.Rule, err error) {
 		}
 	}
 	rule.Pattern = strings.Join(words, " ")
-	if rule.Action == store.DoSpam && rule.Pattern == pattern.Rest {
-		accounts, err := a.st.Accounts()
-		if err != nil {
-			return rule, err
-		}
-		if slices.ContainsFunc(addresses(accounts), func(address string) bool { return strings.EqualFold(address, rule.Sender) }) {
-			return rule, errors.New("This is your own address")
-		}
+	if bans(rule) {
+		return rule, a.checkNotMine(rule.Sender)
 	}
 	return rule, nil
+}
+
+// ruleToEdit finds the saved rule, or starts a new one if the number is 0.
+func (a *App) ruleToEdit(edit RuleEdit) (rule store.Rule, err error) {
+	rules, err := a.st.Rules()
+	if err != nil {
+		return rule, err
+	}
+	if i := slices.IndexFunc(rules, func(other store.Rule) bool { return other.ID == edit.ID }); i >= 0 {
+		return rules[i], nil
+	}
+	if edit.ID != 0 {
+		return rule, ErrStale
+	}
+	rule.Sender = strings.ToLower(strings.TrimSpace(edit.Sender))
+	if !strings.Contains(strings.Trim(rule.Sender, "@"), "@") {
+		return rule, errors.New("The address is not valid")
+	}
+	return rule, nil
+}
+
+func (a *App) checkAction(action string) error {
+	if days, isTimed := waits(action); isTimed {
+		if days > maxDays {
+			return errors.New("Use 1 to 3650 days")
+		}
+		return nil
+	}
+	if group, sorts := strings.CutPrefix(action, toGroup); sorts {
+		return a.checkGroup(group)
+	}
+	if action != store.DoKeep && action != store.DoSpam {
+		return errors.New("Unknown action")
+	}
+	return nil
+}
+
+func (a *App) checkNotMine(sender string) error {
+	accounts, err := a.st.Accounts()
+	if err == nil && slices.ContainsFunc(addresses(accounts), func(address string) bool { return strings.EqualFold(address, sender) }) {
+		return errors.New("This is your own address")
+	}
+	return err
 }
 
 func (a *App) PreviewEdit(edit RuleEdit) (*EditView, error) {

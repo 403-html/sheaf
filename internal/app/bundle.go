@@ -175,7 +175,7 @@ func (a *App) plan(request Import, bundle Bundle) (*ImportView, []func() error, 
 	if err != nil {
 		return nil, nil, err
 	}
-	work := &planner{app: a, now: now, view: &ImportView{Groups: []string{}, Safe: []string{}}, steps: []func() error{}, names: map[string]string{}, ids: map[string]int64{"": 0}}
+	work := &planner{app: a, now: now, view: &ImportView{Groups: []string{}, Safe: []string{}}, steps: []func() error{}, names: map[string]string{}, last: lastOwn(now.policy), ids: map[string]int64{"": 0}}
 	for _, account := range now.accounts {
 		work.ids[accountMark(account)] = account.ID
 	}
@@ -266,10 +266,7 @@ func (p *planner) sweep(sweep BundleSweep) {
 // groups finds the name here for each group of the file, and adds what is new if the user wants it.
 func (p *planner) groups(add bool, bundle Bundle) error {
 	for _, name := range p.now.policy.Names() {
-		if classify.IsOwn(name) {
-			number, _ := strconv.Atoi(name[3:])
-			p.last = max(p.last, number)
-		} else {
+		if !classify.IsOwn(name) {
 			p.names[name] = name
 		}
 	}

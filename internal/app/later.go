@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -89,14 +90,10 @@ func (a *App) checkTimed(timed Timed, rows []*Row) error {
 }
 
 func (a *App) checkBan(sender string) error {
-	accounts, err := a.st.Accounts()
-	if err != nil {
+	if err := a.checkNotMine(sender); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(addresses(accounts), func(address string) bool { return strings.EqualFold(address, sender) }) {
-		return errors.New("This is your own address")
-	}
-	_, err = a.from(sender)
+	_, err := a.from(sender)
 	return err
 }
 
@@ -128,20 +125,7 @@ func (a *App) makeAll(timed []Timed) ([]*Result, []error) {
 		return fail(err)
 	}
 	for i, one := range timed {
-		if errs[i] = a.checkTimed(one, rows); errs[i] != nil {
-			continue
-		}
-		// A rule for one exact pattern is a clear choice.
-		if !wide(one.Pattern) {
-			for _, row := range rows {
-				if errs[i] == nil && row.Group == Patterned && row.Sender == one.Sender && row.Pattern == one.Pattern {
-					errs[i] = a.unlock(row)
-				}
-			}
-		}
-		if errs[i] == nil {
-			errs[i] = a.st.SetRule(one.rule())
-		}
+		errs[i] = a.saveTimed(one, rows)
 	}
 	rows, _, rules, err := a.rows()
 	if err != nil {
@@ -153,21 +137,16 @@ func (a *App) makeAll(timed []Timed) ([]*Result, []error) {
 		if errs[i] != nil {
 			continue
 		}
-		rule := one.rule()
-		index := slices.IndexFunc(rules, func(old store.Rule) bool {
-			return old.Account == rule.Account && old.Sender == rule.Sender && old.Pattern == rule.Pattern
-		})
-		if index < 0 {
+		id := savedID(rules, one.rule())
+		if id == 0 {
 			errs[i] = ErrStale
 			continue
 		}
 		out[i] = &Result{Errors: []string{}}
-		if res == nil {
-			res = out[i]
-		}
+		res = cmp.Or(res, out[i])
 		for _, account := range accounts {
 			if one.Account == 0 || one.Account == account.ID {
-				ids[account.ID] = append(ids[account.ID], rules[index].ID)
+				ids[account.ID] = append(ids[account.ID], id)
 			}
 		}
 	}
@@ -180,6 +159,32 @@ func (a *App) makeAll(timed []Timed) ([]*Result, []error) {
 		}
 	}
 	return out, errs
+}
+
+// saveTimed saves a rule. A rule for one exact pattern is a clear choice, so it also takes the lock away.
+func (a *App) saveTimed(one Timed, rows []*Row) error {
+	if err := a.checkTimed(one, rows); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if !wide(one.Pattern) && row.Group == Patterned && row.Sender == one.Sender && row.Pattern == one.Pattern {
+			if err := a.unlock(row); err != nil {
+				return err
+			}
+		}
+	}
+	return a.st.SetRule(one.rule())
+}
+
+// savedID is 0 if the rule is not there.
+func savedID(rules []store.Rule, rule store.Rule) int64 {
+	i := slices.IndexFunc(rules, func(old store.Rule) bool {
+		return old.Account == rule.Account && old.Sender == rule.Sender && old.Pattern == rule.Pattern
+	})
+	if i < 0 {
+		return 0
+	}
+	return rules[i].ID
 }
 
 // runRules runs the rules of one account, or only one rule for the user.

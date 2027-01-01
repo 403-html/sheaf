@@ -71,23 +71,9 @@ func (a *App) fresh(rows []*Row, accounts []store.Account) (out map[string]map[i
 	if err != nil {
 		return nil, nil, err
 	}
-	// The first import of an account is not new mail, so it sets the start.
-	base, added := map[int64]visit{}, false
-	for _, account := range accounts {
-		key := fmt.Sprintf(visitsBase, account.ID)
-		last, ok := visits[key]
-		if !ok && account.LastScan > 0 {
-			last, ok, added = visit{newest(rows), time.Now().Unix()}, true, true
-			visits[key] = last
-		}
-		if ok {
-			base[account.ID] = last
-		}
-	}
-	if added {
-		if err := a.saveVisits(visits); err != nil {
-			return nil, nil, err
-		}
+	base, err := a.firstVisits(visits, rows, accounts)
+	if err != nil {
+		return nil, nil, err
 	}
 	out, since = map[string]map[int64]int{}, map[string]map[int64]int64{}
 	for _, row := range rows {
@@ -110,6 +96,26 @@ func (a *App) fresh(rows []*Row, accounts []store.Account) (out map[string]map[i
 		}
 	}
 	return out, since, nil
+}
+
+// firstVisits is the start of each account. The first import is not new mail, so it sets the start.
+func (a *App) firstVisits(visits map[string]visit, rows []*Row, accounts []store.Account) (map[int64]visit, error) {
+	base, hasNew := map[int64]visit{}, false
+	for _, account := range accounts {
+		key := fmt.Sprintf(visitsBase, account.ID)
+		last, ok := visits[key]
+		if !ok && account.LastScan > 0 {
+			last, ok, hasNew = visit{newest(rows), time.Now().Unix()}, true, true
+			visits[key] = last
+		}
+		if ok {
+			base[account.ID] = last
+		}
+	}
+	if !hasNew {
+		return base, nil
+	}
+	return base, a.saveVisits(visits)
 }
 
 // Visit saves that the user saw these groups, up to the newest mail of the page.

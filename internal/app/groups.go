@@ -33,35 +33,50 @@ func (a *App) SaveGroup(edit GroupEdit) (string, error) {
 	}
 	edit.Title = strings.Join(strings.Fields(edit.Title), " ")
 	if edit.Name == "" {
-		number := 0
-		for name := range policy {
-			if classify.IsOwn(name) {
-				i, _ := strconv.Atoi(name[3:])
-				number = max(number, i)
-			}
+		if edit.Name, err = newGroupName(policy); err != nil {
+			return "", err
 		}
-		if len(policy.Names())-len(classify.Builtins) >= maxGroups {
-			return "", errors.New("There are too many groups")
-		}
-		edit.Name = "own" + strconv.Itoa(number+1)
 	} else if !classify.Named(edit.Name) || !policy.Has(edit.Name) {
 		return "", errors.New("Unknown group")
 	}
-	if edit.Title == "" && classify.IsOwn(edit.Name) {
-		return "", errors.New("Enter a name")
-	}
-	if utf8.RuneCountInString(edit.Title) > 30 || strings.ContainsFunc(edit.Title, func(char rune) bool { return char < ' ' }) {
-		return "", errors.New("Use a name with at most 30 characters")
-	}
-	if edit.Icon != "" && !iconName.MatchString(edit.Icon) {
-		return "", errors.New("Unknown icon")
-	}
-	if edit.Title != "" && slices.ContainsFunc(policy.Names(), func(name string) bool { return name != edit.Name && strings.EqualFold(policy[name].Title, edit.Title) }) {
-		return "", errors.New("This name is in use")
+	if err := edit.check(policy); err != nil {
+		return "", err
 	}
 	builtin := policy[edit.Name]
 	builtin.Title, builtin.Icon = edit.Title, edit.Icon
 	return edit.Name, a.st.SetBuiltin(edit.Name, builtin)
+}
+
+func newGroupName(policy classify.Policy) (string, error) {
+	if len(policy.Names())-len(classify.Builtins) >= maxGroups {
+		return "", errors.New("There are too many groups")
+	}
+	return "own" + strconv.Itoa(lastOwn(policy)+1), nil
+}
+
+// lastOwn is the highest number of a group that the user made.
+func lastOwn(policy classify.Policy) (last int) {
+	for name := range policy {
+		if classify.IsOwn(name) {
+			number, _ := strconv.Atoi(name[3:])
+			last = max(last, number)
+		}
+	}
+	return last
+}
+
+func (e GroupEdit) check(policy classify.Policy) error {
+	switch {
+	case e.Title == "" && classify.IsOwn(e.Name):
+		return errors.New("Enter a name")
+	case utf8.RuneCountInString(e.Title) > maxTitle || strings.ContainsFunc(e.Title, func(char rune) bool { return char < ' ' }):
+		return errors.New("Use a name with at most 30 characters")
+	case e.Icon != "" && !iconName.MatchString(e.Icon):
+		return errors.New("Unknown icon")
+	case e.Title != "" && slices.ContainsFunc(policy.Names(), func(name string) bool { return name != e.Name && strings.EqualFold(policy[name].Title, e.Title) }):
+		return errors.New("This name is in use")
+	}
+	return nil
 }
 
 // RemoveGroup deletes a group of the user and the rules that lead to it. No mail moves.

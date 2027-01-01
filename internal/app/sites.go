@@ -205,17 +205,7 @@ func (s *sites) fresh(index int) {
 	if s.file != "" {
 		file = s.file + list.file
 	}
-	s.mu.RLock()
-	now := s.lists[index]
-	s.mu.RUnlock()
-	if now.set == nil && file != "" {
-		if data, err := os.ReadFile(file); err == nil {
-			if i, err := os.Stat(file); err == nil {
-				now = loaded{set: parseSites(data), at: i.ModTime()}
-				s.put(index, now)
-			}
-		}
-	}
+	now := s.saved(index, file)
 	if now.set != nil && time.Since(now.at) < list.age && now.last == "" {
 		return
 	}
@@ -240,6 +230,25 @@ func (s *sites) fresh(index int) {
 			_ = os.Rename(file+".new", file) // else the next start loads it again
 		}
 	}
+}
+
+// saved is the list in memory, or the one from the last start.
+func (s *sites) saved(index int, file string) loaded {
+	s.mu.RLock()
+	now := s.lists[index]
+	s.mu.RUnlock()
+	if now.set != nil || file == "" {
+		return now
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return now
+	}
+	if data, err := os.ReadFile(file); err == nil {
+		now = loaded{set: parseSites(data), at: info.ModTime()}
+		s.put(index, now)
+	}
+	return now
 }
 
 func (s *sites) put(index int, list loaded) {
