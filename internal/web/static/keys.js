@@ -34,33 +34,35 @@ function withCtrl(event, isDialog) {
   if (app.compose && event.key === "Enter") return send;
   if (app.compose && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s")
     return isDialog ? () => {} : saveDraft;
-  const canPrint = !isDialog && !app.compose?.alone && app.current?.body && !unsafeMail(app.current);
-  return canPrint && event.key === "p" ? printMail : null;
+  return event.key === "p" && !isDialog && canPrint() ? printMail : null;
 }
+const canPrint = () => !app.compose?.alone && app.current?.body && !unsafeMail(app.current);
 // Escape closes one thing: the hint, a form, the mail, the selection, then the search.
 function escape(event) {
-  const isAlone = app.compose?.alone;
   if (!hintBox.hidden) return hintDone();
   if (app.compose && event.target.closest?.("#draft form")) return event.target.blur();
-  if (app.maker && !isAlone) {
+  if (app.maker && !app.compose?.alone) {
     app.maker = null;
     page.renderRead();
     return page.renderList();
   }
-  if (app.compose && (!app.current || isAlone)) return leaveDraft();
+  if (app.compose && (!app.current || app.compose.alone)) return leaveDraft();
   if (!app.compose && event.target.id === "q") return leaveSearch(event.target);
   if (app.current) {
     page.close();
     return page.renderList();
   }
+  leaveList();
+}
+function leaveList() {
   if (selected.size || chosen.size) {
     selected.clear();
     chosen.clear();
-    return page.renderList();
+    page.renderList();
+  } else if (app.query) {
+    searchBox.value = "";
+    page.search();
   }
-  if (!app.query) return;
-  searchBox.value = "";
-  page.search();
 }
 async function leaveDraft() {
   if (!(await page.leaveCompose())) return;

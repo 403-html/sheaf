@@ -102,12 +102,15 @@ export const slashNote = (text) => {
     },
   };
 };
-// Without a name it makes a new group. "sender" goes to the new group at once.
-export async function editGroup(key = "", sender = "", pat = "") {
-  const was = key ? kindName(key) : "";
-  const name = nameField(was);
-  const before = key ? kindIcon(key) : "tag";
-  let mark = before;
+const isTaken = (wanted, key) =>
+  [
+    ...targetsOf()
+      .filter((kind) => kind !== key)
+      .map(kindName),
+    ...Object.keys(GROUPS).map(groupName),
+  ].some((used) => used.toLowerCase() === wanted.toLowerCase());
+function nameInput(key) {
+  const name = nameField(key ? kindName(key) : "");
   name.id = "group-name";
   name.maxLength = 30;
   name.setAttribute("aria-label", tr("group-name"));
@@ -115,66 +118,70 @@ export async function editGroup(key = "", sender = "", pat = "") {
     name.required = false;
     name.placeholder = tr("kind-" + key);
   }
+  return name;
+}
+// Asks for the name and the icon of a group.
+async function askGroup(key, sender) {
+  const name = nameInput(key);
+  let mark = key ? kindIcon(key) : "tag";
   const bad = el("div", { class: "warned", role: "alert" });
   const slash = slashNote("slash-group");
   name.addEventListener("input", () => {
     bad.textContent = "";
     slash.show(name.value);
   });
-  slash.show(was);
-  const taken = (wanted) =>
-    [
-      ...targetsOf()
-        .filter((kind) => kind !== key)
-        .map(kindName),
-      ...Object.keys(GROUPS).map(groupName),
-    ].some((used) => used.toLowerCase() === wanted.toLowerCase());
-  const answer = await ask({
+  slash.show(name.value);
+  const pick = iconPick(mark, (chosen) => {
+    mark = chosen;
+  });
+  const title = await ask({
     title: tr(key ? "group-edit" : "group-new"),
     body: [
       el("div", { class: "lab" }, tr("group-name"), name, bad, slash.n),
-      el(
-        "div",
-        { class: "lab" },
-        tr("icon"),
-        iconPick(before, (chosen) => {
-          mark = chosen;
-        }),
-      ),
+      el("div", { class: "lab" }, tr("icon"), pick),
       !key && el("div", { class: "dim" }, tr(sender ? "group-new-with" : "group-new-note", { sender })),
     ],
     yes: tr(key ? "save" : "group-make"),
     read: () => {
-      const title = name.value.trim();
-      if (taken(title)) {
-        bad.textContent = tr("srv-name-used");
-        name.focus();
-        return undefined;
-      }
-      return { t: title };
+      const text = name.value.trim();
+      if (!isTaken(text, key)) return { text };
+      bad.textContent = tr("srv-name-used");
+      name.focus();
+      return undefined;
     },
   });
+  return title && { title: title.text, mark };
+}
+// Without a name it makes a new group. "sender" goes to the new group at once.
+export async function editGroup(key = "", sender = "", pat = "") {
+  const answer = await askGroup(key, sender);
   if (!answer) return;
+  const { title, mark } = answer;
   // The default name and icon of a built-in group are not saved, so they follow the language.
-  const Title = !isOwn(key) && key && answer.t === tr("kind-" + key) ? "" : answer.t;
-  const Icon = mark === BUILTIN[key] ? "" : mark;
+  const isDefault = key && !isOwn(key) && title === tr("kind-" + key);
+  const change = { Name: key, Title: isDefault ? "" : title, Icon: mark === BUILTIN[key] ? "" : mark };
+  const said = key ? "saved" : "group-made";
   let made = "";
   await run(
     "group/save",
-    { Name: key, Title, Icon },
-    () => (sender && !key ? "" : tr(key ? "saved" : "group-made", { name: answer.t })),
-    (other) => {
-      made = other;
+    change,
+    () => (sender && !key ? "" : tr(said, { name: title })),
+    (name) => {
+      made = name;
     },
   );
   if (!made || key) return;
-  if (sender) return run("group", { Sender: sender, To: made, Pattern: pat }, () => `${sender}: ${answer.t}`);
+  if (sender) return run("group", { Sender: sender, To: made, Pattern: pat }, () => `${sender}: ${title}`);
+  showWords(made);
+}
+// Opens the words of a new group, because an empty group takes no mail.
+function showWords(key) {
   pref("kinds", "1");
-  app.builtinEdit = made;
+  app.builtinEdit = key;
   location.hash = encodeURIComponent("rules/built");
   page.renderSide();
   page.renderList();
-  const row = document.querySelector(`[data-rule="${made}"]`);
+  const row = document.querySelector(`[data-rule="${key}"]`);
   row?.scrollIntoView({ block: "nearest" });
   row?.querySelector(".tokens button")?.focus();
 }

@@ -55,115 +55,92 @@ async function cleanLog() {
   if (await asked)
     return run("log/clean", { account: app.account, days }, (row) => tr("log-cleaned", { n: row.entries }));
 }
+// The title of an entry is "sender: pattern".
+function part(batch) {
+  const colon = batch.title.indexOf(": ");
+  return colon < 0 ? [srv(batch.title), ""] : [srv(batch.title.slice(0, colon)), batch.title.slice(colon + 2)];
+}
+const did = (batch) => (DID[batch.to] ? tr(DID[batch.to]) : batch.folder);
+// One mail moved by hand has its real subject here.
+function whatCell(batch) {
+  const [sender, what] = part(batch);
+  const isPattern = what && (batch.automatic || /(^| )(\*\*?|\?)( |$)/.test(what));
+  return el("div", { class: "cut dim pat" }, isPattern ? pattern(what, holesOf(sender, what)) : what);
+}
+const undoCell = (batch) =>
+  el(
+    "div",
+    { class: "acts" },
+    wait(iconBtn("undo", tr("undo"), () => page.undo([batch.id]), { disabled: batch.moved === batch.undone })),
+  );
+function sizeView() {
+  const bytes = size(sum(app.state.logSize));
+  const tip = tr("log-size", { size: bytes });
+  return el("span", { class: "dim num", "aria-label": tip, title: tip }, bytes);
+}
 export function log() {
   const batches = app.state.batches.filter((batch) => !app.account || batch.account === app.account);
-  const part = (batch) => {
-    const colon = batch.title.indexOf(": ");
-    return colon < 0 ? [srv(batch.title), ""] : [srv(batch.title.slice(0, colon)), batch.title.slice(colon + 2)];
-  };
-  // One mail moved by hand has its real subject here.
-  const isPattern = (batch) => part(batch)[1] && (batch.automatic || /(^| )(\*\*?|\?)( |$)/.test(part(batch)[1]));
-  const did = (batch) => (DID[batch.to] ? tr(DID[batch.to]) : batch.folder);
+  if (!batches.length) return [bar(tr("undo-log")), scroll(empty("log", tr("log-empty"), tr("blank-log-about")))];
   return [
-    bar(
-      tr("undo-log"),
-      batches.length > 0 && [
-        el(
-          "span",
-          {
-            class: "dim num",
-            "aria-label": tr("log-size", { size: size(sum(app.state.logSize)) }),
-            title: tr("log-size", { size: size(sum(app.state.logSize)) }),
-          },
-          size(sum(app.state.logSize)),
-        ),
-        wait(iconBtn("remove", tr("log-clean"), cleanLog)),
-      ],
-    ),
-    scroll(
-      !batches.length
-        ? empty("log", tr("log-empty"), tr("blank-log-about"))
-        : dataTable("log", {
-            label: tr("undo-log"),
-            rows: batches,
-            cols: [
-              {
-                at: "lead",
-                w: "18px",
-                cell: (batch) =>
-                  icon(["", "remove", "spam", "move"][batch.to] || (batch.automatic ? "always" : "archive")),
-              },
-              {
-                at: "main",
-                key: "sender",
-                text: tr("col-sender"),
-                up: true,
-                by: (batch) => part(batch)[0],
-                cell: (batch) => el("div", { class: "cut" }, part(batch)[0]),
-              },
-              {
-                at: "sub",
-                w: "minmax(0, 1.3fr)",
-                key: "what",
-                text: tr("col-pattern"),
-                up: true,
-                by: (batch) => part(batch)[1],
-                cell: (batch) =>
-                  el(
-                    "div",
-                    { class: "cut dim pat" },
-                    isPattern(batch) ? pattern(part(batch)[1], holesOf(...part(batch))) : part(batch)[1],
-                  ),
-              },
-              {
-                w: "96px",
-                key: "did",
-                text: tr("col-action"),
-                up: true,
-                by: did,
-                cell: (batch) => el("span", { class: "cut", title: did(batch) }, did(batch)),
-              },
-              {
-                w: "auto",
-                key: "account",
-                text: tr("account"),
-                up: true,
-                by: (batch) => accName(batch.account),
-                cell: (batch) => chip(accName(batch.account), "grey"),
-              },
-              {
-                w: "60px",
-                right: true,
-                key: "when",
-                text: tr("col-when"),
-                by: (batch) => batch.id,
-                cell: (batch) => el("span", { class: "when num" }, when(batch.at)),
-              },
-              {
-                at: "side",
-                w: "60px",
-                right: true,
-                key: "count",
-                text: tr("col-mails"),
-                by: (batch) => batch.moved - batch.undone,
-                cell: (batch) => count1(batch.moved - batch.undone),
-              },
-              {
-                at: "acts",
-                w: "36px",
-                cell: (batch) =>
-                  el(
-                    "div",
-                    { class: "acts" },
-                    wait(
-                      iconBtn("undo", tr("undo"), () => page.undo([batch.id]), {
-                        disabled: batch.moved === batch.undone,
-                      }),
-                    ),
-                  ),
-              },
-            ],
-          }),
-    ),
+    bar(tr("undo-log"), sizeView(), wait(iconBtn("remove", tr("log-clean"), cleanLog))),
+    scroll(dataTable("log", { label: tr("undo-log"), rows: batches, cols: columns() })),
   ];
 }
+const columns = () => [
+  {
+    at: "lead",
+    w: "18px",
+    cell: (batch) => icon(["", "remove", "spam", "move"][batch.to] || (batch.automatic ? "always" : "archive")),
+  },
+  {
+    at: "main",
+    key: "sender",
+    text: tr("col-sender"),
+    up: true,
+    by: (batch) => part(batch)[0],
+    cell: (batch) => el("div", { class: "cut" }, part(batch)[0]),
+  },
+  {
+    at: "sub",
+    w: "minmax(0, 1.3fr)",
+    key: "what",
+    text: tr("col-pattern"),
+    up: true,
+    by: (batch) => part(batch)[1],
+    cell: whatCell,
+  },
+  {
+    w: "96px",
+    key: "did",
+    text: tr("col-action"),
+    up: true,
+    by: did,
+    cell: (batch) => el("span", { class: "cut", title: did(batch) }, did(batch)),
+  },
+  {
+    w: "auto",
+    key: "account",
+    text: tr("account"),
+    up: true,
+    by: (batch) => accName(batch.account),
+    cell: (batch) => chip(accName(batch.account), "grey"),
+  },
+  {
+    w: "60px",
+    right: true,
+    key: "when",
+    text: tr("col-when"),
+    by: (batch) => batch.id,
+    cell: (batch) => el("span", { class: "when num" }, when(batch.at)),
+  },
+  {
+    at: "side",
+    w: "60px",
+    right: true,
+    key: "count",
+    text: tr("col-mails"),
+    by: (batch) => batch.moved - batch.undone,
+    cell: (batch) => count1(batch.moved - batch.undone),
+  },
+  { at: "acts", w: "36px", cell: undoCell },
+];
