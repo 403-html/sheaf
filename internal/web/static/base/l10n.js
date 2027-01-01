@@ -66,8 +66,10 @@ export function srv(text) {
   for (const { id, names, re: test } of templates) {
     const match = test.exec(text);
     if (!match) continue;
-    const part = (name, value) =>
-      name === "why" ? srv(value) : name === "list" ? value.split(", ").map(srv).join(", ") : value;
+    const part = (name, value) => {
+      if (name === "why") return srv(value);
+      return name === "list" ? value.split(", ").map(srv).join(", ") : value;
+    };
     return tr(id, Object.fromEntries(names.map((name, i) => [name, part(name, match[i + 1])])));
   }
   // Joined messages, and messages after a name: "Work: connecting".

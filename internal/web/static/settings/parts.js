@@ -13,18 +13,14 @@ export const option = (name, control, about) =>
 export const section = (title, ...rows) =>
   el("section", { class: "sect" }, el("h3", {}, title), el("div", { class: "set" }, rows));
 // The state of the connection: a colored dot and words.
+const healthText = ({ lastError, lastScan }) => {
+  if (lastError) return srv(lastError);
+  return lastScan ? tr("checked", { at: when(lastScan) }) : tr("not-checked");
+};
 export const health = (account) =>
   el(
     "span",
-    { class: "health " + (account.lastError ? "bad" : account.lastScan ? "good" : "") },
+    { class: "health " + ((account.lastError && "bad") || (account.lastScan ? "good" : "")) },
     el("i"),
-    el(
-      "span",
-      { class: "cut" },
-      account.lastError
-        ? srv(account.lastError)
-        : account.lastScan
-          ? tr("checked", { at: when(account.lastScan) })
-          : tr("not-checked"),
-    ),
+    el("span", { class: "cut" }, healthText(account)),
   );

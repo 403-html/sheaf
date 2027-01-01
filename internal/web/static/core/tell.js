@@ -38,15 +38,12 @@ export function tellNew() {
   const key = step + update?.version + isWaiting;
   if (renewal.dataset.key === key) return;
   renewal.dataset.key = key;
-  const text = step === "new" && update.byHand ? "page" : isWaiting ? "wait" : step;
+  const text = (step === "new" && update.byHand && "page") || (isWaiting && "wait") || step;
   const tip = step && tr("update-" + text, { version: update.version });
-  renewal.replaceChildren(
-    ...(!step
-      ? []
-      : step === "loading"
-        ? [el("span", { class: "ib", role: "status", "aria-label": tip, "data-tip": tip }, iconSpin())]
-        : [iconBtn("update", tip, step === "ready" ? page.restart : page.getNew, "lit")]),
-  );
+  renewal.replaceChildren();
+  if (step === "loading")
+    renewal.append(el("span", { class: "ib", role: "status", "aria-label": tip, "data-tip": tip }, iconSpin()));
+  else if (step) renewal.append(iconBtn("update", tip, step === "ready" ? page.restart : page.getNew, "lit"));
 }
 export function tell(text) {
   app.doing = text;
@@ -75,11 +72,8 @@ export function tellFresh() {
   // The note about a failed scan stays until a scan works.
   const failed = mine.filter((account) => account.lastError);
   const last = Math.min(...mine.map((account) => account.lastScan));
-  const text = failed.length
-    ? tr("no-answer", { n: failed.length, name: failed[0].name })
-    : last
-      ? tr("checked", { at: when(last) })
-      : tr("scan");
+  const checked = last ? tr("checked", { at: when(last) }) : tr("scan");
+  const text = failed.length ? tr("no-answer", { n: failed.length, name: failed[0].name }) : checked;
   set(
     failed.length ? "bad" : "",
     text,

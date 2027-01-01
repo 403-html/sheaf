@@ -39,12 +39,12 @@ export function ago(seconds) {
     if (Math.abs(passed) >= length) return format.format(Math.trunc(passed / length), unit);
   return format.format(Math.trunc(passed / 60), "minute");
 }
-export const size = (bytes) =>
-  bytes < 1024
-    ? bytes + " B"
-    : bytes < 1048576
-      ? Math.round(bytes / 1024) + " KB"
-      : (bytes / 1048576).toFixed(1) + " MB";
+const KB = 1024;
+const MB = KB * KB;
+export const size = (bytes) => {
+  if (bytes < KB) return bytes + " B";
+  return bytes < MB ? Math.round(bytes / KB) + " KB" : (bytes / MB).toFixed(1) + " MB";
+};
 export const daysOf = (action) => Number(action?.match(/^after:(\d+)$/)?.[1] ?? 0);
 export const DAYS = [7, 14, 30, 90, 180, 365];
 export const same = (maker) => maker.edit && maker.does === maker.was.does; // another type gets a new entry, and the old one goes away

@@ -52,7 +52,7 @@ function regroup(anchor, sender, group, why = [], pat = "") {
     )
     .map((target) => [
       kindName(target),
-      target === here ? "✓" : guarded().includes(target) ? tr("group-protected") : "",
+      (target === here && "✓") || (guarded().includes(target) ? tr("group-protected") : ""),
       () => target !== here && moveTo(target, sender, pat, row),
     ]);
   const own = group === GROUP.PATTERNS && row && row.pattern !== "**" && rowActions(row, ["spam"])[0];
@@ -144,18 +144,13 @@ function take(ids, path, done) {
 // With several accounts, a menu asks where the decision applies.
 // These wait in the queue. The other decisions change only the lists of the app.
 const MOVES = ["once", "always", "trash", "spam", "inbox"];
-const decided = (action) => (result) =>
-  result.held && !result.archived
-    ? tr("none-held", { n: result.held })
-    : ["always", "once"].includes(action)
-      ? archived(result) + (result.held ? ". " + tr("done-held", { n: result.held }) : "")
-      : action === "trash"
-        ? deleted(result)
-        : action === "spam"
-          ? spammed(result)
-          : action === "inbox"
-            ? tr("done-inbox", { n: result.restored })
-            : tr("saved");
+const decided = (action) => (result) => {
+  const held = result.held ? tr("done-held", { n: result.held }) : "";
+  if (held && !result.archived) return tr("none-held", { n: result.held });
+  if (["always", "once"].includes(action)) return [archived(result), held].filter(Boolean).join(". ");
+  const texts = { trash: deleted, spam: spammed, inbox: () => tr("done-inbox", { n: result.restored }) };
+  return texts[action]?.(result) ?? tr("saved");
+};
 export const decision = (row, action, acc) => [
   { do: "decide", key: row.key, account: acc, action, seen: acc ? (row.counts[acc] ?? 0) : sum(row.counts) },
   { row, done: decided(action) },
@@ -307,11 +302,9 @@ export const rowTools = (row, open) => {
   const seen = open && row.group !== GROUP.SPAM && sum(row.unread) > 0 && readBtn({ Key: row.key });
   const quick = open ? [] : quickBtns(row);
   if (quick.length) sort.splice(0, 1, ...quick);
-  return row.group === GROUP.SPAM
-    ? [own[0], sweepBtn(row.sender, row.name, row.examples[0] ?? ""), own[1]]
-    : row.group === GROUP.SUSPICIOUS
-      ? [seen, own[0], ...sort, ...own.slice(1)].filter(Boolean)
-      : [seen, ...sort, ...own].filter(Boolean);
+  if (row.group === GROUP.SPAM) return [own[0], sweepBtn(row.sender, row.name, row.examples[0] ?? ""), own[1]];
+  const first = row.group === GROUP.SUSPICIOUS ? 1 : 0; // "Sender is OK" comes before the sorting
+  return [seen, ...own.slice(0, first), ...sort, ...own.slice(first)].filter(Boolean);
 };
 export const toInbox = (ids) =>
   enqueue({ do: "toinbox", ids }, { mails: mailsOf(ids), done: (result) => tr("done-inbox", { n: result.restored }) });

@@ -7,12 +7,10 @@ import { app, count, sum } from "./state.js";
 
 export const groupName = (group) => GROUPS[group] && tr("group-" + GROUPS[group]);
 export const inGroup = (group) => (row) => row.group === group && !row.mine && (!row.ours || look().ours); // own sent mail in a folder is no person
-export const placeName = (row) =>
-  row.mine
-    ? tr("role-sent")
-    : row.group === GROUP.PROTECTED && row.reasons.length === 1
-      ? kindName(row.reasons[0])
-      : groupName(row.group);
+export const placeName = (row) => {
+  if (row.mine) return tr("role-sent");
+  return row.group === GROUP.PROTECTED && row.reasons.length === 1 ? kindName(row.reasons[0]) : groupName(row.group);
+};
 // The protected groups: built in, or made by the user. The user can change their names and icons.
 export const guarded = () =>
   orderOf(

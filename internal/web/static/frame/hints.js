@@ -10,19 +10,13 @@ import { $, app, count } from "../core/state.js";
 export const hintBox = el("div", { id: "hint", role: "status", hidden: true });
 document.body.append(hintBox);
 const STEPS = { inbox: "1", starred: "2" };
-const hintStep = () =>
-  !app.state.accounts.length || firstScan()
-    ? ""
-    : !app.state.prefs.intro && !off("inbox")
-      ? "inbox"
-      : app.state.prefs.intro !== "2" &&
-          !off("starred") &&
-          count(
-            app.state.rows.filter((row) => row.group !== GROUP.SPAM),
-            "starred",
-          ) > 0
-        ? "starred"
-        : "";
+const hintStep = () => {
+  const { accounts, prefs, rows } = app.state;
+  if (!accounts.length || firstScan()) return "";
+  if (!prefs.intro && !off("inbox")) return "inbox";
+  const mails = rows.filter((row) => row.group !== GROUP.SPAM);
+  return prefs.intro !== STEPS.starred && !off("starred") && count(mails, "starred") > 0 ? "starred" : "";
+};
 export const hintDone = (step = hintStep()) => {
   if (step) {
     pref("intro", STEPS[step]);

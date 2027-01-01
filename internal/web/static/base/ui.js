@@ -85,12 +85,14 @@ export function table({ label, cols, rows, sort = {}, onsort, onrow, onmenu, cls
     if (!column.key || !onsort) return el("span", { class: kind(column), role: "columnheader" }, column.text);
     const isOn = sort.key === column.key;
     const asc = isOn ? !sort.asc : !!column.up;
+    const order = isOn && (sort.asc ? "ascending" : "descending");
+    const arrow = { ascending: "up", descending: "" }[order] ?? "off";
     return el(
       "span",
       {
         class: kind(column),
         role: "columnheader",
-        "aria-sort": isOn ? (sort.asc ? "ascending" : "descending") : "none",
+        "aria-sort": order || "none",
       },
       el(
         "button",
@@ -102,7 +104,7 @@ export function table({ label, cols, rows, sort = {}, onsort, onrow, onmenu, cls
           onclick: () => onsort({ key: column.key, asc }),
         },
         column.text,
-        icon("down", isOn ? (sort.asc ? "up" : "") : "off"),
+        icon("down", arrow),
       ),
     );
   };
@@ -623,38 +625,27 @@ export function toast(text, { bad, undo, stay, time, act } = {}) {
   const hide = () => {
     toastBox.hidden = true;
   };
-  toastBox.className = bad ? "bad" : stay ? "waits" : "";
+  const textBtn = ([label, run]) =>
+    el(
+      "button",
+      {
+        type: "button",
+        class: "textbtn",
+        onclick: () => {
+          hide();
+          run();
+        },
+      },
+      label,
+    );
+  const offered = undo ? [tr("undo"), undo] : act;
+  const kind = (bad && "bad") || (stay && "waits") || "";
+  toastBox.className = kind;
   toastBox.hidden = !text;
   toastBox.replaceChildren(
-    icon(bad ? "suspicious" : stay ? "clock" : "ok"),
+    icon({ bad: "suspicious", waits: "clock" }[kind] ?? "ok"),
     el("span", { class: "said" }, text),
-    undo
-      ? el(
-          "button",
-          {
-            type: "button",
-            class: "textbtn",
-            onclick: () => {
-              hide();
-              undo();
-            },
-          },
-          tr("undo"),
-        )
-      : act
-        ? el(
-            "button",
-            {
-              type: "button",
-              class: "textbtn",
-              onclick: () => {
-                hide();
-                act[1]();
-              },
-            },
-            act[0],
-          )
-        : "",
+    offered ? textBtn(offered) : "",
     iconBtn("close", tr("close"), hide),
     time ? el("i") : "",
   );

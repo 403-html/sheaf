@@ -9,14 +9,11 @@ import { app, page } from "./state.js";
 
 // New stars are off at the start: a star is a decision for later. Removing always works.
 const unstarred = new Set(); // these can get their star back, because a click can be a mistake
-export const nextStar = (mails) =>
-  mails.every((mail) => mail.flagged)
-    ? false
-    : look().stars || mails.every((mail) => mail.flagged || unstarred.has(mail.id))
-      ? true
-      : mails.some((mail) => mail.flagged)
-        ? false
-        : null;
+export const nextStar = (mails) => {
+  if (mails.every((mail) => mail.flagged)) return false;
+  if (look().stars || mails.every((mail) => mail.flagged || unstarred.has(mail.id))) return true;
+  return mails.some((mail) => mail.flagged) ? false : null;
+};
 export const starBtn = (mails, lit) => {
   const next = mails.length ? nextStar(mails) : null;
   return (

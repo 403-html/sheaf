@@ -9,6 +9,7 @@ import { pref } from "../core/look.js";
 import { isMine, searchBox, shown } from "../core/route.js";
 import { $, app, count, page, sum } from "../core/state.js";
 
+const SHOWN = 3; // names in the short line
 export function printMail() {
   const mail = app.current;
   if (mail?.body && !unsafeMail(mail) && app.state.window)
@@ -42,7 +43,8 @@ export function senderView(mail, body) {
           pref("details", opens ? "1" : ""); // no new render: the mail text keeps its place
         },
       },
-      all.length > 3 ? `+${all.length - 3}` : all.length ? "" : tr("details"),
+      !all.length && tr("details"),
+      all.length > SHOWN && `+${all.length - SHOWN}`,
       icon("down"),
     );
   const line =
@@ -55,7 +57,7 @@ export function senderView(mail, body) {
           "span",
           { class: "cut" },
           before,
-          all.slice(0, 3).map((person, i) => [i > 0 && ", ", page.address(person, mail, nameOf(person))]),
+          all.slice(0, SHOWN).map((person, i) => [i > 0 && ", ", page.address(person, mail, nameOf(person))]),
           after,
         ),
       more,
@@ -198,12 +200,9 @@ export function detailsView(mail, body, row, box) {
   );
 }
 export const links = (text, mail) =>
-  text
-    .split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]|\b[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+)/)
-    .map((piece, i) =>
-      i % 2
-        ? !/^https?:/.test(piece)
-          ? page.address(piece, mail)
-          : el("a", { href: piece, target: "_blank", rel: "noopener noreferrer" }, piece)
-        : piece,
-    );
+  text.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]|\b[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+)/).map((piece, i) => {
+    if (i % 2 === 0) return piece; // the text between two matches
+    return /^https?:/.test(piece)
+      ? el("a", { href: piece, target: "_blank", rel: "noopener noreferrer" }, piece)
+      : page.address(piece, mail);
+  });

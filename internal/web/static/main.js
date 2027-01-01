@@ -218,7 +218,7 @@ addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.target.matches("input:not(.tick), textarea")) return;
   const groups = seeking() === "groups"; // no mails on the page, so no key acts on one
   const mail = groups && !app.current ? undefined : app.mails.items[app.cursor];
-  const ids = selected.size ? [...selected] : mail ? [mail.id] : [];
+  const ids = selected.size ? [...selected] : [mail?.id].filter(Boolean);
   const spam = mail?.group === GROUP.SPAM;
   const move = (direction) => {
     const i = Math.max(0, Math.min(app.mails.items.length - 1, app.cursor + direction));

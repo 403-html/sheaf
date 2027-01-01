@@ -78,13 +78,8 @@ ok("double click resets", Math.abs((await box("#read")).width - readBox.width) <
 const place = async () => {
   const otherReadBox = await box("#read");
   const oneDraftBox = await box("#draft");
-  return Math.abs(otherReadBox.y - oneDraftBox.y) < 2
-    ? otherReadBox.x < oneDraftBox.x
-      ? "left"
-      : "right"
-    : otherReadBox.y < oneDraftBox.y
-      ? "above"
-      : "below";
+  if (Math.abs(otherReadBox.y - oneDraftBox.y) < 2) return otherReadBox.x < oneDraftBox.x ? "left" : "right";
+  return otherReadBox.y < oneDraftBox.y ? "above" : "below";
 };
 const desk = await box("#desk");
 const hold = (wanted) => page.locator(wanted + " .mover");

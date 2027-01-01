@@ -334,6 +334,7 @@ searchBox.addEventListener("keydown", (event) => {
   }
   if ((event.key === "ArrowDown" || event.key === "ArrowUp") && picks.length) {
     event.preventDefault();
-    markPick(event.key === "ArrowDown" ? (pick + 1) % picks.length : pick <= 0 ? picks.length - 1 : pick - 1);
+    const before = pick <= 0 ? picks.length - 1 : pick - 1;
+    markPick(event.key === "ArrowDown" ? (pick + 1) % picks.length : before);
   } else if (event.key === "ArrowDown") offer();
 });

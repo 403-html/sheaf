@@ -37,7 +37,8 @@ export function renderMaker() {
       app.maker = null;
       page.renderRead();
       page.renderList();
-      return action === "archive" ? archived(row) : action === "spam" && row.spam ? spammed(row) : tr("saved");
+      if (action === "archive") return archived(row);
+      return action === "spam" && row.spam ? spammed(row) : tr("saved");
     });
   const wipe = () =>
     run("sweep/make", draft(mail), (row) => {

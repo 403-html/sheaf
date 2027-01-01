@@ -160,17 +160,14 @@ export const viewMenu = (to) => {
   if (sub) return page.groupItems(sub);
   if (group === GROUP.PROTECTED && kind === "g")
     return [
-      ...(count(app.state.rows.filter(inGroup(2)), "unread")
-        ? [{ icon: "read", text: tr("read-all"), run: () => readAll({ Group: 2 }) }]
+      ...(count(app.state.rows.filter(inGroup(GROUP.PROTECTED)), "unread")
+        ? [{ icon: "read", text: tr("read-all"), run: () => readAll({ Group: GROUP.PROTECTED }) }]
         : []),
       { icon: "plus", text: tr("group-new"), run: () => page.editGroup() },
     ];
-  const rows =
-    kind === "g" && group < GROUP.SPAM
-      ? app.state.rows.filter(inGroup(group))
-      : to === "inbox"
-        ? app.state.rows.filter((row) => row.group !== GROUP.SPAM)
-        : [];
+  let rows = [];
+  if (to === "inbox") rows = app.state.rows.filter((row) => row.group !== GROUP.SPAM);
+  else if (kind === "g" && group < GROUP.SPAM) rows = app.state.rows.filter(inGroup(group));
   return count(rows, "unread")
     ? [{ icon: "read", text: tr("read-all"), run: () => readAll(kind === "g" ? { Group: group } : {}) }]
     : [];

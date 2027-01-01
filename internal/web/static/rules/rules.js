@@ -33,7 +33,13 @@ function myRules() {
     ...app.state.rules.map((row) => {
       const days = daysOf(row.action);
       const group = row.action.startsWith("group:") && row.action.slice(6);
-      const kind = days ? "later" : group ? "group" : row.action;
+      const kind = (days && "later") || (group && "group") || row.action;
+      const does = {
+        later: () => tr("after-days", { n: days }),
+        group: () => kindName(group),
+        archive: () => tr("archive-always"),
+        spam: () => tr("spam-always"),
+      };
       return {
         kind,
         used: ["keep", "group"].includes(kind) ? null : (app.state.used["r" + row.id] ?? 0),
@@ -42,11 +48,7 @@ function myRules() {
         who: row.sender,
         text: row.pattern,
         pat: true,
-        does: days
-          ? tr("after-days", { n: days })
-          : group
-            ? kindName(group)
-            : tr({ archive: "archive-always", spam: "spam-always" }[row.action] ?? "keep-always"),
+        does: does[kind]?.() ?? tr("keep-always"),
         scope: own(row.account),
         edit: () =>
           newRule({
@@ -56,7 +58,7 @@ function myRules() {
             account: row.account,
             sender: row.sender,
             text: row.pattern,
-            act: days ? "archive" : group ? "group" : row.action,
+            act: kind === "later" ? "archive" : kind,
             days,
             group: group || "Bank",
           }),

@@ -42,19 +42,16 @@ const wiped = (maker) => ({
   Typed: true,
   Account: maker.account,
 });
+const actionOf = ({ act, days, group }) => {
+  if (act === "group") return "group:" + group;
+  return act === "archive" && days ? "after:" + days : act;
+};
 const changed = (maker) => ({
   ID: same(maker) ? maker.id : 0,
   Sender: maker.sender,
   Account: maker.account,
   Pattern: maker.text,
-  Action:
-    maker.act === "archive"
-      ? maker.days
-        ? "after:" + maker.days
-        : "archive"
-      : maker.act === "group"
-        ? "group:" + maker.group
-        : maker.act,
+  Action: actionOf(maker),
 });
 let countAt = 0;
 // An empty form is not a mistake yet, so it shows no error.
@@ -110,7 +107,8 @@ function become(maker, value) {
   const one = maker.does === "rule" || maker.field === "sender" ? from.includes("@") : false;
   const site = !one && maker.field === "domain";
   // A group can take a whole domain or a word, but a pattern belongs to one sender.
-  const does = value === "delete" ? value : value === "group" && (!maker.edit || !one) ? "group" : "rule";
+  const wide = value === "delete" || (value === "group" && (!maker.edit || !one));
+  const does = wide ? value : "rule";
   const act = does === "rule" ? { act: value } : {};
   if (does === maker.does)
     return {
@@ -153,7 +151,9 @@ export function renderRule() {
   const field = (label, ...kids) => el("div", { class: "lab" }, label, ...kids);
   const done = (row) => {
     shut();
-    return row.archived ? archived(row) : row.spam ? spammed(row) : row.deleted ? deleted(row) : tr("saved");
+    if (row.archived) return archived(row);
+    if (row.spam) return spammed(row);
+    return row.deleted ? deleted(row) : tr("saved");
   };
   const save = async () => {
     if (maker.edit && !same(maker))

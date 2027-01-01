@@ -8,6 +8,12 @@ import { folder, inDrafts, isMine, roleIn, sourceOf } from "../core/route.js";
 import { $, app, page } from "../core/state.js";
 import { loadContacts } from "./contacts.js";
 
+const savedText = ({ saving, savedAt }) => {
+  if (saving) return tr("draft-saving");
+  if (!savedAt) return "";
+  const time = new Date(savedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  return tr("draft-saved-at", { time });
+};
 // The mail as text. If it is not the same as at the start, there is something to save.
 const stampOf = (mail) =>
   JSON.stringify([
@@ -75,13 +81,7 @@ export function showSave() {
   if (!draft || !form) return;
   $("#draft .keep").disabled = !!draft.saving || !has(draft) || blank(draft);
   $("#draft .writer").disabled = !!(draft.replyTo || draft.draft || draft.saving);
-  $("#draft .saved").textContent = draft.saving
-    ? tr("draft-saving")
-    : draft.savedAt
-      ? tr("draft-saved-at", {
-          time: new Date(draft.savedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }),
-        })
-      : "";
+  $("#draft .saved").textContent = savedText(draft);
 }
 let leaving = null;
 // The answer is "save", "drop", or "" to go on writing. The account of the mail gets the draft.
@@ -240,11 +240,8 @@ export function signAgain(draft, id) {
   const next = signOf(id);
   const old = draft.sign;
   const clean = !has(draft);
-  const place = old
-    ? draft.text.lastIndexOf(old)
-    : draft.quoted
-      ? draft.text.lastIndexOf(draft.quoted)
-      : draft.text.length;
+  const mark = old || draft.quoted;
+  const place = mark ? draft.text.lastIndexOf(mark) : draft.text.length;
   draft.account = id;
   if (place < 0 || next === old || draft.copied) return;
   draft.text = draft.text.slice(0, place) + next + draft.text.slice(place + old.length);

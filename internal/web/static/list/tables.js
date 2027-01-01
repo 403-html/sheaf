@@ -159,7 +159,7 @@ export function bulk(rows) {
     ],
     [
       spam.length > 0 &&
-        iconBtn("spam", tr(all(GROUP.SUSPICIOUS) ? "spam-once" : whole.length ? "ban" : "spam-always"), toSpam),
+        iconBtn("spam", tr((all(GROUP.SUSPICIOUS) && "spam-once") || (whole.length ? "ban" : "spam-always")), toSpam),
       all(GROUP.PATTERNS) && iconBtn("always", tr("archive-always"), each("always")),
       all(GROUP.PROTECTED, GROUP.PATTERNS, GROUP.MIXED, GROUP.SINGLE, GROUP.PEOPLE) &&
         iconBtn("archive", tr("archive-once"), each("once")),

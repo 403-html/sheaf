@@ -6,8 +6,9 @@ import { $, app } from "./state.js";
 const light = matchMedia("(prefers-color-scheme: light)");
 export function applyLook() {
   const { theme, density, size, reader } = look();
+  const system = light.matches ? "light" : "dark";
   Object.assign(document.documentElement.dataset, {
-    theme: theme === "system" ? (light.matches ? "light" : "dark") : theme,
+    theme: theme === "system" ? system : theme,
     density,
     size,
     reader,

@@ -19,14 +19,12 @@ let firstAt = 0;
 let carry = [];
 export const waiting = () => [...sending, ...app.queue];
 export const queuing = () => working || app.queue.length > 0;
-export const gone = (mail) =>
-  waiting().some((step) =>
-    step.move
-      ? step.move === mail.key && parse().kind === "g"
-      : step.ids
-        ? step.ids.has(mail.id)
-        : step.row && step.row === mail.key && (!step.account || step.account === mail.account),
-  );
+const takes = (step, mail) => {
+  if (step.move) return step.move === mail.key && parse().kind === "g";
+  if (step.ids) return step.ids.has(mail.id);
+  return step.row && step.row === mail.key && (!step.account || step.account === mail.account);
+};
+export const gone = (mail) => waiting().some((step) => takes(step, mail));
 // Mails in the queue leave the page at once, also from the numbers.
 export function drop(found) {
   marked(found.items);
@@ -58,11 +56,12 @@ function conceal(items) {
 }
 // A row that waits for its new group shows there at once. For "Patterns", the server decides later if it is Mixed or Single.
 function regrouped(row, to) {
+  const loose = sum(row.counts) > 1 ? GROUP.MIXED : GROUP.SINGLE;
   row.group =
     {
       People: GROUP.PEOPLE,
       Suspicious: GROUP.SUSPICIOUS,
-      Patterns: row.pattern ? GROUP.PATTERNS : sum(row.counts) > 1 ? GROUP.MIXED : GROUP.SINGLE,
+      Patterns: row.pattern ? GROUP.PATTERNS : loose,
     }[to] ?? GROUP.PROTECTED;
   row.reasons = row.group === GROUP.PROTECTED ? [to] : [];
   row.because = [];
@@ -76,15 +75,14 @@ export async function loadState() {
 }
 // A step says what the server does. "mails" or "row" says what leaves the page.
 export const enqueue = (step, what) => enqueueAll([[step, what]]);
+const queued = ([step, { mails, row, done, n: size, move, to, rule }]) => {
+  if (move || rule) return { step, done, move, to, rule, n: size ?? 1 };
+  if (mails) return { step, done, mails, ids: new Set(mails.map((mail) => mail.id)), n: mails.length };
+  return { step, done, row: row?.key, account: step.account, n: size ?? step.seen };
+};
 export function enqueueAll(list) {
   if (!list.length) return;
-  const steps = list.map(([step, { mails: mails, row, done, n: count, move, to, rule }]) =>
-    move || rule
-      ? { step, done, move, to, rule, n: count ?? 1 }
-      : mails
-        ? { step, done, mails: mails, ids: new Set(mails.map((mail) => mail.id)), n: mails.length }
-        : { step, done, row: row?.key, account: step.account, n: count ?? step.seen },
-  );
+  const steps = list.map(queued);
   if (!app.queue.length) firstAt = Date.now();
   if (app.inside.items)
     app.inside.items = app.inside.items.filter((mail) => !steps.some((step) => step.ids?.has(mail.id)));

@@ -103,7 +103,7 @@ export async function open(mail) {
 // The open group is seen. A page in the background is not.
 export function visit() {
   const { kind, arg, sub, h: address } = parse();
-  const here = kind === "g" ? address : kind === "key" ? app.arrivedIn : "";
+  const here = { g: address, key: app.arrivedIn }[kind] ?? "";
   if (here !== app.arrivedIn) {
     arrived.clear();
     before.clear();
