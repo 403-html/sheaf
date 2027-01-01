@@ -31,6 +31,10 @@ const btn = page.locator("#renewal");
 const said = page.locator("#toast");
 const again = async () => {
   await page.reload();
+  if (address.step !== "ready") return page.locator("#status:not(.on)").waitFor({ timeout: 25000 });
+  // A new version that waits: the window asks, and the question covers the status.
+  await said.filter({ hasText: "0.2.0 is ready" }).waitFor({ timeout: 25000 });
+  await said.locator('[aria-label="Close"]').click();
   await page.locator("#status:not(.on)").waitFor({ timeout: 25000 });
 };
 await page.goto(url + "&window");

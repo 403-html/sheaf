@@ -48,6 +48,7 @@ export function tellNew() {
       ? el("span", { class: "ib", role: "status", "aria-label": tip, "data-tip": tip }, iconSpin())
       : iconBtn("update", tip, step === "ready" ? page.restart : page.getNew, "lit"),
   );
+  page.askRestart();
 }
 export function tell(text) {
   app.doing = text;

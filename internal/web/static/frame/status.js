@@ -1,6 +1,6 @@
 import { sleep } from "../base/format.js";
 import { srv, tr } from "../base/l10n.js";
-import { avatar, el, icon, select, toast } from "../base/ui.js";
+import { avatar, el, icon, select, toast, toastBox } from "../base/ui.js";
 import { api } from "../core/api.js";
 import { accName } from "../core/groups.js";
 import { showPage } from "../core/load.js";
@@ -10,6 +10,7 @@ import { $, app } from "../core/state.js";
 import { info, tellFresh, tellNew } from "../core/tell.js";
 
 const WAIT_STEP = 200; // milliseconds
+const ASK_AGAIN = 1000; // milliseconds
 
 // A scan can replace the state during the wait, so the answer goes into the newest one.
 const renew = async (action) => {
@@ -25,9 +26,7 @@ export async function getNew() {
     tellNew();
   }
   try {
-    const now = await renew("get");
-    if (now.step === "ready")
-      toast(tr("update-ready", { version: now.version }), { stay: true, act: [tr("restart"), restart] });
+    await renew("get");
   } catch (error) {
     app.state.window.update = update;
     tellNew();
@@ -36,6 +35,25 @@ export async function getNew() {
 }
 const isWriting = () => !!app.compose || app.outgoing > 0;
 const isMoving = () => queuing() || app.busy || app.scanning;
+// The question for a restart comes one time for each opening of the window, and never over another message.
+let question = null;
+let askTimer = 0;
+const isAsking = () => !toastBox.hidden && toastBox.contains(question);
+export function askRestart() {
+  clearTimeout(askTimer);
+  const { step, version } = app.state?.window?.update ?? {};
+  if (step !== "ready" || question || app.restarting || document.hidden) return;
+  if (isWriting() || !toastBox.hidden) {
+    askTimer = setTimeout(askRestart, ASK_AGAIN);
+    return;
+  }
+  toast(tr("update-ready", { version }), { stay: true, act: [tr("restart"), restart] });
+  question = toastBox.querySelector(".said");
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && !isAsking()) question = null;
+  askRestart();
+});
 // Nothing gets lost: the restart waits for an open mail and for moves in the queue. A second click takes it back.
 export async function restart() {
   app.restarting = !app.restarting;

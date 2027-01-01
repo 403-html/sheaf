@@ -98,5 +98,5 @@ Settings > Transfer makes a `.sheaf` file with your settings, groups and rules. 
 
 - Links and the print page open in your browser. Files are saved in your downloads folder.
 - Settings > Layout: start with the computer, and keep running when you close the window.
-- Updates: a button at the top right shows when there is a new version. One click downloads it, the next one restarts Sheaf. If a mail is open for writing, the restart waits until you send or close it. Settings > Layout, "Update automatically" does the download for you. After the `.deb`, the button opens the download page, because only an administrator can replace that program.
+- Updates: a button at the top right shows when there is a new version. One click downloads it, the next one restarts Sheaf. If a mail is open for writing, the restart waits until you send or close it. Settings > Layout, "Update automatically" does the download for you. When the new version is ready, Sheaf asks for the restart each time you open the window, until you restart. After the `.deb`, the button opens the download page, because only an administrator can replace that program.
 - When you use another window, the title shows how many new mails came.
