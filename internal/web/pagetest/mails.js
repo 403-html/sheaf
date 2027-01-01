@@ -9,6 +9,11 @@ export const group = (number, counts, more) => ({
   counts,
   unread: {},
   starred: {},
+  sender: "news@shop.example",
+  name: "Shop",
+  pattern: "",
+  examples: ["Hello"],
+  decisions: {},
   ...more,
 });
 export const usual = (state) => ({
@@ -21,8 +26,14 @@ export const usual = (state) => ({
   unsubs: 0,
   ...state,
 });
+export const button = (place, text) =>
+  [...place.querySelectorAll("button")].find((one) =>
+    (one.getAttribute("aria-label") ?? one.textContent).startsWith(text),
+  );
 export function start(state) {
   location.hash = "";
+  document.querySelector("dialog")?.close();
+  app.queue = [];
   Object.assign(app, {
     state: usual(state),
     account: 0,

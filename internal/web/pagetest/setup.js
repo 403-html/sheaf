@@ -13,6 +13,8 @@ globalThis.fetch = async (path, { body } = {}) => {
   if (!server[name]) throw new Error("a test must say what the server answers: " + path);
   return Response.json((await server[name](typeof body === "string" ? JSON.parse(body) : body)) ?? null);
 };
+// happy-dom has no popovers. Open or closed does not matter for a test.
+for (const name of ["showPopover", "hidePopover"]) HTMLElement.prototype[name] = () => {};
 const [, page] = /<body>(.*)<script/s.exec(read("index.html"));
 document.body.innerHTML = page;
 beforeEach(() => {
