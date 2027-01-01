@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 
-import { toastBox } from "../static/base/toast.js";
+import { toast, toastBox } from "../static/base/toast.js";
 import { GROUP } from "../static/base/values.js";
 import { saveDraft } from "../static/compose/compose.js";
+import { start } from "../static/core/load.js";
 import { undo } from "../static/core/run.js";
 import { app, page } from "../static/core/state.js";
 import { open } from "../static/reader/open.js";
@@ -35,6 +36,25 @@ test("an undo that fails shows the first reason, also if the page cannot load ag
   page.refresh = cannotLoad;
   await undo([1]);
   assert.match(toastBox.textContent, /The app is not running/);
+});
+
+test("the page tries again until the first load works", async () => {
+  let tries = 0;
+  page.refresh = async () => {
+    if (++tries < 3) throw new Error("not ready");
+    assert.match(toastBox.textContent, /not ready/);
+    assert.equal(toastBox.className, "bad");
+  };
+  await start(0);
+  assert.equal(tries, 3);
+  assert.equal(toastBox.hidden, true);
+});
+
+test("a first load that works leaves a message of the page", async () => {
+  toast("Hello");
+  await start(0);
+  assert.equal(toastBox.hidden, false);
+  toast("");
 });
 
 test("an undo that works tells if the page cannot load again", async () => {
