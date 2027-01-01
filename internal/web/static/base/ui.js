@@ -21,6 +21,7 @@ export {
 } from "./parts.js";
 export { table } from "./table.js";
 export { actions, context, menu, select } from "./popup.js";
+export { toolLine } from "./toolline.js";
 export { toast, toastBox } from "./toast.js";
 export { brand } from "./brand.js";
 export { lit, wordsOf } from "./lit.js";

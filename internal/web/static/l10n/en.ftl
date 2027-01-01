@@ -48,6 +48,7 @@ nav-tools = Tools
 list = List
 mail = Mail
 close = Close
+more = More
 back = Back
 undo = Undo
 save = Save

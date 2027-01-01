@@ -1,6 +1,6 @@
 import { GROUPS, size } from "../base/format.js";
 import { srv, tr } from "../base/l10n.js";
-import { el, empty, icon, iconBtn, note, parts, skeleton } from "../base/ui.js";
+import { el, empty, icon, iconBtn, note, skeleton, toolLine } from "../base/ui.js";
 import { GROUP } from "../base/values.js";
 import { archive, decide, rowActions, sortBtns, sweepBtn, toInbox, toSpam, trash } from "../core/decide.js";
 import { scroll } from "../core/frames.js";
@@ -59,12 +59,16 @@ const viewOf = (mail) => ({
   kind: kindOf(mail),
 });
 // The same order everywhere: answer, state, sort, move. Delete is always last.
+// Without space for all, answer and move stay the longest.
 function toolBar(view) {
-  const groups = [answerTools(view), markTools(view), sortTools(view), moveTools(view)];
+  const [answer, mark, sort, move] = [answerTools, markTools, sortTools, moveTools].map((toolsOf) =>
+    [toolsOf(view)].flat(Infinity),
+  );
+  const leaving = [sort.toReversed(), mark.toReversed(), answer.toReversed(), move];
   return el(
     "div",
     { class: "bar tools" },
-    el("div", { class: "acts-all" }, parts(...groups)),
+    toolLine([answer, mark, sort, move], leaving),
     iconBtn("close", tr("close"), () => {
       page.close();
       page.renderList();

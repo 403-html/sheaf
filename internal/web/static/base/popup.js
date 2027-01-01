@@ -49,6 +49,7 @@ function popup(anchor, items, role) {
   // A click on the open button closes the popup first. Do not open it again.
   if (menuAnchor === anchor && performance.now() - closedAt < SAME_CLICK) return;
   menuAnchor = anchor;
+  tip.hidden = true;
   // A window blocks clicks on all that is outside of it.
   const home = anchor.closest("dialog") ?? document.body;
   if (menuBox.parentNode !== home) home.append(menuBox);
@@ -66,6 +67,7 @@ function popup(anchor, items, role) {
           "aria-selected": role === "listbox" ? String(!!i.on) : null,
           onclick: () => {
             menuBox.hidePopover();
+            closedAt = 0; // the choice closed it, so it can open another menu at the same place
             anchor.focus();
             i.run(anchor);
           },
@@ -143,7 +145,7 @@ export function context(event, items) {
 export const actions = (anchor, items) =>
   popup(
     anchor,
-    items.map((i) => ({ ...i, mark: icon(i.icon) })),
+    items.map((i) => ({ ...i, mark: icon(i.icon), side: i.on ? "✓" : i.side })),
     "menu",
   );
 export const menu = (anchor, items) =>
