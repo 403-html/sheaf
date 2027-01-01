@@ -42,8 +42,12 @@ function sheet(mail, account) {
       isOk = true;
       return tr("saved");
     });
+    if (isOk && path === "account/sending") mail.sendForm = null; // the new one has the saved values
     if (app.maker === mail && (isOk || path === "account/name")) renderAccount();
   };
+  // The same forms come back after a redraw, so typed text stays.
+  mail.sendForm ??= sendForm(account, save);
+  mail.signForm ??= signForm(account);
   return el(
     "div",
     { class: "sheet" },
@@ -54,8 +58,8 @@ function sheet(mail, account) {
       option(tr("name"), nameField(account, save), tr("name-about")),
       option(tr("type"), el("span", { class: "dim" }, tr(account.kind === "work" ? "work" : "private"))),
     ),
-    section(tr("sending"), sendForm(account, save)),
-    section(tr("signature"), signForm(account)),
+    section(tr("sending"), mail.sendForm),
+    section(tr("signature"), mail.signForm),
     section(tr("folders"), el("div", { id: "boxes" })),
     section(tr("incoming"), serverFacts(account)),
     section(
