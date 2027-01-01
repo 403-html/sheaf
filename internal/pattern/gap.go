@@ -1,6 +1,7 @@
 package pattern
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -34,37 +35,43 @@ func Gaps(subjects [][]string) []Cluster {
 func bestGap(subjects [][]string, left []int) *Cluster {
 	runs := map[string][]int{}
 	for _, i := range left {
-		words := subjects[i]
-		for start := range min(len(words), gapLead+1) {
-			for end := start + gapFixed; end <= min(len(words), start+gapRun); end++ {
-				if key := strings.Join(words[start:end], " "); Fixed(words[start:end]) >= gapFixed && (len(runs[key]) == 0 || runs[key][len(runs[key])-1] != i) {
-					runs[key] = append(runs[key], i)
-				}
+		for _, key := range wordRuns(subjects[i]) {
+			if last := len(runs[key]) - 1; last < 0 || runs[key][last] != i {
+				runs[key] = append(runs[key], i)
 			}
 		}
 	}
 	var best *Cluster
-	better := func(cluster, other *Cluster) bool {
-		first, second := strings.Join(cluster.Template, " "), strings.Join(other.Template, " ")
-		switch {
-		case len(cluster.Members) != len(other.Members):
-			return len(cluster.Members) > len(other.Members)
-		case Fixed(cluster.Template) != Fixed(other.Template):
-			return Fixed(cluster.Template) > Fixed(other.Template)
-		case len(cluster.Template) != len(other.Template):
-			return len(cluster.Template) > len(other.Template)
-		}
-		return first < second
-	}
 	for key, members := range runs {
 		if len(members) < MinMessages || best != nil && len(members) < len(best.Members) {
 			continue
 		}
-		if cluster := gapAround(strings.Fields(key), subjects, members); cluster != nil && (best == nil || better(cluster, best)) {
+		if cluster := gapAround(strings.Fields(key), subjects, members); cluster != nil && (best == nil || cluster.beats(best)) {
 			best = cluster
 		}
 	}
 	return best
+}
+
+// wordRuns are all words in a row near the start of a subject that are fixed enough.
+func wordRuns(words []string) (out []string) {
+	for start := range min(len(words), gapLead+1) {
+		for end := start + gapFixed; end <= min(len(words), start+gapRun); end++ {
+			if Fixed(words[start:end]) >= gapFixed {
+				out = append(out, strings.Join(words[start:end], " "))
+			}
+		}
+	}
+	return out
+}
+
+func (c *Cluster) beats(other *Cluster) bool {
+	return cmp.Or(
+		cmp.Compare(len(c.Members), len(other.Members)),
+		cmp.Compare(Fixed(c.Template), Fixed(other.Template)),
+		cmp.Compare(len(c.Template), len(other.Template)),
+		cmp.Compare(strings.Join(other.Template, " "), strings.Join(c.Template, " ")),
+	) > 0
 }
 
 // gapAround puts "**" before and after the run, only where the subjects need it, and
