@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/403-html/sheaf/internal/compose"
 	"github.com/403-html/sheaf/internal/mailbox"
 )
 
@@ -22,9 +23,9 @@ func TestOutbox(t *testing.T) {
 			t.Fatalf("%d mails left, want %d", len(got), want)
 		}
 	}
-	draft := Draft{Account: 1, To: "Ben Fox <ben@x.example>", Subject: "Hi", Text: "Hello"}
+	draft := compose.Draft{Account: 1, To: "Ben Fox <ben@x.example>", Subject: "Hi", Text: "Hello"}
 	for range 2 { // the first try leaves nothing behind
-		if _, err := env.a.Queue(Draft{Account: 1, Draft: 5, To: "no address"}); err == nil || strings.Contains(err.Error(), "on its way") {
+		if _, err := env.a.Queue(compose.Draft{Account: 1, Draft: 5, To: "no address"}); err == nil || strings.Contains(err.Error(), "on its way") {
 			t.Fatal("a bad mail must fail at once:", err)
 		}
 	}
@@ -51,12 +52,12 @@ func TestOutbox(t *testing.T) {
 		t.Error("the mail is already out")
 	}
 	contacts, err := env.a.Contacts()
-	if err != nil || !slices.Equal(contacts, []Contact{{"Ben Fox", "ben@x.example"}, {"Anna", "anna@y.example"}}) {
+	if err != nil || !slices.Equal(contacts, []compose.Contact{{Name: "Ben Fox", Addr: "ben@x.example"}, {Name: "Anna", Addr: "anna@y.example"}}) {
 		t.Error(contacts, err)
 	}
 
 	// Nobody waits for this one, and the server refuses it. The text goes to the drafts.
-	if _, err = env.a.Queue(Draft{Account: 1, To: "x@bad.example", Subject: "Lost?", Text: "Keep me"}); err != nil {
+	if _, err = env.a.Queue(compose.Draft{Account: 1, To: "x@bad.example", Subject: "Lost?", Text: "Keep me"}); err != nil {
 		t.Fatal(err)
 	}
 	env.a.Flush()
@@ -73,7 +74,7 @@ func TestUnsentMailIsNotLost(t *testing.T) {
 	env, smtp := sendSetup(t)
 	env.scan()
 	offline := New(env.st, noPassword{}, true)
-	draft := Draft{Account: 1, To: "ben@x.example", Subject: "Lost?", Text: "Keep me", Files: []mailbox.File{{Name: "a.txt", Data: []byte("first")}}}
+	draft := compose.Draft{Account: 1, To: "ben@x.example", Subject: "Lost?", Text: "Keep me", Files: []mailbox.File{{Name: "a.txt", Data: []byte("first")}}}
 	if _, err := offline.Queue(draft); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestUnsentMailIsNotLost(t *testing.T) {
 func TestForwardFiles(t *testing.T) {
 	env, smtp := sendSetup(t)
 	env.scan()
-	first := Draft{Account: 1, To: "me@example.com", Subject: "Files", Text: "Two files", Files: []mailbox.File{{Name: "a.txt", Data: []byte("first")}, {Name: "b.txt", Data: []byte("second")}}}
+	first := compose.Draft{Account: 1, To: "me@example.com", Subject: "Files", Text: "Two files", Files: []mailbox.File{{Name: "a.txt", Data: []byte("first")}, {Name: "b.txt", Data: []byte("second")}}}
 	if _, err := env.a.Send(first); err != nil {
 		t.Fatal(err)
 	}
@@ -103,14 +104,14 @@ func TestForwardFiles(t *testing.T) {
 	if err != nil || len(found.Items) != 1 {
 		t.Fatal(found, err)
 	}
-	if _, err := env.a.Send(Draft{Account: 1, To: "ben@x.example", Subject: "Fwd: Files", Text: "See", Forward: found.Items[0].ID, Take: []int{1}}); err != nil {
+	if _, err := env.a.Send(compose.Draft{Account: 1, To: "ben@x.example", Subject: "Fwd: Files", Text: "See", Forward: found.Items[0].ID, Take: []int{1}}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := smtp.Got()
 	if mark := got[1]; !strings.Contains(mark, "b.txt") || strings.Contains(mark, "a.txt") || strings.Contains(mark, "In-Reply-To") {
 		t.Error(mark)
 	}
-	if _, err := env.a.Send(Draft{Account: 1, To: "ben@x.example", Forward: found.Items[0].ID, Take: []int{7}}); err == nil {
+	if _, err := env.a.Send(compose.Draft{Account: 1, To: "ben@x.example", Forward: found.Items[0].ID, Take: []int{7}}); err == nil {
 		t.Error("a missing file must stop the mail")
 	}
 }

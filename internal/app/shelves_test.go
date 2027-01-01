@@ -10,7 +10,9 @@ import (
 	"github.com/emersion/go-imap/v2"
 
 	"github.com/403-html/sheaf/internal/demo"
+	"github.com/403-html/sheaf/internal/groups"
 	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/shelves"
 	"github.com/403-html/sheaf/internal/store"
 )
 
@@ -24,11 +26,11 @@ func TestShelve(t *testing.T) {
 	}
 	gone := func(name string, want bool) {
 		t.Helper()
-		account, err := env.a.account(1)
+		account, err := env.a.Account(1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		session, release, err := env.a.lease(account)
+		session, release, err := env.a.Lease(account)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,18 +58,18 @@ func TestShelve(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.scan()
-	shelves, err := env.a.Shelves()
-	shelves = slices.DeleteFunc(shelves, func(shelf Shelf) bool { return shelf.Group == "" || len(shelf.Places) == 0 })
-	if err != nil || len(shelves) != 1 || shelves[0].Group != "Bank" || shelves[0].Places[""] != 2 || shelves[0].Places["Mix"] != 1 || len(shelves[0].Places) != 4 {
-		t.Fatal(shelves, err)
+	shelfList, err := env.a.Shelves()
+	shelfList = slices.DeleteFunc(shelfList, func(shelf shelves.Shelf) bool { return shelf.Group == "" || len(shelf.Places) == 0 })
+	if err != nil || len(shelfList) != 1 || shelfList[0].Group != "Bank" || shelfList[0].Places[""] != 2 || shelfList[0].Places["Mix"] != 1 || len(shelfList[0].Places) != 4 {
+		t.Fatal(shelfList, err)
 	}
-	for _, bad := range [][]Shelving{nil, {{1, "Nope", "X"}}, {{1, "Bank", " "}}, {{1, "Bank", "a/b"}}, {{1, "Bank", "INBOX"}}, {{1, "Bank", "Sent"}}, {{1, "Bank", "Bank"}, {9, "HR", "Work"}}} {
+	for _, bad := range [][]shelves.Shelving{nil, {{Account: 1, Group: "Nope", Folder: "X"}}, {{Account: 1, Group: "Bank", Folder: " "}}, {{Account: 1, Group: "Bank", Folder: "a/b"}}, {{Account: 1, Group: "Bank", Folder: "INBOX"}}, {{Account: 1, Group: "Bank", Folder: "Sent"}}, {{Account: 1, Group: "Bank", Folder: "Bank"}, {Account: 9, Group: "HR", Folder: "Work"}}} {
 		if result, err := env.a.Shelve(bad, true); err == nil {
 			t.Fatal("no error", bad, result)
 		}
 	}
 	env.count("work", "INBOX", 3)
-	oneResult, err := env.a.Shelve([]Shelving{{1, "Bank", "Bank"}}, true)
+	oneResult, err := env.a.Shelve([]shelves.Shelving{{Account: 1, Group: "Bank", Folder: "Bank"}}, true)
 	if err != nil || oneResult.Filed != 6 || oneResult.Folders != 5 || len(oneResult.Errors) > 0 {
 		t.Fatal(oneResult, err)
 	}
@@ -79,12 +81,12 @@ func TestShelve(t *testing.T) {
 	// The mail is still in its group. A second run moves only new mail.
 	put("", shop, "Six")
 	env.scan()
-	shelves, err = env.a.Shelves()
-	shelves = slices.DeleteFunc(shelves, func(shelf Shelf) bool { return shelf.Group == "" || len(shelf.Places) == 0 })
-	if err != nil || len(shelves) != 1 || shelves[0].Places["Bank"] != 5 || shelves[0].Places[""] != 1 {
-		t.Fatal(shelves, err)
+	shelfList, err = env.a.Shelves()
+	shelfList = slices.DeleteFunc(shelfList, func(shelf shelves.Shelf) bool { return shelf.Group == "" || len(shelf.Places) == 0 })
+	if err != nil || len(shelfList) != 1 || shelfList[0].Places["Bank"] != 5 || shelfList[0].Places[""] != 1 {
+		t.Fatal(shelfList, err)
 	}
-	if result, err := env.a.Shelve([]Shelving{{1, "Bank", "Bank"}}, true); err != nil || result.Filed != 1 || result.Folders != 0 {
+	if result, err := env.a.Shelve([]shelves.Shelving{{Account: 1, Group: "Bank", Folder: "Bank"}}, true); err != nil || result.Filed != 1 || result.Folders != 0 {
 		t.Fatal(result, err)
 	}
 	// The undo log puts all back, also in a folder that is gone.
@@ -112,8 +114,8 @@ func TestShelveGmail(t *testing.T) {
 	env.send("work", "Shop <news@shop.example>", "Order %d", 3)
 	env.send("work", "Ola <ola@home.example>", "Lunch %d", 1)
 	env.scan()
-	account, _ := env.a.account(1)
-	session, release, err := env.a.lease(account)
+	account, _ := env.a.Account(1)
+	session, release, err := env.a.Lease(account)
 	if err != nil || !session.Gmail() {
 		t.Fatal(err)
 	}
@@ -130,24 +132,24 @@ func TestShelveGmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.scan()
-	result, err := env.a.Shelve([]Shelving{{1, "Bank", "Money"}}, true)
+	result, err := env.a.Shelve([]shelves.Shelving{{Account: 1, Group: "Bank", Folder: "Money"}}, true)
 	if err != nil || result.Filed != 4 || result.Folders != 3 || len(result.Errors) > 0 {
 		t.Fatal(result, err)
 	}
 	env.count("work", "INBOX", 2)
 	env.count("work", "Money", 3)
 	env.scan()
-	shelves, _ := env.a.Shelves()
-	shelves = slices.DeleteFunc(shelves, func(shelf Shelf) bool { return shelf.Group == "" })
-	for _, first := range shelves {
+	shelfList, _ := env.a.Shelves()
+	shelfList = slices.DeleteFunc(shelfList, func(shelf shelves.Shelf) bool { return shelf.Group == "" })
+	for _, first := range shelfList {
 		if want := map[bool]int{true: 3}[first.Account == 1 && first.Group == "Bank"]; first.Places["Money"] != want || first.Places[""] != 0 {
 			t.Error("the labels are known:", first)
 		}
 	}
-	if len(shelves) < 6 || len(shelves)%2 != 0 {
-		t.Error("each account has each group:", shelves)
+	if len(shelfList) < 6 || len(shelfList)%2 != 0 {
+		t.Error("each account has each group:", shelfList)
 	}
-	if oneResult, err := env.a.Shelve([]Shelving{{1, "Bank", "Money"}}, true); err != nil || oneResult.Filed != 0 {
+	if oneResult, err := env.a.Shelve([]shelves.Shelving{{Account: 1, Group: "Bank", Folder: "Money"}}, true); err != nil || oneResult.Filed != 0 {
 		t.Error("the second time has no work:", oneResult, err)
 	}
 	env.count("work", "Money", 3)
@@ -178,7 +180,7 @@ func TestFileNewMail(t *testing.T) {
 	if _, err := makeFolder(env.a, FolderEdit{1, "", "Sorted"}); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := env.a.Shelve([]Shelving{{1, "Bank", "Money"}, {1, "HR", "Work"}}, false); err != nil || result.Filed != 2 {
+	if result, err := env.a.Shelve([]shelves.Shelving{{Account: 1, Group: "Bank", Folder: "Money"}, {Account: 1, Group: "HR", Folder: "Work"}}, false); err != nil || result.Filed != 2 {
 		t.Fatal(result, err)
 	}
 	if err := env.srv.Deliver("work", demo.Mail{Folder: "Sorted", From: "news@shop.example", Subject: "Order 8"}); err != nil {
@@ -214,7 +216,7 @@ func TestFileNewMail(t *testing.T) {
 func TestShelveOwnMail(t *testing.T) {
 	env := setup(t, imap.CapMove, imap.CapUIDPlus)
 	env.scan()
-	account, _ := env.a.account(1)
+	account, _ := env.a.Account(1)
 	own := "me@demo.example"
 	account.FromAddr = own
 	if err := env.st.SetSending(account); err != nil {
@@ -232,14 +234,14 @@ func TestShelveOwnMail(t *testing.T) {
 	state, _ := env.a.State()
 	people := 0
 	for _, row := range state.Rows {
-		if row.Group == People && !row.Mine {
+		if row.Group == groups.People && !row.Mine {
 			people += row.Counts[1]
 		}
 	}
 	if people != 0 {
 		t.Error("own mail is no person:", people)
 	}
-	if result, err := env.a.Shelve([]Shelving{{1, "sent", ""}, {1, "HR", "Work"}}, false); err != nil || result.Filed != 1 {
+	if result, err := env.a.Shelve([]shelves.Shelving{{Account: 1, Group: "sent", Folder: ""}, {Account: 1, Group: "HR", Folder: "Work"}}, false); err != nil || result.Filed != 1 {
 		t.Fatal(result, err)
 	}
 	env.count("work", "Sent", 1)

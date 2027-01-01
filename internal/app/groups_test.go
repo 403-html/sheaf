@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/groups"
+	"github.com/403-html/sheaf/internal/rules"
 	"github.com/403-html/sheaf/internal/store"
 )
 
@@ -11,11 +13,11 @@ func TestOwnGroups(t *testing.T) {
 	env := setup(t)
 	env.send("work", bot, "Report number %d is ready", 4)
 	env.scan()
-	name, err := env.a.SaveGroup(GroupEdit{Title: "  Family  trip ", Icon: "g-plane"})
+	name, err := env.a.SaveGroup(rules.GroupEdit{Title: "  Family  trip ", Icon: "g-plane"})
 	if err != nil || name != "own1" {
 		t.Fatal(name, err)
 	}
-	for _, edit := range []GroupEdit{{}, {Title: "family trip"}, {Title: "x", Icon: "<b>"}, {Name: "own7", Title: "x"}, {Name: "People", Title: "x"}, {Title: "0123456789012345678901234567890"}} {
+	for _, edit := range []rules.GroupEdit{{}, {Title: "family trip"}, {Title: "x", Icon: "<b>"}, {Name: "own7", Title: "x"}, {Name: "People", Title: "x"}, {Title: "0123456789012345678901234567890"}} {
 		if _, err := env.a.SaveGroup(edit); err == nil {
 			t.Fatal("saved", edit)
 		}
@@ -24,10 +26,10 @@ func TestOwnGroups(t *testing.T) {
 	if err := env.a.SetGroup("bot@x.example", name); err != nil {
 		t.Fatal(err)
 	}
-	if _, row := env.row(Protected); row.Counts[1] != 4 || row.Reasons[0] != name || row.Because[0] != "On your list" {
+	if _, row := env.row(groups.Protected); row.Counts[1] != 4 || row.Reasons[0] != name || row.Because[0] != "On your list" {
 		t.Fatal(*row)
 	}
-	if _, err := env.a.SaveGroup(GroupEdit{Name: name, Title: "Trips"}); err != nil {
+	if _, err := env.a.SaveGroup(rules.GroupEdit{Name: name, Title: "Trips"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.a.SetBuiltin(name, classify.Builtin{Also: []string{"x.example"}}); err != nil {
@@ -38,7 +40,7 @@ func TestOwnGroups(t *testing.T) {
 		t.Fatal(builtin)
 	}
 	// A built-in group can have another name, and the reset of all keeps own groups.
-	if _, err := env.a.SaveGroup(GroupEdit{Name: "HR", Title: "Job"}); err != nil {
+	if _, err := env.a.SaveGroup(rules.GroupEdit{Name: "HR", Title: "Job"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.a.ResetBuiltin(""); err != nil {
@@ -60,7 +62,7 @@ func TestOwnGroups(t *testing.T) {
 	if err := env.st.SetRule(store.Rule{Sender: "a@x.example", Pattern: "**", Action: "keep"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, row := env.row(Protected); row.Counts[1] != 4 {
+	if _, row := env.row(groups.Protected); row.Counts[1] != 4 {
 		t.Fatal(*row)
 	}
 	if err := env.a.RemoveGroup(name); err != nil {
@@ -68,7 +70,7 @@ func TestOwnGroups(t *testing.T) {
 	}
 	rules, _ := env.st.Rules()
 	policy, _ = env.st.Policy()
-	if _, row := env.row(Patterned); row.Counts[1] != 4 || len(rules) != 1 || len(policy) != 0 {
+	if _, row := env.row(groups.Patterned); row.Counts[1] != 4 || len(rules) != 1 || len(policy) != 0 {
 		t.Fatal(*row, rules, policy)
 	}
 }

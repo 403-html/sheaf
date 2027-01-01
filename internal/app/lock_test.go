@@ -8,7 +8,10 @@ import (
 
 	"github.com/403-html/sheaf/internal/classify"
 	"github.com/403-html/sheaf/internal/demo"
+	"github.com/403-html/sheaf/internal/groups"
+	"github.com/403-html/sheaf/internal/moves"
 	"github.com/403-html/sheaf/internal/pattern"
+	"github.com/403-html/sheaf/internal/rules"
 	"github.com/403-html/sheaf/internal/store"
 )
 
@@ -18,7 +21,7 @@ func TestLock(t *testing.T) {
 	env := setup(t, imap.CapMove, imap.CapUIDPlus)
 	env.send("work", from, "Statement number %d is ready", 4)
 	env.scan()
-	_, row := env.row(Patterned)
+	_, row := env.row(groups.Patterned)
 	if row.Locked != 4 || !slices.Equal(row.Locks, []string{"Bank"}) || !slices.Equal(row.LockedBy, []string{"mbank.pl"}) {
 		t.Fatal(row.Locked, row.Locks, row.LockedBy)
 	}
@@ -42,15 +45,15 @@ func TestLock(t *testing.T) {
 	if err := env.a.SetBuiltin("Bank", classify.Builtin{Auto: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, oneRow := env.row(Protected); oneRow.Counts[1] != 4 || oneRow.Reasons[0] != "Bank" {
+	if _, oneRow := env.row(groups.Protected); oneRow.Counts[1] != 4 || oneRow.Reasons[0] != "Bank" {
 		t.Fatal(*oneRow)
 	}
 	if err := env.a.ResetBuiltin("Bank"); err != nil {
 		t.Fatal(err)
 	}
 	// A click on the row is a choice. It opens the lock for this sender.
-	state, row := env.row(Patterned)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always", 0}); err != nil || res.Archived != 4 || res.Locked != 0 {
+	state, row := env.row(groups.Patterned)
+	if res, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 1, Action: "always", Seen: 0}); err != nil || res.Archived != 4 || res.Locked != 0 {
 		t.Fatal(res, err)
 	}
 	if policy, _ := env.st.Policy(); !slices.Equal(policy["Bank"].Except, []string{"info@mbank.pl"}) {
@@ -72,27 +75,27 @@ func TestOthersToGroup(t *testing.T) {
 		}
 	}
 	env.scan()
-	_, row := env.row(Patterned)
+	_, row := env.row(groups.Patterned)
 	if row.Pattern != pattern.Others {
 		t.Fatal(row.Pattern)
 	}
 	if err := env.st.SetRule(store.Rule{Sender: addr, Pattern: pattern.Others, Action: "archive"}); err != nil {
 		t.Fatal(err)
 	}
-	rules, _ := env.st.Rules()
-	if view, err := env.a.PreviewEdit(RuleEdit{ID: rules[0].ID, Pattern: pattern.Others, Action: "after:30"}); err != nil || view.Pattern != pattern.Others {
+	ruleList, _ := env.st.Rules()
+	if view, err := env.a.PreviewEdit(rules.RuleEdit{ID: ruleList[0].ID, Pattern: pattern.Others, Action: "after:30"}); err != nil || view.Pattern != pattern.Others {
 		t.Fatal(view, err)
 	}
 	if err := env.a.SetPatternGroup(addr, row.Pattern, "Bank"); err != nil {
 		t.Fatal(err)
 	}
-	if _, oneRow := env.row(Protected); oneRow.Counts[1] != 11 || oneRow.Reasons[0] != "Bank" {
+	if _, oneRow := env.row(groups.Protected); oneRow.Counts[1] != 11 || oneRow.Reasons[0] != "Bank" {
 		t.Fatal(*oneRow)
 	}
 	if err := env.a.SetGroup(addr, "Patterns"); err != nil {
 		t.Fatal(err)
 	}
-	env.row(Patterned)
+	env.row(groups.Patterned)
 }
 
 // One click on a mixed row does not take a login code.
@@ -102,12 +105,12 @@ func TestCodeInRow(t *testing.T) {
 	env.send("work", from, "Your login code is 12345%d", 1)
 	env.send("work", from, "Welcome to the shop, part %d", 1)
 	env.scan()
-	state, row := env.row(Leftover)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "once", 0}); err != nil || res.Archived != 1 || res.Locked != 1 {
+	state, row := env.row(groups.Leftover)
+	if res, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 0, Action: "once", Seen: 0}); err != nil || res.Archived != 1 || res.Locked != 1 {
 		t.Fatal(res, err)
 	}
-	state, row = env.row(Single)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "once", 0}); err != nil || res.Archived != 1 {
+	state, row = env.row(groups.Single)
+	if res, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 0, Action: "once", Seen: 0}); err != nil || res.Archived != 1 {
 		t.Fatal(res, err)
 	}
 }

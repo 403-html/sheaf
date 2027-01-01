@@ -46,8 +46,8 @@ func TestFolderEdit(t *testing.T) {
 	env.scan()
 
 	// The server deletes the mail with its folder, so only an empty folder can go.
-	account, _ := env.a.account(1)
-	session, release, err := env.a.lease(account)
+	account, _ := env.a.Account(1)
+	session, release, err := env.a.Lease(account)
 	if err != nil {
 		t.Fatal(err)
 	}

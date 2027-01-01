@@ -45,7 +45,7 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - A name says what the thing is or does: `selectedMail`, not `m`. Only `i`, `id`, `ok`, `to`, `el`, `tr` and the receivers in Go are shorter than 3 characters.
 - No magic numbers and no repeated texts. Give the value a name that says what it means: `GROUP.SPAM`, not `7`.
 - One function does one job: 60 lines, complexity 15, depth 3 at most. Calculate first, then change the page, the disk or the server in one place.
-- One direction in Go: `web` uses `app`, and `app` uses `store`, `mailbox`, `classify` and `pattern`. Never the other way around.
+- One direction in Go: `web` uses `app`, `app` uses the features, the features use `core`, `core` uses `groups` and the base. A feature does not know another one: `app` connects them. See `docs/development.md`.
 - One direction in the page: features use `core`, and `core` uses `base`. A feature asks another one through `page` in `core/state.js`.
 - No hidden errors. Handle an error, or pass it on.
 - An exception names its rule and says why: `//nolint:mnd // why` in Go, `// eslint-disable-next-line rule -- why` in the page.

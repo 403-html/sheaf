@@ -46,7 +46,17 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 | `internal/classify`             | Suspicious, protected, automated                                                                   |
 | `internal/mailbox`              | IMAP connector                                                                                     |
 | `internal/store`                | SQLite: headers, rules, undo log                                                                   |
-| `internal/app`                  | Scan, decisions, undo                                                                              |
+| `internal/discover`             | Mail servers of an address, and safe requests to public servers                                    |
+| `internal/groups`               | Which mail is in which row and group                                                               |
+| `internal/core`                 | What all features share: connections, lists, moves, the lock                                       |
+| `internal/moves`                | Archive, delete, spam, undo                                                                        |
+| `internal/rules`                | Rules, built-in groups, sweeps                                                                     |
+| `internal/compose`              | Write, send, drafts, unsubscribe                                                                   |
+| `internal/search`               | Lists, folders, search, conversations                                                              |
+| `internal/shelves`              | Groups as folders at the provider                                                                  |
+| `internal/sites`                | Lists of dangerous websites                                                                        |
+| `internal/news`                 | New mail, and what is new since the last visit                                                     |
+| `internal/app`                  | Connects the features: scan, state, accounts                                                       |
 | `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/base/ui.js`, and `/design.html` in the app |
 | `internal/update`, `updates.go` | New versions: signature, check, download                                                           |
 | `internal/demo`                 | Made-up mail on a local IMAP server                                                                |
@@ -55,6 +65,28 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 | `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                               |
 
 After a change in `go.mod`, run `tools/licenses`. It collects the licenses of the libraries again.
+
+## The engine
+
+Each package uses only the packages below it. `.golangci.yml` checks this.
+
+```text
+web          answers the calls of the page
+   |
+app          connects the features, and does what needs more than one of them
+   |
+moves  rules  compose  search  shelves  sites  news        one package for each feature
+   |
+core         connections, lists, moves, the lock
+   |
+groups       rows and groups, without a server or a database
+   |
+classify  pattern  store  mailbox  discover  memo          the base
+```
+
+A feature does not import another feature. It is a type that holds the shared `*core.Core`, for example `rules.Rules`. `app.App` holds all of them, so `App` has all their methods.
+
+One task at a time changes mail: it calls `Begin`. A method with `Step` in its name runs inside of such a task.
 
 ## The page
 

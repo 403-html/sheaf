@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"github.com/403-html/sheaf/internal/app"
+	"github.com/403-html/sheaf/internal/compose"
+	"github.com/403-html/sheaf/internal/core"
+	"github.com/403-html/sheaf/internal/groups"
 	"github.com/403-html/sheaf/internal/mailbox"
 )
 
@@ -105,8 +108,8 @@ func safeHeaders(w http.ResponseWriter) {
 }
 
 // unsafe mail gets no links, no remote images and no file downloads.
-func unsafe(item *app.Item) bool {
-	return item.Group == app.Suspicious || item.Group == app.Spam || item.Warn != ""
+func unsafe(item *core.Item) bool {
+	return item.Group == groups.Suspicious || item.Group == groups.Spam || item.Warn != ""
 }
 
 // mailPage serves mail HTML in a sandbox: no scripts, no forms, no app access.
@@ -126,7 +129,7 @@ func mailPage(w http.ResponseWriter, text string, suspicious, images bool) {
 }
 
 // printPage is one mail on paper. Only the script with the key of this answer runs, so a mail cannot run its own.
-func printPage(w http.ResponseWriter, item *app.Item, body *mailbox.Body, lang string, images bool) {
+func printPage(w http.ResponseWriter, item *core.Item, body *mailbox.Body, lang string, images bool) {
 	img, key, escape := "data:", rand.Text(), html.EscapeString
 	if images {
 		img += " https:"
@@ -174,10 +177,10 @@ func plainLang(text string) string {
 }
 
 // written takes a mail with files: one JSON part "mail", then the files.
-func written[T any](mux *http.ServeMux, path string, work func(app.Draft) (T, error)) {
+func written[T any](mux *http.ServeMux, path string, work func(compose.Draft) (T, error)) {
 	mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxDraft)
-		draft := app.Draft{}
+		draft := compose.Draft{}
 		parts, err := r.MultipartReader()
 		for err == nil {
 			var part *multipart.Part

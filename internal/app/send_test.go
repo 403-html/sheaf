@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,9 +11,14 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 
-	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/compose"
+	"github.com/403-html/sheaf/internal/core"
 	"github.com/403-html/sheaf/internal/demo"
+	"github.com/403-html/sheaf/internal/groups"
 	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/moves"
+	"github.com/403-html/sheaf/internal/rules"
+	"github.com/403-html/sheaf/internal/search"
 	"github.com/403-html/sheaf/internal/store"
 )
 
@@ -39,8 +43,8 @@ func TestSendReply(t *testing.T) {
 	env, smtp := sendSetup(t)
 	env.send("work", "Anna <anna@y.example>", "Plan %d", 1)
 	env.scan()
-	found, _ := env.a.List(Filter{Limit: 1})
-	draft := Draft{Account: 1, To: "Anna <anna@y.example>; ben@y.example", Bcc: "hidden@y.example", Subject: "Re: Plan\r\nBcc: evil@y.example", Text: "Zażółć\n.\nend", ReplyTo: found.Items[0].ID}
+	found, _ := env.a.List(search.Filter{Limit: 1})
+	draft := compose.Draft{Account: 1, To: "Anna <anna@y.example>; ben@y.example", Bcc: "hidden@y.example", Subject: "Re: Plan\r\nBcc: evil@y.example", Text: "Zażółć\n.\nend", ReplyTo: found.Items[0].ID}
 	res, err := env.a.Send(draft)
 	if err != nil || res.Note != "" {
 		t.Fatal(res, err)
@@ -175,51 +179,6 @@ func TestUnsubscribe(t *testing.T) {
 	}
 }
 
-func TestOneClick(t *testing.T) {
-	posts := 0
-	web := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { posts++ }))
-	defer web.Close()
-	// The test certificate is not trusted, so the request must fail.
-	if err := oneClick(web.URL, true); err == nil || posts != 0 {
-		t.Fatal("an untrusted certificate must stop the request")
-	}
-	if err := oneClick(web.URL, false); err == nil || !strings.Contains(err.Error(), "public internet") {
-		t.Fatal(err)
-	}
-}
-
-func TestUnsubMethod(t *testing.T) {
-	for _, test := range []struct {
-		h      string
-		post   bool
-		group  int
-		pass   bool
-		method string
-		risky  bool
-	}{
-		{"<mailto:a@b.c>, <https://b.c/x>", true, Patterned, false, "post", false},
-		{"<mailto:a@b.c>, <https://b.c/x>", false, Patterned, false, "mail", false},
-		{"<http://b.c/x>", true, Patterned, false, "link", false},
-		{"<https://b.c/x>", true, Spam, false, "post", true},
-		{"<https://b.c/x>", true, Spam, true, "post", false},
-		{"<javascript:alert(1)>", true, Patterned, false, "", false},
-		{"<https://b.c/x>", true, Suspicious, true, "", false},
-	} {
-		unsub := unsubOf(&classify.Msg{Unsub: test.h, UnsubPost: test.post, AuthPass: test.pass}, test.group)
-		if unsub == nil && test.method != "" || unsub != nil && (unsub.Method != test.method || unsub.Risky != test.risky) {
-			t.Errorf("%+v: %+v", test, unsub)
-		}
-	}
-}
-
-func TestPublicAddress(t *testing.T) {
-	for address, want := range map[string]bool{"8.8.8.8": true, "127.0.0.1": false, "10.0.0.1": false, "169.254.169.254": false, "::1": false, "100.64.0.1": false, "::ffff:192.168.0.1": false} {
-		if public(net.ParseIP(address)) != want {
-			t.Error(address)
-		}
-	}
-}
-
 // A bad outgoing server must not block reading.
 func TestAddAccountNote(t *testing.T) {
 	env, smtp := sendSetup(t)
@@ -250,7 +209,7 @@ func TestDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.scan()
-	found, err := env.a.List(Filter{Limit: 100})
+	found, err := env.a.List(search.Filter{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +263,7 @@ func TestSortByHand(t *testing.T) {
 		}
 	}
 	env.scan()
-	if _, row := env.row(People); row.Counts[1] != 4 {
+	if _, row := env.row(groups.People); row.Counts[1] != 4 {
 		t.Fatal(row.Counts)
 	}
 	preview, err := env.a.PreviewPattern("mia@shop.example", "", "**", 0)
@@ -324,7 +283,7 @@ func TestSortByHand(t *testing.T) {
 	for _, test := range []struct {
 		to    string
 		group int
-	}{{"Bank", Protected}, {"Suspicious", Suspicious}, {"People", People}, {"School", Protected}, {"Patterns", Single}} {
+	}{{"Bank", groups.Protected}, {"Suspicious", groups.Suspicious}, {"People", groups.People}, {"School", groups.Protected}, {"Patterns", groups.Single}} {
 		if err := env.a.SetGroup("mia@shop.example", test.to); err != nil {
 			t.Fatal(test, err)
 		}
@@ -354,14 +313,14 @@ func TestSuspiciousChoices(t *testing.T) {
 	env.send("work", "PayPal <x@paypa1.com>", "Hello %d", 3)
 	env.send("work", "GitHub <y@githud.com>", "Hi %d", 2)
 	env.scan()
-	state, row := env.row(Suspicious)
+	state, row := env.row(groups.Suspicious)
 	for _, bad := range []string{"once", "always", "keep"} {
-		if _, err := env.a.Decide(Request{state.Rev, row.Key, 0, bad, 0}); err == nil {
+		if _, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 0, Action: bad, Seen: 0}); err == nil {
 			t.Fatal(bad)
 		}
 	}
 	first := row.Counts[1]
-	if res := env.decide(Suspicious, 0, "trash"); res.Deleted != first || res.Archived+res.Spam+res.Skipped != 0 {
+	if res := env.decide(groups.Suspicious, 0, "trash"); res.Deleted != first || res.Archived+res.Spam+res.Skipped != 0 {
 		t.Fatal(res)
 	}
 	env.count("work", "Trash", first)
@@ -380,7 +339,7 @@ func TestSuspiciousChoices(t *testing.T) {
 	if err := env.a.SetGroup("x@paypa1.com", "People"); err != nil {
 		t.Fatal(err)
 	}
-	if _, oneRow := env.row(People); oneRow.Counts[1] != 3 {
+	if _, oneRow := env.row(groups.People); oneRow.Counts[1] != 3 {
 		t.Fatal(oneRow.Counts)
 	}
 }
@@ -404,7 +363,7 @@ func TestSweep(t *testing.T) {
 	env.scan()
 	see := func(field, sender, name, pat string, want int) {
 		t.Helper()
-		preview, err := env.a.PreviewSweep(SweepDraft{Field: field, Sender: sender, Name: name, Pattern: pat})
+		preview, err := env.a.PreviewSweep(rules.SweepDraft{Field: field, Sender: sender, Name: name, Pattern: pat})
 		if err != nil || preview.Count != want || preview.Total != 5 {
 			t.Fatal(field, preview, err)
 		}
@@ -415,12 +374,12 @@ func TestSweep(t *testing.T) {
 	see("sender", "anna@y.example", "", "**", 1)    // but her address can be named
 	see("any", "", "", "cheap pills today", 2)
 	see("any", "", "", "**", 0)
-	for _, bad := range []SweepDraft{{Field: "any", Pattern: "**"}, {Field: "name", Pattern: "**"}, {Field: "x", Sender: "a@b.c", Pattern: "**"}} {
+	for _, bad := range []rules.SweepDraft{{Field: "any", Pattern: "**"}, {Field: "name", Pattern: "**"}, {Field: "x", Sender: "a@b.c", Pattern: "**"}} {
 		if _, err := env.a.MakeSweep(bad); err == nil {
 			t.Fatal(bad)
 		}
 	}
-	if result, err := env.a.MakeSweep(SweepDraft{Field: "name", Name: "Lucky", Pattern: "**"}); err != nil || result.Deleted != 2 || len(result.Errors) > 0 {
+	if result, err := env.a.MakeSweep(rules.SweepDraft{Field: "name", Name: "Lucky", Pattern: "**"}); err != nil || result.Deleted != 2 || len(result.Errors) > 0 {
 		t.Fatal(result, err)
 	}
 	env.count("work", "Trash", 2)
@@ -439,8 +398,8 @@ func TestSweep(t *testing.T) {
 	}
 	env.count("work", "Spam", 5)
 	env.count("work", "INBOX", 3)
-	state, row := env.row(Spam)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "trash", 0}); err != nil || res.Deleted == 0 {
+	state, row := env.row(groups.Spam)
+	if res, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 0, Action: "trash", Seen: 0}); err != nil || res.Deleted == 0 {
 		t.Fatal(res, err)
 	}
 	if err := env.a.DeleteSweep(state.Sweeps[0].ID); err != nil {
@@ -468,19 +427,19 @@ func TestScanInParts(t *testing.T) {
 			if err != nil || len(parts) == 0 {
 				t.Fatal(parts, err)
 			}
-			if found, err := env.a.List(Filter{Limit: 1}); err != nil || found.Total != 3001 {
+			if found, err := env.a.List(search.Filter{Limit: 1}); err != nil || found.Total != 3001 {
 				t.Fatal(found, err)
 			}
 			return
 		default:
 		}
-		oneFound, err := env.a.List(Filter{Query: "build", Limit: 1})
+		oneFound, err := env.a.List(search.Filter{Query: "build", Limit: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if oneFound.Total > 0 && oneFound.Total < 3001 {
 			parts[oneFound.Total] = true
-			if found, err := env.a.List(Filter{Query: "newest", Limit: 1}); len(oneFound.Keys) == 0 || oneFound.Total%200 != 0 || err != nil || found.Total != 1 {
+			if found, err := env.a.List(search.Filter{Query: "newest", Limit: 1}); len(oneFound.Keys) == 0 || oneFound.Total%200 != 0 || err != nil || found.Total != 1 {
 				t.Fatal(oneFound.Total, found, err)
 			}
 		}
@@ -492,12 +451,12 @@ func TestDraft(t *testing.T) {
 	env, smtp := sendSetup(t)
 	env.scan()
 	file := []byte(strings.Repeat("\x00\xffbinary\r\n.\r\n", 9000))
-	draft := Draft{Account: 1, Bcc: "Zoë <hidden@x.example>", Subject: "Zażółć", Text: "Half", Files: []mailbox.File{{Name: "Żółw 1.pdf", Data: file}, {Name: "note.eml", Data: []byte("x")}}}
+	draft := compose.Draft{Account: 1, Bcc: "Zoë <hidden@x.example>", Subject: "Zażółć", Text: "Half", Files: []mailbox.File{{Name: "Żółw 1.pdf", Data: file}, {Name: "note.eml", Data: []byte("x")}}}
 	saved, err := env.a.SaveDraft(draft)
 	if err != nil || saved.Note != "" {
 		t.Fatal(saved, err)
 	}
-	open := func() (*Item, *mailbox.Body) {
+	open := func() (*core.Item, *mailbox.Body) {
 		t.Helper()
 		env.count("work", "Drafts", 1)
 		found, err := env.a.Folder(1, "Drafts", "", 0)
@@ -515,15 +474,15 @@ func TestDraft(t *testing.T) {
 		t.Fatal("a save must name the new draft", saved.Draft, oneItem.ID)
 	}
 	// Some servers do not tell the UID. Then the Message-ID finds the draft.
-	env.a.reader.mu.Lock()
-	err = env.a.use(1, func(session *mailbox.Session) error {
+	env.a.Reader.Mu.Lock()
+	err = env.a.Use(1, func(session *mailbox.Session) error {
 		valid, uid, err := session.Locate("Drafts", oneBody.MessageID)
-		if valid != oneItem.msg.UIDValidity || uid != oneItem.msg.UID || uid == 0 {
-			t.Error("not found", valid, uid, oneItem.msg.UID)
+		if valid != oneItem.Msg.UIDValidity || uid != oneItem.Msg.UID || uid == 0 {
+			t.Error("not found", valid, uid, oneItem.Msg.UID)
 		}
 		return err
 	})
-	env.a.reader.mu.Unlock()
+	env.a.Reader.Mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +490,7 @@ func TestDraft(t *testing.T) {
 		t.Fatal(oneItem, oneBody.Text, oneBody.Bcc, len(oneBody.Files))
 	}
 	// The next copy keeps one file and adds one. The old copy goes to the trash.
-	draft = Draft{Account: 1, Draft: oneItem.ID, Keep: []int{0}, To: "a@x.example", Bcc: "hidden@x.example", Subject: "Done", Text: "Full", Files: []mailbox.File{{Name: "b.txt", Data: []byte("b")}}}
+	draft = compose.Draft{Account: 1, Draft: oneItem.ID, Keep: []int{0}, To: "a@x.example", Bcc: "hidden@x.example", Subject: "Done", Text: "Full", Files: []mailbox.File{{Name: "b.txt", Data: []byte("b")}}}
 	if _, err := env.a.SaveDraft(draft); err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +500,7 @@ func TestDraft(t *testing.T) {
 		t.Fatal(oneBody.Files)
 	}
 	draft.Draft, draft.Keep, draft.Files = oneItem.ID, []int{0, 1}, nil
-	for _, bad := range []Draft{{Account: 1, Draft: oneItem.ID, Keep: []int{5}}, {Account: 2, Draft: oneItem.ID}, {Account: 1, Files: []mailbox.File{{Data: make([]byte, 20<<20+1)}}}} {
+	for _, bad := range []compose.Draft{{Account: 1, Draft: oneItem.ID, Keep: []int{5}}, {Account: 2, Draft: oneItem.ID}, {Account: 1, Files: []mailbox.File{{Data: make([]byte, 20<<20+1)}}}} {
 		if _, err := env.a.SaveDraft(bad); err == nil {
 			t.Fatal(bad.Draft, bad.Keep)
 		}
@@ -574,19 +533,19 @@ func TestReplyDraftKeepsThread(t *testing.T) {
 	env, smtp := sendSetup(t)
 	env.send("work", "Anna <anna@x.example>", "Lunch %d?", 1)
 	env.scan()
-	found, _ := env.a.List(Filter{Limit: 1})
+	found, _ := env.a.List(search.Filter{Limit: 1})
 	_, body, err := env.a.Read(found.Items[0].ID)
 	if err != nil || body.MessageID == "" {
 		t.Fatal(body, err)
 	}
-	if _, err := env.a.SaveDraft(Draft{Account: 1, ReplyTo: found.Items[0].ID, To: "anna@x.example", Subject: "Re: Lunch", Text: "Yes"}); err != nil {
+	if _, err := env.a.SaveDraft(compose.Draft{Account: 1, ReplyTo: found.Items[0].ID, To: "anna@x.example", Subject: "Re: Lunch", Text: "Yes"}); err != nil {
 		t.Fatal(err)
 	}
 	oneFound, err := env.a.Folder(1, "Drafts", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.a.Send(Draft{Account: 1, Draft: oneFound.Items[0].ID, To: "anna@x.example", Subject: "Re: Lunch", Text: "Yes!"}); err != nil {
+	if _, err := env.a.Send(compose.Draft{Account: 1, Draft: oneFound.Items[0].ID, To: "anna@x.example", Subject: "Re: Lunch", Text: "Yes!"}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := smtp.Got()

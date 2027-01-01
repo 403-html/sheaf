@@ -10,7 +10,14 @@ import (
 
 	"github.com/403-html/sheaf/internal/app"
 	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/compose"
+	"github.com/403-html/sheaf/internal/core"
+	"github.com/403-html/sheaf/internal/discover"
 	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/moves"
+	"github.com/403-html/sheaf/internal/rules"
+	"github.com/403-html/sheaf/internal/search"
+	"github.com/403-html/sheaf/internal/shelves"
 	"github.com/403-html/sheaf/internal/store"
 )
 
@@ -54,14 +61,14 @@ func (p *pageAPI) state(r *http.Request) any {
 	return info
 }
 
-func filterOf(r *http.Request) app.Filter {
+func filterOf(r *http.Request) search.Filter {
 	values := r.URL.Query()
 	number := func(key string) int { value, _ := strconv.Atoi(values.Get(key)); return max(value, 0) }
-	return app.Filter{Account: int64(number("account")), Group: number("group"), Key: values.Get("key"), Folder: values.Get("folder"), Query: values.Get("q"),
+	return search.Filter{Account: int64(number("account")), Group: number("group"), Key: values.Get("key"), Folder: values.Get("folder"), Query: values.Get("q"),
 		Unread: values.Has("unread"), Starred: values.Has("starred"), Near: values.Has("near"), Offset: number("offset"), Limit: min(number("limit"), maxPage), Sort: values.Get("sort"), Asc: values.Has("asc")}
 }
 
-func (p *pageAPI) mail(w http.ResponseWriter, r *http.Request) (*app.Item, *mailbox.Body, bool) {
+func (p *pageAPI) mail(w http.ResponseWriter, r *http.Request) (*core.Item, *mailbox.Body, bool) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	item, body, err := p.engine.Read(id)
 	if err != nil {
@@ -71,7 +78,7 @@ func (p *pageAPI) mail(w http.ResponseWriter, r *http.Request) (*app.Item, *mail
 }
 
 // blocked is true for a mail that gets no links and no files.
-func (p *pageAPI) blocked(item *app.Item, body *mailbox.Body) bool {
+func (p *pageAPI) blocked(item *core.Item, body *mailbox.Body) bool {
 	bad, _ := p.engine.BadSites(item, body)
 	return unsafe(item) || len(bad) > 0
 }
@@ -133,8 +140,8 @@ func (p *pageAPI) mails(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/mail/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if item, body, ok := p.mail(w, r); ok {
 			bad, odd := p.engine.BadSites(item, body)
-			reply(w, map[string]any{"text": body.Text, "html": body.HTML != "", "files": body.Files, "replyTo": body.ReplyTo, "to": body.To, "cc": body.Cc, "bcc": body.Bcc, "unsub": app.UnsubFor(item, body),
-				"size": body.Size, "origin": body.Origin, "away": app.AnswersAway(item, body), "bad": bad, "odd": odd}, nil)
+			reply(w, map[string]any{"text": body.Text, "html": body.HTML != "", "files": body.Files, "replyTo": body.ReplyTo, "to": body.To, "cc": body.Cc, "bcc": body.Bcc, "unsub": compose.UnsubFor(item, body),
+				"size": body.Size, "origin": body.Origin, "away": core.AnswersAway(item, body), "bad": bad, "odd": odd}, nil)
 		}
 	})
 	mux.HandleFunc("GET /api/mail/{id}/source", func(w http.ResponseWriter, r *http.Request) {
@@ -230,10 +237,10 @@ func (p *pageAPI) moves(mux *http.ServeMux) {
 	}) (any, error) {
 		return true, p.engine.SetFlag(request.IDs, request.Seen, request.On)
 	})
-	post(mux, "read/all", func(filter app.Filter) (any, error) { return p.engine.ReadAll(filter) })
-	post(mux, "decide", func(request app.Request) (any, error) { return p.engine.Decide(request) })
-	post(mux, "log/count", func(request app.OldLog) (any, error) { return p.engine.CountLog(request) })
-	post(mux, "log/clean", func(request app.OldLog) (any, error) { return p.engine.CleanLog(request) })
+	post(mux, "read/all", func(filter search.Filter) (any, error) { return p.engine.ReadAll(filter) })
+	post(mux, "decide", func(request moves.Request) (any, error) { return p.engine.Decide(request) })
+	post(mux, "log/count", func(request moves.OldLog) (any, error) { return p.engine.CountLog(request) })
+	post(mux, "log/clean", func(request moves.OldLog) (any, error) { return p.engine.CleanLog(request) })
 	post(mux, "undo", func(request struct{ ID int64 }) (any, error) {
 		count, miss, err := p.engine.Undo(request.ID)
 		return map[string]int{"restored": count, "missing": miss}, err
@@ -271,13 +278,13 @@ func (p *pageAPI) rules(mux *http.ServeMux) {
 	post(mux, "pattern/make", func(request draft) (any, error) {
 		return p.engine.MakePattern(request.Sender, request.Pattern, request.Action, request.Account)
 	})
-	post(mux, "sweep/preview", func(draft app.SweepDraft) (any, error) { return p.engine.PreviewSweep(draft) })
-	post(mux, "sweep/make", func(draft app.SweepDraft) (any, error) { return p.engine.MakeSweep(draft) })
+	post(mux, "sweep/preview", func(draft rules.SweepDraft) (any, error) { return p.engine.PreviewSweep(draft) })
+	post(mux, "sweep/make", func(draft rules.SweepDraft) (any, error) { return p.engine.MakeSweep(draft) })
 	post(mux, "sweep/remove", func(request struct{ ID int64 }) (any, error) { return true, p.engine.DeleteSweep(request.ID) })
-	post(mux, "rule/make", func(timed app.Timed) (any, error) { return p.engine.MakeTimed(timed) })
-	post(mux, "rule/edit/preview", func(edit app.RuleEdit) (any, error) { return p.engine.PreviewEdit(edit) })
-	post(mux, "rule/edit", func(edit app.RuleEdit) (any, error) { return p.engine.EditRule(edit) })
-	post(mux, "rule/swap", func(swap app.Swap) (any, error) { return p.engine.SwapRule(swap) })
+	post(mux, "rule/make", func(timed rules.Timed) (any, error) { return p.engine.MakeTimed(timed) })
+	post(mux, "rule/edit/preview", func(edit rules.RuleEdit) (any, error) { return p.engine.PreviewEdit(edit) })
+	post(mux, "rule/edit", func(edit rules.RuleEdit) (any, error) { return p.engine.EditRule(edit) })
+	post(mux, "rule/swap", func(swap rules.Swap) (any, error) { return p.engine.SwapRule(swap) })
 	post(mux, "rule/all", func(request struct{ ID int64 }) (any, error) { return true, p.engine.WidenRule(request.ID) })
 	post(mux, "rule/remove", func(request struct{ IDs []int64 }) (any, error) {
 		for _, id := range request.IDs {
@@ -298,7 +305,7 @@ func (p *pageAPI) groups(mux *http.ServeMux) {
 	}) (any, error) {
 		return true, p.engine.SetBuiltin(request.Name, request.Builtin)
 	})
-	post(mux, "group/save", func(edit app.GroupEdit) (any, error) { return p.engine.SaveGroup(edit) })
+	post(mux, "group/save", func(edit rules.GroupEdit) (any, error) { return p.engine.SaveGroup(edit) })
 	post(mux, "group/remove", func(request struct{ Name string }) (any, error) { return true, p.engine.RemoveGroup(request.Name) })
 	post(mux, "builtin/reset", func(request struct{ Name string }) (any, error) { return true, p.engine.ResetBuiltin(request.Name) })
 	mux.HandleFunc("GET /api/shelve", func(w http.ResponseWriter, _ *http.Request) {
@@ -306,7 +313,7 @@ func (p *pageAPI) groups(mux *http.ServeMux) {
 		reply(w, shelves, err)
 	})
 	post(mux, "shelve", func(request struct {
-		Groups []app.Shelving
+		Groups []shelves.Shelving
 		Tidy   bool
 	}) (any, error) {
 		return p.engine.Shelve(request.Groups, request.Tidy)
@@ -328,7 +335,7 @@ func (p *pageAPI) accounts(mux *http.ServeMux) {
 		reply(w, folders, err)
 	})
 	mux.HandleFunc("GET /api/discover", func(w http.ResponseWriter, r *http.Request) {
-		setup, err := app.Discover(r.Context(), r.URL.Query().Get("address"))
+		setup, err := discover.Discover(r.Context(), r.URL.Query().Get("address"))
 		reply(w, setup, err)
 	})
 	post(mux, "account/name", func(request struct {
@@ -358,7 +365,7 @@ func (p *pageAPI) settings(mux *http.ServeMux) {
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": bundleName()}))
 		w.Write(data)
 	})
-	post(mux, "import", func(request app.Import) (any, error) { return p.engine.Import(request) })
+	post(mux, "import", func(request rules.Import) (any, error) { return p.engine.Import(request) })
 }
 
 // window is only for the page in the window of Sheaf.

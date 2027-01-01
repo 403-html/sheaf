@@ -15,12 +15,12 @@ type FolderEdit struct {
 
 // makeFolder makes a folder of the user and returns its full name.
 func makeFolder(engine *App, edit FolderEdit) (string, error) {
-	defer engine.begin()()
-	account, err := engine.account(edit.Account)
+	defer engine.Begin()()
+	account, err := engine.Account(edit.Account)
 	if err != nil {
 		return "", err
 	}
-	session, release, err := engine.lease(account)
+	session, release, err := engine.Lease(account)
 	if err != nil {
 		return "", err
 	}
@@ -29,5 +29,5 @@ func makeFolder(engine *App, edit FolderEdit) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return name, engine.st.SaveFolderList(account.ID, append(slices.Clone(account.Folders), store.Folder{Name: name, Local: true}))
+	return name, engine.Store.SaveFolderList(account.ID, append(slices.Clone(account.Folders), store.Folder{Name: name, Local: true}))
 }

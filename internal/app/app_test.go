@@ -12,16 +12,22 @@ import (
 	"github.com/emersion/go-imap/v2"
 
 	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/core"
 	"github.com/403-html/sheaf/internal/demo"
+	"github.com/403-html/sheaf/internal/groups"
 	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/moves"
+	"github.com/403-html/sheaf/internal/search"
 	"github.com/403-html/sheaf/internal/store"
 )
 
 type secrets struct{}
 
 func (secrets) Get(string) (string, error) { return demo.Password, nil }
-func (secrets) Set(string, string) error   { return nil }
-func (secrets) Delete(string) error        { return nil }
+
+func (secrets) Set(string, string) error { return nil }
+
+func (secrets) Delete(string) error { return nil }
 
 type env struct {
 	t   *testing.T
@@ -62,7 +68,7 @@ func (e *env) send(user, from, subj string, count int) {
 	}
 }
 
-func (e *env) scan() *Result {
+func (e *env) scan() *core.Result {
 	e.t.Helper()
 	result, err := e.a.Scan()
 	if err != nil || len(result.Errors) > 0 {
@@ -71,7 +77,7 @@ func (e *env) scan() *Result {
 	return result
 }
 
-func (e *env) row(group int) (*State, *Row) {
+func (e *env) row(group int) (*State, *groups.Row) {
 	e.t.Helper()
 	state, err := e.a.State()
 	if err != nil {
@@ -86,10 +92,10 @@ func (e *env) row(group int) (*State, *Row) {
 	return nil, nil
 }
 
-func (e *env) decide(group int, account int64, action string) *Result {
+func (e *env) decide(group int, account int64, action string) *core.Result {
 	e.t.Helper()
 	state, row := e.row(group)
-	res, err := e.a.Decide(Request{state.Rev, row.Key, account, action, 0})
+	res, err := e.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: account, Action: action, Seen: 0})
 	if err != nil || len(res.Errors) > 0 {
 		e.t.Fatal(res, err)
 	}
@@ -117,10 +123,10 @@ func TestArchiveUndo(t *testing.T) {
 			env.send("private", bot, "Report number %d is ready", 4)
 			env.scan()
 			// One row covers both accounts, but the decision covers one.
-			if _, row := env.row(Patterned); row.Counts[1] != 5 || row.Counts[2] != 4 {
+			if _, row := env.row(groups.Patterned); row.Counts[1] != 5 || row.Counts[2] != 4 {
 				t.Fatal(row.Counts)
 			}
-			if result := env.decide(Patterned, 1, "always"); result.Archived != 5 {
+			if result := env.decide(groups.Patterned, 1, "always"); result.Archived != 5 {
 				t.Fatal(result)
 			}
 			env.count("work", "INBOX", 0)
@@ -154,8 +160,8 @@ func TestNoSafeMove(t *testing.T) {
 	env := setup(t)
 	env.send("work", bot, "Report number %d is ready", 3)
 	env.scan()
-	state, row := env.row(Patterned)
-	res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once", 0})
+	state, row := env.row(groups.Patterned)
+	res, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 1, Action: "once", Seen: 0})
 	if err != nil || len(res.Errors) != 1 || res.Archived != 0 {
 		t.Fatal(res, err)
 	}
@@ -169,7 +175,7 @@ func TestNeverAutomatic(t *testing.T) {
 	env := setup(t, imap.CapMove, imap.CapUIDPlus)
 	env.send("work", bot, "Report number %d is ready", 3)
 	env.scan()
-	env.decide(Patterned, 0, "always")
+	env.decide(groups.Patterned, 0, "always")
 	// Same sender and pattern, but starred, without an ID, or with a failed check.
 	for _, mail := range []demo.Mail{
 		{From: bot, Subject: "Report number 9 is ready", Flagged: true},
@@ -191,9 +197,9 @@ func TestNeverAutomatic(t *testing.T) {
 	}
 	env.count("work", "INBOX", 13)
 	// The page tells why. The group has only what the user puts there.
-	state, row := env.row(Patterned)
+	state, row := env.row(groups.Patterned)
 	for _, first := range state.Rows {
-		if first.Group == Protected {
+		if first.Group == groups.Protected {
 			t.Fatal("a guess is in the group", first.Sender)
 		}
 		if first.Sender == "noreply@github.com" {
@@ -204,22 +210,22 @@ func TestNeverAutomatic(t *testing.T) {
 		t.Fatal(row.Locked, row.Locks, row.LockedBy)
 	}
 	// A click on the row does not unlock login codes.
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always", 0}); err != nil || res.Archived != 0 || res.Locked != 5 {
+	if res, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 1, Action: "always", Seen: 0}); err != nil || res.Archived != 0 || res.Locked != 5 {
 		t.Fatal(res, err)
 	}
 	env.count("work", "INBOX", 13)
 	if err := env.a.SetGroup("noreply@github.com", "Security"); err != nil {
 		t.Fatal(err)
 	}
-	state, row = env.row(Protected)
-	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always", 0}); err == nil {
+	state, row = env.row(groups.Protected)
+	if _, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 1, Action: "always", Seen: 0}); err == nil {
 		t.Fatal("protected mail must not accept a rule")
 	}
-	state, row = env.row(Suspicious)
-	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once", 0}); err == nil {
+	state, row = env.row(groups.Suspicious)
+	if _, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 1, Action: "once", Seen: 0}); err == nil {
 		t.Fatal("suspicious mail must not move")
 	}
-	if _, err := env.a.Decide(Request{state.Rev - 1, row.Key, 1, "checked", 0}); !errors.Is(err, ErrStale) {
+	if _, err := env.a.Decide(moves.Request{Rev: state.Rev - 1, Key: row.Key, Account: 1, Action: "checked", Seen: 0}); !errors.Is(err, core.ErrStale) {
 		t.Fatal(err)
 	}
 }
@@ -229,9 +235,9 @@ func TestCrashAfterMove(t *testing.T) {
 	env := setup(t, imap.CapMove, imap.CapUIDPlus)
 	env.send("work", bot, "Report number %d is ready", 3)
 	env.scan()
-	_, row := env.row(Patterned)
+	_, row := env.row(groups.Patterned)
 	batch, _ := env.st.NewBatch(1, "x", "", false, store.ToArchive)
-	if err := env.st.LogPending(batch, 1, "Archive", row.msgs); err != nil {
+	if err := env.st.LogPending(batch, 1, "Archive", row.Msgs); err != nil {
 		t.Fatal(err)
 	}
 	session, err := mailbox.Open(mailbox.Config{Host: "127.0.0.1", Port: env.srv.Port, Security: "insecure", Username: "work", Password: demo.Password})
@@ -245,7 +251,7 @@ func TestCrashAfterMove(t *testing.T) {
 	if _, err := session.Inbox(false); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := session.Transfer([]uint32{row.msgs[0].UID, row.msgs[1].UID}, "Archive"); err != nil {
+	if _, _, err := session.Transfer([]uint32{row.Msgs[0].UID, row.Msgs[1].UID}, "Archive"); err != nil {
 		t.Fatal(err)
 	}
 	env.scan()
@@ -290,10 +296,10 @@ func TestDemoSet(t *testing.T) {
 	state, _ := env.a.State()
 	decisions, covered := 0, 0
 	for _, row := range state.Rows {
-		t.Logf("%d %5d %-40s %s %v", row.Group, len(row.msgs), row.Sender, row.Pattern, row.Reasons)
-		if row.Group == Patterned {
+		t.Logf("%d %5d %-40s %s %v", row.Group, len(row.Msgs), row.Sender, row.Pattern, row.Reasons)
+		if row.Group == groups.Patterned {
 			decisions++
-			covered += len(row.msgs)
+			covered += len(row.Msgs)
 		}
 	}
 	t.Logf("%d decisions cover %d of %d", decisions, covered, state.Total)
@@ -308,7 +314,7 @@ func TestClient(t *testing.T) {
 	env.send("private", "Anna <anna@y.example>", "Hello %d", 1)
 	env.send("work", "PayPal <x@paypa1.com>", "Hello %d", 1)
 	env.scan()
-	list := func(filter Filter, want int) []*Item {
+	list := func(filter search.Filter, want int) []*core.Item {
 		t.Helper()
 		filter.Limit = 100
 		found, err := env.a.List(filter)
@@ -317,22 +323,22 @@ func TestClient(t *testing.T) {
 		}
 		return found.Items
 	}
-	all := list(Filter{}, 5)
-	list(Filter{Query: "REPORT ready"}, 3)
-	list(Filter{Account: 2}, 1)
-	item := list(Filter{Group: People}, 1)[0]
+	all := list(search.Filter{}, 5)
+	list(search.Filter{Query: "REPORT ready"}, 3)
+	list(search.Filter{Account: 2}, 1)
+	item := list(search.Filter{Group: groups.People}, 1)[0]
 	if _, body, err := env.a.Read(item.ID); err != nil || body.Text == "" {
 		t.Fatal(body, err)
 	}
-	list(Filter{Unread: true}, 5) // reading alone changes nothing
+	list(search.Filter{Unread: true}, 5) // reading alone changes nothing
 	for _, seen := range []bool{true, false} {
 		if err := env.a.SetFlag([]int64{item.ID}, seen, true); err != nil {
 			t.Fatal(err)
 		}
 	}
 	env.scan() // the server agrees with the local state
-	list(Filter{Unread: true}, 4)
-	list(Filter{Starred: true}, 1)
+	list(search.Filter{Unread: true}, 4)
+	list(search.Filter{Starred: true}, 1)
 	var ids []int64
 	for _, oneItem := range all {
 		ids = append(ids, oneItem.ID)
@@ -341,7 +347,7 @@ func TestClient(t *testing.T) {
 	if result, err := env.a.ArchiveMails(ids); err != nil || result.Archived != 3 || result.Skipped != 2 {
 		t.Fatal(result, err)
 	}
-	list(Filter{}, 2)
+	list(search.Filter{}, 2)
 }
 
 // An unchanged scan must not make the list on screen stale.
@@ -349,9 +355,9 @@ func TestQuietScanKeepsRevision(t *testing.T) {
 	env := setup(t, imap.CapMove, imap.CapUIDPlus)
 	env.send("work", bot, "Report number %d is ready", 3)
 	env.scan()
-	state, row := env.row(Patterned)
+	state, row := env.row(groups.Patterned)
 	env.scan()
-	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once", 0}); err != nil {
+	if _, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 1, Action: "once", Seen: 0}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -384,14 +390,14 @@ func TestSpamFolder(t *testing.T) {
 		}
 	}
 	env.scan()
-	if _, row := env.row(Suspicious); row.Sender != "new@new.example" {
+	if _, row := env.row(groups.Suspicious); row.Sender != "new@new.example" {
 		t.Fatal(row)
 	}
-	if _, row := env.row(Patterned); row.Counts[1] != 6 {
+	if _, row := env.row(groups.Patterned); row.Counts[1] != 6 {
 		t.Fatal(row.Counts)
 	}
-	inbox, _ := env.a.List(Filter{Limit: 50})
-	spam, _ := env.a.List(Filter{Limit: 50, Group: Spam})
+	inbox, _ := env.a.List(search.Filter{Limit: 50})
+	spam, _ := env.a.List(search.Filter{Limit: 50, Group: groups.Spam})
 	if inbox.Total != 8 || spam.Total != 3 {
 		t.Fatal(inbox.Total, spam.Total)
 	}
@@ -430,7 +436,7 @@ func TestFolderChoice(t *testing.T) {
 	spam := func(want int) {
 		t.Helper()
 		env.scan()
-		if found, _ := env.a.List(Filter{Group: Spam, Limit: 9}); found.Total != want {
+		if found, _ := env.a.List(search.Filter{Group: groups.Spam, Limit: 9}); found.Total != want {
 			t.Fatalf("%d spam mails, want %d", found.Total, want)
 		}
 	}
@@ -445,7 +451,7 @@ func TestFolderChoice(t *testing.T) {
 	spam(1)
 	env.send("work", bot, "Report number %d is ready", 3)
 	env.scan()
-	env.decide(Patterned, 1, "once")
+	env.decide(groups.Patterned, 1, "once")
 	env.count("work", "Kein Spam", 4)
 	if err := env.a.SetFolders(Folders{ID: 1, Archive: "Spam", Spam: []string{"Spam"}}); err == nil {
 		t.Fatal("one folder can not be both")
@@ -466,7 +472,7 @@ func TestEditBuiltins(t *testing.T) {
 	}
 	env.send("work", bot, "Report number %d is ready", 4)
 	env.scan()
-	env.decide(Patterned, 1, "keep")
+	env.decide(groups.Patterned, 1, "keep")
 	// An added sender is protected, also when a rule exists.
 	if err := env.st.SetRule(store.Rule{Account: 1, Sender: "bot@x.example", Pattern: "report number * is ready", Action: "archive"}); err != nil {
 		t.Fatal(err)
@@ -475,7 +481,7 @@ func TestEditBuiltins(t *testing.T) {
 	if result := env.scan(); result.Archived != 0 {
 		t.Fatal(result)
 	}
-	if _, row := env.row(Protected); row.Counts[1] != 4 {
+	if _, row := env.row(groups.Protected); row.Counts[1] != 4 {
 		t.Fatal(row.Counts)
 	}
 	if err := env.a.ResetBuiltin("Bank"); err != nil {
@@ -509,14 +515,14 @@ func TestScanJoin(t *testing.T) {
 	env.a.scanMu.Lock()
 	env.a.running = run
 	env.a.scanMu.Unlock()
-	got := make(chan *Result)
+	got := make(chan *core.Result)
 	go func() { result, _ := env.a.Scan(); got <- result }()
 	select {
 	case <-got:
 		t.Fatal("did not wait for the running scan")
 	case <-time.After(50 * time.Millisecond):
 	}
-	run.res = &Result{New: 7}
+	run.res = &core.Result{New: 7}
 	env.a.scanMu.Lock()
 	env.a.running = nil
 	env.a.scanMu.Unlock()
@@ -524,11 +530,11 @@ func TestScanJoin(t *testing.T) {
 	if result := <-got; result == nil || result.New != 7 {
 		t.Fatal(result)
 	}
-	env.a.op.Lock()
+	env.a.Working.Lock()
 	if _, err := env.a.Scan(); !errors.Is(err, ErrBusy) {
 		t.Fatal(err)
 	}
-	env.a.op.Unlock()
+	env.a.Working.Unlock()
 	env.scan()
 	if env.a.running != nil {
 		t.Fatal("still running")
@@ -541,8 +547,8 @@ func TestAddAccountDuringScan(t *testing.T) {
 	if err := env.srv.AddUser("new"); err != nil {
 		t.Fatal(err)
 	}
-	env.a.op.Lock()
-	defer env.a.op.Unlock()
+	env.a.Working.Lock()
+	defer env.a.Working.Unlock()
 	done := make(chan error, 1)
 	go func() {
 		_, err := env.a.AddAccount(store.Account{Kind: "work", Host: "localhost", Port: env.srv.Port, Security: "tls", Username: "new", SMTPHost: "127.0.0.1", SMTPPort: 1, SMTPSecurity: "tls"}, demo.Password)
@@ -590,7 +596,7 @@ func TestSort(t *testing.T) {
 		}
 	}
 	env.scan()
-	names := func(filter Filter) (out []string) {
+	names := func(filter search.Filter) (out []string) {
 		filter.Limit = 2 // the order must be right before the page is cut
 		found, err := env.a.List(filter)
 		if err != nil {
@@ -601,12 +607,12 @@ func TestSort(t *testing.T) {
 		}
 		return
 	}
-	for want, filter := range map[string]Filter{"ab": {Sort: "from", Asc: true}, "zb": {Sort: "from"}, "bz": {Sort: "subject", Asc: true}, "az": {Sort: "subject"}} {
+	for want, filter := range map[string]search.Filter{"ab": {Sort: "from", Asc: true}, "zb": {Sort: "from"}, "bz": {Sort: "subject", Asc: true}, "az": {Sort: "subject"}} {
 		if got := strings.Join(names(filter), ""); got != want {
 			t.Errorf("%+v: %s, want %s", filter, got, want)
 		}
 	}
-	upwards, down := names(Filter{Sort: "date", Asc: true}), names(Filter{})
+	upwards, down := names(search.Filter{Sort: "date", Asc: true}), names(search.Filter{})
 	if upwards[0] == down[0] {
 		t.Error("date order", upwards, down)
 	}
@@ -643,9 +649,9 @@ func TestFiledFolders(t *testing.T) {
 			}
 			env.send("work", bot, "Report number %d is ready", 4)
 			env.scan()
-			list := func(query string, want int) []*Item {
+			list := func(query string, want int) []*core.Item {
 				t.Helper()
-				found, err := env.a.List(Filter{Query: query, Limit: 100})
+				found, err := env.a.List(search.Filter{Query: query, Limit: 100})
 				if err != nil || found.Total != want {
 					t.Fatal(query, found, err)
 				}
@@ -669,7 +675,7 @@ func TestFiledFolders(t *testing.T) {
 			list("ksiazki", 4)
 			list("TECZKA", 8)
 			item := list("książki report", 4)[0]
-			if found, err := env.a.List(Filter{Account: 1, Folder: "Teczka/Zakupy", Limit: 9}); err != nil || found.Total != 4 || found.Items[0].Folder != "Teczka/Zakupy" {
+			if found, err := env.a.List(search.Filter{Account: 1, Folder: "Teczka/Zakupy", Limit: 9}); err != nil || found.Total != 4 || found.Items[0].Folder != "Teczka/Zakupy" {
 				t.Fatal(found, err)
 			}
 			local := []string{}
@@ -689,7 +695,7 @@ func TestFiledFolders(t *testing.T) {
 				t.Fatal(err)
 			}
 			env.scan()
-			if found, _ := env.a.List(Filter{Unread: true, Limit: 1}); found.Total != 15 {
+			if found, _ := env.a.List(search.Filter{Unread: true, Limit: 1}); found.Total != 15 {
 				t.Fatal(found.Total)
 			}
 			// A click on selected mails takes them from every folder, and undo returns each to its own.
@@ -712,7 +718,7 @@ func TestFiledFolders(t *testing.T) {
 			if err := env.a.SetFolders(*folders); err != nil {
 				t.Fatal(err)
 			}
-			if result := env.decide(Patterned, 1, "always"); result.Archived != 12 || result.Held != 4 {
+			if result := env.decide(groups.Patterned, 1, "always"); result.Archived != 12 || result.Held != 4 {
 				t.Fatal(result)
 			}
 			state(0, 4, 0, 16)
@@ -727,7 +733,7 @@ func TestFiledFolders(t *testing.T) {
 				t.Fatal(result)
 			}
 			state(0, 5, 0, 18)
-			if result := env.decide(Patterned, 1, "once"); result.Archived != 5 {
+			if result := env.decide(groups.Patterned, 1, "once"); result.Archived != 5 {
 				t.Fatal(result)
 			}
 			undo(5)
@@ -785,7 +791,7 @@ func TestPatternGroup(t *testing.T) {
 	env.send("work", "Bot <bot@x.example>", "Report number %d is ready", 5)
 	env.send("work", "Bot <bot@x.example>", "Backup %d finished today", 5)
 	env.scan()
-	find := func(pat string) *Row {
+	find := func(pat string) *groups.Row {
 		t.Helper()
 		state, err := env.a.State()
 		if err != nil {
@@ -816,7 +822,7 @@ func TestPatternGroup(t *testing.T) {
 	if err := env.st.SetRule(store.Rule{Sender: "bot@x.example", Pattern: "**", Action: "archive"}); err != nil {
 		t.Fatal(err)
 	}
-	if row := find(report); row.Group != Protected || len(row.msgs) != 5 || !slices.Equal(row.Reasons, []string{"Bank"}) {
+	if row := find(report); row.Group != groups.Protected || len(row.Msgs) != 5 || !slices.Equal(row.Reasons, []string{"Bank"}) {
 		t.Fatal(row)
 	}
 	if result := env.scan(); result.Archived != 5 {
@@ -824,11 +830,11 @@ func TestPatternGroup(t *testing.T) {
 	}
 	env.count("work", "INBOX", 5)
 	env.send("work", "Bot <bot@x.example>", "Report number 9%d is ready", 1)
-	if result := env.scan(); result.Archived != 0 || len(find(report).msgs) != 6 {
+	if result := env.scan(); result.Archived != 0 || len(find(report).Msgs) != 6 {
 		t.Fatal(result)
 	}
 	set("People")
-	if row := find(report); row.Group != People {
+	if row := find(report); row.Group != groups.People {
 		t.Fatal(row)
 	}
 	// A group that is off in Rules takes no mail.
@@ -846,7 +852,7 @@ func TestPatternGroup(t *testing.T) {
 		}
 	}
 	set("Patterns")
-	if row := find(report); row.Group != Patterned || len(row.Decisions) != 0 {
+	if row := find(report); row.Group != groups.Patterned || len(row.Decisions) != 0 {
 		t.Fatal(row)
 	}
 }

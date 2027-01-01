@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/403-html/sheaf/internal/app"
+	"github.com/403-html/sheaf/internal/groups"
 )
 
 // The page and the server send the group as a number, so both must use the same ones.
@@ -16,8 +16,8 @@ func TestGroupsAreTheSame(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]int{
-		"SUSPICIOUS": app.Suspicious, "PROTECTED": app.Protected, "PATTERNS": app.Patterned, "MIXED": app.Leftover,
-		"SINGLE": app.Single, "PEOPLE": app.People, "SPAM": app.Spam, "OTHER": app.Other,
+		"SUSPICIOUS": groups.Suspicious, "PROTECTED": groups.Protected, "PATTERNS": groups.Patterned, "MIXED": groups.Leftover,
+		"SINGLE": groups.Single, "PEOPLE": groups.People, "SPAM": groups.Spam, "OTHER": groups.Other,
 	}
 	found := regexp.MustCompile(`(?m)^  ([A-Z]+): (\d+),`).FindAllStringSubmatch(string(text), -1)
 	if len(found) != len(want) {

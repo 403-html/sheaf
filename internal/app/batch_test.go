@@ -8,6 +8,10 @@ import (
 	"testing"
 
 	"github.com/emersion/go-imap/v2"
+
+	"github.com/403-html/sheaf/internal/groups"
+	"github.com/403-html/sheaf/internal/rules"
+	"github.com/403-html/sheaf/internal/search"
 )
 
 func TestBatch(t *testing.T) {
@@ -24,7 +28,7 @@ func TestBatch(t *testing.T) {
 	env.scan()
 	id := func(query string) int64 {
 		t.Helper()
-		found, err := env.a.List(Filter{Query: query, Limit: 9})
+		found, err := env.a.List(search.Filter{Query: query, Limit: 9})
 		if err != nil || found.Total != 1 {
 			t.Fatal(query, found, err)
 		}
@@ -34,7 +38,7 @@ func TestBatch(t *testing.T) {
 		t.Helper()
 		state, _ := env.a.State()
 		for _, row := range state.Rows {
-			if row.Sender == sender && row.Group == Patterned {
+			if row.Sender == sender && row.Group == groups.Patterned {
 				return row.Key
 			}
 		}
@@ -81,7 +85,7 @@ func TestBatch(t *testing.T) {
 	env.count("work", "INBOX", 10)
 	// A broken connection gives a new login, and no error.
 	logins = env.srv.Logins()
-	session, release, err := env.a.lease(oneState.Accounts[0])
+	session, release, err := env.a.Lease(oneState.Accounts[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +94,7 @@ func TestBatch(t *testing.T) {
 	if result, err := env.a.ArchiveMails([]int64{id("lunch")}); err != nil || result.Archived != 1 || len(result.Errors) > 0 || env.srv.Logins()-logins != 1 {
 		t.Fatal(result, err)
 	}
-	if env.a.endBatch() != nil {
+	if env.a.EndBatch() != nil {
 		t.Error("the batch is still open")
 	}
 	if _, err := env.a.Batch(nil); err == nil {
@@ -104,7 +108,7 @@ func TestBatchGroups(t *testing.T) {
 	env.send("work", bot, "Report number %d is ready", 4)
 	env.send("work", "Shop <news@shop.example>", "Offer %d of the week for you", 4)
 	env.scan()
-	row := func(sender string) *Row {
+	row := func(sender string) *groups.Row {
 		t.Helper()
 		state, _ := env.a.State()
 		for _, oneRow := range state.Rows {
@@ -128,23 +132,23 @@ func TestBatchGroups(t *testing.T) {
 		}
 	}
 	run(Step{Do: "group", Sender: "bot@x.example", To: "Bank", Pattern: row("bot@x.example").Pattern}, Step{Do: "group", Sender: "news@shop.example", To: "Health"}, Step{Do: "group", Sender: "bot@x.example", To: "HR"})
-	if oneRow, otherRow := row("bot@x.example"), row("news@shop.example"); oneRow.Group != Protected || otherRow.Group != Protected || otherRow.Reasons[0] != "Health" {
+	if oneRow, otherRow := row("bot@x.example"), row("news@shop.example"); oneRow.Group != groups.Protected || otherRow.Group != groups.Protected || otherRow.Reasons[0] != "Health" {
 		t.Fatal(oneRow.Group, oneRow.Reasons, otherRow.Group, otherRow.Reasons)
 	}
-	rules, _ := env.st.Rules()
-	if len(rules) != 1 {
-		t.Fatal(rules)
+	ruleList, _ := env.st.Rules()
+	if len(ruleList) != 1 {
+		t.Fatal(ruleList)
 	}
-	word := func(name, oneWord string) Forget {
-		forget := Forget{}
+	word := func(name, oneWord string) rules.Forget {
+		forget := rules.Forget{}
 		forget.Word = &struct {
 			Name, Word string
 			Except     bool
 		}{Name: name, Word: oneWord}
 		return forget
 	}
-	run(Step{Do: "forget", Forget: Forget{Rule: rules[0].ID}}, Step{Do: "forget", Forget: word("Health", "news@shop.example")}, Step{Do: "forget", Forget: word("HR", "bot@x.example")})
-	if oneRow, otherRow := row("bot@x.example"), row("news@shop.example"); oneRow.Group != Patterned || otherRow.Group != Patterned {
+	run(Step{Do: "forget", Forget: rules.Forget{Rule: ruleList[0].ID}}, Step{Do: "forget", Forget: word("Health", "news@shop.example")}, Step{Do: "forget", Forget: word("HR", "bot@x.example")})
+	if oneRow, otherRow := row("bot@x.example"), row("news@shop.example"); oneRow.Group != groups.Patterned || otherRow.Group != groups.Patterned {
 		t.Fatal(oneRow.Group, otherRow.Group)
 	}
 	if results, err := env.a.Batch([]Step{{Do: "forget"}}); err != nil || len(results[0].Errors) != 1 {
@@ -168,14 +172,14 @@ func TestBatchTogether(t *testing.T) {
 		state, _ := env.a.State()
 		var steps []Step
 		for _, row := range state.Rows {
-			if row.Group == Patterned && len(steps) < 4 {
+			if row.Group == groups.Patterned && len(steps) < 4 {
 				steps = append(steps, Step{Do: "decide", Key: row.Key, Account: 1, Action: []string{"once", "always"}[len(steps)%2], Seen: 4})
 			}
 		}
 		steps[1].Seen = 3 // one mail came after the click
 		for i := range 6 {
 			if from := fmt.Sprintf("news%d@shop.example", i); !slices.ContainsFunc(steps, func(step Step) bool { return strings.Contains(step.Key, from) }) {
-				steps = append(steps, Step{Do: "rule", Rule: Timed{Sender: from, Pattern: "**", Spam: true}})
+				steps = append(steps, Step{Do: "rule", Rule: rules.Timed{Sender: from, Pattern: "**", Spam: true}})
 			}
 		}
 		if count := together(steps); count != 4 {
