@@ -1,0 +1,34 @@
+name: Mail is in the wrong group
+description: A pattern is not found, or mail is in People, Suspicious or Protected by mistake
+body:
+  - type: textarea
+    id: subjects
+    attributes:
+      label: Two or three subjects, with made-up data
+      placeholder: |
+        This page is public. Change names, addresses and numbers before you send it.
+        Keep the form of the subject, because Sheaf looks at that. For example:
+
+        Your parcel 12345 is on the way
+        Your parcel 67890 is on the way
+    validations:
+      required: true
+  - type: input
+    id: sender
+    attributes:
+      label: A sender like the real one
+      placeholder: Parcel Shop <no-reply@parcels.example>
+  - type: input
+    id: now
+    attributes:
+      label: Where is it now?
+      placeholder: People
+    validations:
+      required: true
+  - type: input
+    id: right
+    attributes:
+      label: Where should it be?
+      placeholder: Patterns, as one row
+    validations:
+      required: true
