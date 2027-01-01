@@ -34,11 +34,12 @@ export const signal = el("div", { id: "signal" }, toastBox, renewal, status); //
 export function tellNew() {
   const update = app.state.window?.update;
   const step = update?.step ?? "";
-  const key = step + update?.version;
+  const isWaiting = step === "ready" && app.restarting;
+  const key = step + update?.version + isWaiting;
   if (renewal.dataset.key === key) return;
   renewal.dataset.key = key;
-  const tip =
-    step && tr(step === "new" && update.byHand ? "update-page" : "update-" + step, { version: update.version });
+  const text = step === "new" && update.byHand ? "page" : isWaiting ? "wait" : step;
+  const tip = step && tr("update-" + text, { version: update.version });
   renewal.replaceChildren(
     ...(!step
       ? []

@@ -69,6 +69,30 @@ await page.screenshot({ path: folder + "/o/update-ready.png" });
 await said.locator("button", { hasText: "Restart" }).click();
 await page.waitForTimeout(900);
 ok("restart after a click", asked.at(-1) === "restart", asked.join());
+
+// An open mail: the restart waits.
+await again();
+await page.locator("#new button").first().click();
+const text = page.locator("#draft form.compose [name=text]");
+await text.fill("Not ready yet");
+const restarts = () => asked.filter((action) => action === "restart").length;
+const before = restarts();
+await btn.locator("button").click();
+await said.filter({ hasText: "when you close the mail" }).waitFor();
+await page.waitForTimeout(900);
+ok("no restart while I write", restarts() === before && (await text.inputValue()) === "Not ready yet");
+ok("the button says so", /close the mail/.test(await btn.locator("button").getAttribute("aria-label")));
+await btn.locator("button").click();
+await said.filter({ hasText: "No restart now" }).waitFor();
+await btn.locator("button").click();
+await said.filter({ hasText: "when you close the mail" }).waitFor();
+await text.fill("");
+await page.keyboard.press("Escape");
+await page.keyboard.press("Escape");
+await page.locator("#draft form.compose").waitFor({ state: "detached" });
+await page.waitForTimeout(1200);
+ok("one restart after the mail is closed", restarts() === before + 1, asked.join());
+
 address = { ...address, step: "new" };
 await again();
 await page.evaluate(() => {

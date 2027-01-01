@@ -9,6 +9,8 @@ import { parse } from "../core/route.js";
 import { $, app, page } from "../core/state.js";
 import { info, tellFresh, tellNew } from "../core/tell.js";
 
+const WAIT_STEP = 200; // milliseconds
+
 // A scan can replace the state during the wait, so the answer goes into the newest one.
 const renew = async (action) => {
   const update = await api("window/update", { Do: action });
@@ -32,17 +34,27 @@ export async function getNew() {
     toast(srv(error.message), { bad: true });
   }
 }
-// Nothing gets lost: an open mail asks first, and moves in the queue go out before the restart.
+const isWriting = () => !!app.compose || app.outgoing > 0;
+const isMoving = () => queuing() || app.busy || app.scanning;
+// Nothing gets lost: the restart waits for an open mail and for moves in the queue. A second click takes it back.
 export async function restart() {
-  if (app.compose && !(await page.leaveCompose())) return;
+  app.restarting = !app.restarting;
+  tellNew();
+  if (!app.restarting) return toast(tr("update-stopped"));
+  if (isWriting()) toast(tr("update-wait"));
+  while (app.restarting && (isWriting() || isMoving())) {
+    if (!isWriting() && app.queue.length) await drain();
+    else await sleep(WAIT_STEP);
+  }
+  if (!app.restarting) return;
   toast(tr("update-restart"), { stay: true });
-  if (app.queue.length) await drain();
-  while (queuing() || app.busy || app.scanning) await sleep(200);
   try {
     await renew("restart");
   } catch (error) {
     toast(srv(error.message), { bad: true });
   }
+  app.restarting = false;
+  tellNew();
 }
 export function renderMe(size) {
   const face = (id) => (id ? avatar(accName(id), accName(id)) : el("span", { class: "av c-violet" }, icon("inbox")));

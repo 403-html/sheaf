@@ -1,5 +1,7 @@
 // What the page knows and shows now. Each part of the page can change it.
 export const app = {
+  restarting: false, // the user wants the new version, as soon as nothing can get lost
+  outgoing: 0, // mails that the user sent and that can still come back
   state: null,
   account: 0,
   busy: 0,

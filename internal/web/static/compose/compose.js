@@ -372,7 +372,9 @@ export async function send() {
   endCompose();
   page.renderList();
   page.renderRead();
+  app.outgoing++;
   let stopped = false;
+  let back = null;
   toast(tr("sending-now"), {
     stay: true,
     time: row.ms,
@@ -382,17 +384,20 @@ export async function send() {
       } catch (error) {
         return toast(srv(error.message), { bad: true });
       }
-      stopped ? reopen(draft, tr("send-stopped")) : toast(tr("send-late"), { bad: true });
+      if (stopped) back = reopen(draft, tr("send-stopped"));
+      else toast(tr("send-late"), { bad: true });
     },
   });
   try {
     const done = await api("send/wait?id=" + row.id);
-    if (stopped) return;
+    if (stopped) return await back;
     app.contacts = null;
     toast(srv(done.note) || tr("sent"), { bad: !!done.note });
     if ((draft.draft && inDrafts()) || roleIn(folder()) === "sent") await page.refresh();
   } catch (error) {
-    if (!stopped) reopen(draft, srv(error.message), true);
+    if (!stopped) await reopen(draft, srv(error.message), true);
+  } finally {
+    app.outgoing--;
   }
 }
 // Brings a mail back to the editor. If another mail is open there, the message keeps a way back.
