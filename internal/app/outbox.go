@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/mailbox"
+	"github.com/403-html/sheaf/internal/store"
 )
 
 // ---- outbox ----
@@ -88,11 +92,52 @@ func (a *App) Queue(draft Draft) (*Queued, error) {
 		if !watched {
 			box.forget(id)
 			if entry.err != nil {
-				a.SaveDraft(draft) // nobody sees the error, so the text must not be lost
+				a.keep(draft, mail)
 			}
 		}
 	}()
 	return &Queued{id, wait.Milliseconds()}, nil
+}
+
+// keep saves a mail that did not go out and that no page waits for, so its text is not lost.
+func (a *App) keep(draft Draft, mail *mailbox.Mail) {
+	_, err := a.SaveDraft(draft)
+	if err == nil {
+		return
+	}
+	raw, buildErr := mail.Build(true)
+	if buildErr == nil {
+		buildErr = a.st.AddUnsaved(draft.Account, raw)
+	}
+	if buildErr != nil {
+		log.Print("outbox: ", errors.Join(err, buildErr))
+	}
+}
+
+// saveKept moves the kept mails to the drafts folder, now that the server answers.
+func (a *App) saveKept(account store.Account) error {
+	kept, err := a.st.Unsaved(account.ID)
+	if err != nil || len(kept) == 0 {
+		return err
+	}
+	folder := roleFolder(account, "drafts")
+	if folder == "" {
+		return errors.New("This account has no drafts folder")
+	}
+	session, release, err := a.lease(account)
+	if err != nil {
+		return err
+	}
+	defer release()
+	for _, mail := range kept {
+		if _, _, err := session.Save(folder, mail.Raw, true); err != nil {
+			return fmt.Errorf("Draft not saved: %w", err)
+		}
+		if err := a.st.DropUnsaved(mail.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (o *outbox) forget(id int64) { o.mu.Lock(); defer o.mu.Unlock(); delete(o.all, id) }

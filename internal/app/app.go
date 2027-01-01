@@ -982,6 +982,9 @@ func (a *App) scan() (*Result, error) {
 		if err == nil {
 			err = a.file(account, res)
 		}
+		if err == nil {
+			err = a.saveKept(account)
+		}
 		if err != nil {
 			fail(account, err)
 		}

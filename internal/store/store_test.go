@@ -55,6 +55,7 @@ func TestRemoveAccountLeavesNothing(t *testing.T) {
 		`INSERT INTO accounts(id,name,kind,host,port,security,username) VALUES(1,'a','work','h',1,'tls','zzsecretzz'),(2,'b','private','h',1,'tls','other')`,
 		`INSERT INTO marks VALUES('work','zzsecretzz','automated',''),('private','stays','automated','')`,
 		`INSERT INTO unsubs VALUES('work','zzsecretzz',1)`,
+		`INSERT INTO unsaved(account_id,raw) VALUES(1,CAST('zzsecretzz' AS BLOB))`,
 		`INSERT INTO rules(account_id,sender,pattern,action,at) VALUES(1,'zzsecretzz','p','keep',1),(0,'shared','p','keep',1)`,
 		`INSERT INTO builtins VALUES('HR','{"off":true}')`,
 	} {

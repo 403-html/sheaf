@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -59,6 +60,34 @@ func TestOutbox(t *testing.T) {
 	env.a.Flush()
 	count(1)
 	env.count("work", "Drafts", 1)
+}
+
+// noPassword is a program that cannot log in, like one without a connection.
+type noPassword struct{ secrets }
+
+func (noPassword) Get(string) (string, error) { return "", errors.New("no connection") }
+
+func TestUnsentMailIsNotLost(t *testing.T) {
+	env, smtp := sendSetup(t)
+	env.scan()
+	offline := New(env.st, noPassword{}, true)
+	draft := Draft{Account: 1, To: "ben@x.example", Subject: "Lost?", Text: "Keep me", Files: []mailbox.File{{Name: "a.txt", Data: []byte("first")}}}
+	if _, err := offline.Queue(draft); err != nil {
+		t.Fatal(err)
+	}
+	offline.Flush() // the page is closed and the program ends
+	if got, _ := smtp.Got(); len(got) != 0 {
+		t.Fatal("sent without a password")
+	}
+	env.count("work", "Drafts", 0)
+
+	env.scan() // the next start, with a connection
+	env.count("work", "Drafts", 1)
+	env.scan()
+	env.count("work", "Drafts", 1)
+	if kept, err := env.st.Unsaved(1); err != nil || len(kept) != 0 {
+		t.Error("still on the computer:", kept, err)
+	}
 }
 
 func TestForwardFiles(t *testing.T) {

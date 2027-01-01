@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS members(
  account_id INTEGER NOT NULL, message_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(account_id, message_id));
 CREATE TABLE IF NOT EXISTS stays(
  account_id INTEGER NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(account_id, message_id));
+CREATE TABLE IF NOT EXISTS unsaved(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, raw BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS uses(
  key TEXT PRIMARY KEY, at INTEGER NOT NULL, count INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS batches(
@@ -454,7 +456,7 @@ func (s *Store) RemoveAccount(id int64) error {
 	err := s.tx(func(tx *sql.Tx) error {
 		for _, query := range []string{
 			`DELETE FROM moves WHERE account_id=?`, `DELETE FROM batches WHERE account_id=?`, `DELETE FROM messages WHERE account_id=?`, `DELETE FROM spam WHERE account_id=?`,
-			`DELETE FROM rules WHERE account_id=?`, `DELETE FROM sweeps WHERE account_id=?`, `DELETE FROM members WHERE account_id=?`, `DELETE FROM stays WHERE account_id=?`, `DELETE FROM accounts WHERE id=?`} {
+			`DELETE FROM rules WHERE account_id=?`, `DELETE FROM sweeps WHERE account_id=?`, `DELETE FROM members WHERE account_id=?`, `DELETE FROM stays WHERE account_id=?`, `DELETE FROM unsaved WHERE account_id=?`, `DELETE FROM accounts WHERE id=?`} {
 			if _, err := tx.Exec(query, id); err != nil {
 				return err
 			}
