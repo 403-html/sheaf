@@ -78,185 +78,186 @@ async function blocked(title, path, input, { done, note }) {
   await closed;
   return result;
 }
+const SENT = "sent";
+const KEPT = /^(\[Gmail\]|\[Google Mail\])(\/|$)|spam|junk|unbekannt/i; // folders that belong to the provider
+const low = (name) => name.trim().toLowerCase();
+const add = (list, value) => list.reduce((sum, item) => sum + value(item), 0);
+const mailsIn = (place, isCounted) =>
+  add(Object.entries(place.places), ([folder, number]) => (isCounted(folder) ? number : 0));
+
 // The groups of Sheaf become the folders at the provider.
 export async function shelveAll() {
-  let list;
-  let rest;
+  let places;
   try {
-    const all = await api("shelve");
-    list = all.filter((place) => place.group);
-    rest = all.filter((place) => !place.group);
+    places = await api("shelve");
   } catch (error) {
     return toast(srv(error.message), { bad: true });
   }
-  if (!list.length) return toast(tr("shelve-none"));
-  // One line for each group: its folder has the same name in all accounts.
-  const mine = app.state.accounts.filter((account) => list.some((place) => place.account === account.id));
-  const low = (name) => name.trim().toLowerCase();
-  const lines = [...new Set(list.map((place) => place.group))]
-    .sort(
-      (first, second) =>
-        (first === "sent") - (second === "sent") || guarded().indexOf(first) - guarded().indexOf(second),
-    )
-    .map((group) => ({
-      group,
-      at: list.filter((place) => place.group === group),
-      own: group === "sent",
-      name: group === "sent" ? tr("role-sent") : kindName(group),
-      icon: group === "sent" ? "send" : kindIcon(group),
-      field: el("input", {
-        class: "field",
-        value: group === "sent" ? tr("role-sent") : kindName(group),
-        maxlength: 60,
-        autocomplete: "off",
-        "aria-label": tr("shelve-name", { name: group === "sent" ? tr("role-sent") : kindName(group) }),
-        oninput: () => say(),
-      }),
-      mails: el("span", { class: "dim num" }),
-    }));
-  // Only the mail that is not yet in its folder counts.
-  const total = (group) =>
-    group.at.reduce(
-      (sum, place) =>
-        sum +
-        Object.entries(place.places).reduce(
-          (subtotal, [folder, number]) => subtotal + (low(folder) === low(group.field.value) ? 0 : number),
-          0,
-        ),
-      0,
-    );
-  const missing = (group) =>
-    group.own
-      ? 0
-      : group.at.filter(
-          (place) => !ownFolders(place.account).some((folder) => low(folder.name) === low(group.field.value)),
-        ).length;
-  const open = (group) => total(group) || missing(group);
-  const chosen = new Set(lines);
-  const mails = el("b", { class: "num" });
-  const old = el("div", { class: "dim under" });
-  const slash = slashNote("slash-folder");
-  const sure = el("input", { type: "checkbox", class: "tick", onchange: () => say() });
-  const tidy = el("input", { type: "checkbox", class: "tick", checked: true, onchange: () => say() });
-  // The server refuses such a name for a new folder, so the button waits for a better one.
-  const risky = () =>
-    [...chosen].find((group) => splits(group.field.value.trim()) && missing(group))?.field.value ?? "";
-  // Old folders that can go. Their other mail goes to the inbox first.
-  const leave = () =>
-    mine.flatMap((account) =>
-      ownFolders(account.id)
-        .filter(
-          (folder) =>
-            !/^(\[Gmail\]|\[Google Mail\])(\/|$)|spam|junk|unbekannt/i.test(folder.name) &&
-            ![...chosen].some((group) => low(group.field.value) === low(folder.name)),
-        )
-        .map((folder) => folder.name),
-    );
-  const loose = () =>
-    tidy.checked
-      ? rest.reduce(
-          (sum, place) =>
-            sum +
-            Object.entries(place.places).reduce(
-              (subtotal, [folder, number]) => subtotal + (folder && leave().includes(folder) ? number : 0),
-              0,
-            ),
-          0,
-        )
-      : 0;
-  const ready = () =>
-    chosen.size > 0 && sure.checked && !risky() && [...chosen].every((group) => group.field.value.trim());
-  const say = () => {
-    const names = [...new Set(leave())];
-    old.textContent = names.length && tidy.checked ? tr("shelve-old", { list: names.join(", ") }) : "";
-    slash.show(risky());
-    mails.replaceChildren(
-      tr("shelve-count", {
-        folders: [...chosen].reduce((sum, group) => sum + missing(group), 0),
-        n: loose() + [...chosen].reduce((sum, group) => sum + total(group), 0),
-      }),
-    );
-    for (const group of lines) {
-      group.field.disabled = group.own || !chosen.has(group);
-      group.mails.textContent = open(group) ? num(total(group)) : tr("shelve-ready");
-    }
-    document.querySelector("dialog.box .textbtn")?.toggleAttribute("disabled", !ready());
-  };
-  if (
-    !lines.some(open) &&
-    !mine.some((account) =>
-      ownFolders(account.id).some((folder) => leave().includes(folder.name) && !stuck(account, folder.name)),
-    )
-  )
+  if (!places.some((place) => place.group)) return toast(tr("shelve-none"));
+  const plan = new Plan(places);
+  if (plan.isSame())
     return ask({
       title: tr("same"),
       body: [el("div", {}, tr("shelve-same")), el("div", { class: "dim" }, tr("shelve-new"))],
       yes: tr("hint-ok"),
     });
-  const rows = lines.map((group) =>
-    el(
+  if (!(await plan.ask())) return;
+  await blocked(tr("same"), "shelve", plan.input(), { done: said, note: tr("shelve-filters") });
+  page.renderSide();
+}
+const said = (result) =>
+  tr("shelve-done", { n: result.filed, folders: result.folders }) +
+  (result.kept ? " " + tr("shelve-kept", { list: result.kept.join(", ") }) : "");
+
+// One line for each group: its folder has the same name in all accounts.
+class Line {
+  constructor(group, places, onchange) {
+    this.isSent = group === SENT;
+    this.group = group;
+    this.places = places;
+    this.name = this.isSent ? tr("role-sent") : kindName(group);
+    this.icon = this.isSent ? "send" : kindIcon(group);
+    this.mails = el("span", { class: "dim num" });
+    this.field = el("input", {
+      class: "field",
+      value: this.name,
+      maxlength: 60,
+      autocomplete: "off",
+      "aria-label": tr("shelve-name", { name: this.name }),
+      oninput: onchange,
+    });
+  }
+  isFor(folder) {
+    return low(folder) === low(this.field.value);
+  }
+  // Only the mail that is not yet in its folder counts.
+  total() {
+    return add(this.places, (place) => mailsIn(place, (folder) => !this.isFor(folder)));
+  }
+  missing() {
+    if (this.isSent) return 0;
+    return this.places.filter((place) => !ownFolders(place.account).some((folder) => this.isFor(folder.name))).length;
+  }
+}
+// What the user picks in the window, and what that means for the folders.
+class Plan {
+  constructor(places) {
+    const list = places.filter((place) => place.group);
+    const rank = (group) => (group === SENT ? Infinity : guarded().indexOf(group));
+    this.rest = places.filter((place) => !place.group);
+    this.accounts = app.state.accounts.filter((account) => list.some((place) => place.account === account.id));
+    this.lines = [...new Set(list.map((place) => place.group))]
+      .sort((first, second) => rank(first) - rank(second))
+      .map(
+        (group) =>
+          new Line(
+            group,
+            list.filter((place) => place.group === group),
+            () => this.draw(),
+          ),
+      );
+    this.chosen = new Set(this.lines);
+    this.count = el("b", { class: "num" });
+    this.old = el("div", { class: "dim under" });
+    this.slash = slashNote("slash-folder");
+    const box = (isOn) => el("input", { type: "checkbox", class: "tick", checked: isOn, onchange: () => this.draw() });
+    this.sure = box(false);
+    this.tidy = box(true);
+  }
+  // The server refuses such a name for a new folder, so the button waits for a better one.
+  risky() {
+    return [...this.chosen].find((line) => splits(line.field.value.trim()) && line.missing())?.field.value ?? "";
+  }
+  // Old folders that can go. Their other mail goes to the inbox first.
+  oldFolders() {
+    const isOld = ({ name }) => !KEPT.test(name) && ![...this.chosen].some((line) => line.isFor(name));
+    return this.accounts.flatMap((account) => ownFolders(account.id).filter(isOld)).map((folder) => folder.name);
+  }
+  loose() {
+    if (!this.tidy.checked) return 0;
+    const old = this.oldFolders();
+    return add(this.rest, (place) => mailsIn(place, (folder) => folder && old.includes(folder)));
+  }
+  isReady() {
+    const isNamed = [...this.chosen].every((line) => line.field.value.trim());
+    return this.chosen.size > 0 && this.sure.checked && !this.risky() && isNamed;
+  }
+  isSame() {
+    const old = this.oldFolders();
+    const hasOld = (account) =>
+      ownFolders(account.id).some((folder) => old.includes(folder.name) && !stuck(account, folder.name));
+    return !this.lines.some((line) => line.total() || line.missing()) && !this.accounts.some(hasOld);
+  }
+  draw() {
+    const names = [...new Set(this.oldFolders())];
+    const chosen = [...this.chosen];
+    this.old.textContent = names.length && this.tidy.checked ? tr("shelve-old", { list: names.join(", ") }) : "";
+    this.slash.show(this.risky());
+    this.count.textContent = tr("shelve-count", {
+      folders: add(chosen, (line) => line.missing()),
+      n: this.loose() + add(chosen, (line) => line.total()),
+    });
+    for (const line of this.lines) {
+      line.field.disabled = line.isSent || !this.chosen.has(line);
+      line.mails.textContent = line.total() || line.missing() ? num(line.total()) : tr("shelve-ready");
+    }
+    document.querySelector("dialog.box .textbtn")?.toggleAttribute("disabled", !this.isReady());
+  }
+  row(line) {
+    const choose = (event) => {
+      if (event.target.checked) this.chosen.add(line);
+      else this.chosen.delete(line);
+      this.draw();
+    };
+    return el(
       "div",
       { class: "boxline shelf" },
-      tick(true, group.name, (event) => {
-        if (event.target.checked) chosen.add(group);
-        else chosen.delete(group);
-        say();
-      }),
-      icon(group.icon),
+      tick(true, line.name, choose),
+      icon(line.icon),
       el(
         "span",
-        { class: "cut", title: group.own ? tr("shelve-own") : null },
-        group.own ? tr("shelve-own") : group.name,
+        { class: "cut", title: line.isSent ? tr("shelve-own") : null },
+        line.isSent ? tr("shelve-own") : line.name,
       ),
       icon("go"),
-      group.field,
-      group.mails,
-    ),
-  );
-  const asked = ask({
-    title: tr("same"),
-    body: [
-      el(
-        "div",
-        { class: "alarm" },
-        icon("suspicious"),
+      line.field,
+      line.mails,
+    );
+  }
+  ask() {
+    const alarms = ["move", this.accounts.some(isGmail) && "gmail", "undo"].filter(Boolean);
+    const list = el(
+      "ul",
+      {},
+      alarms.map((key) => el("li", {}, tr("shelve-" + key))),
+    );
+    const asked = ask({
+      title: tr("same"),
+      body: [
+        el("div", { class: "alarm" }, icon("suspicious"), list),
+        el("div", { class: "dim" }, tr("shelve-in", { list: this.accounts.map((account) => account.name).join(", ") })),
         el(
-          "ul",
-          {},
-          ["move", mine.some(isGmail) && "gmail", "undo"]
-            .filter(Boolean)
-            .map((key) => el("li", {}, tr("shelve-" + key))),
+          "div",
+          { class: "boxes" },
+          this.lines.map((line) => this.row(line)),
         ),
-      ),
-      el("div", { class: "dim" }, tr("shelve-in", { list: mine.map((account) => account.name).join(", ") })),
-      el("div", { class: "boxes" }, rows),
-      slash.n,
-      mails,
-      el("label", { class: "sure" }, tidy, el("span", {}, tr("shelve-tidy"))),
-      old,
-      el("label", { class: "sure" }, sure, el("span", {}, tr("shelve-sure"))),
-    ],
-    yes: tr("shelve-do"),
-    read: () => ready() || undefined,
-    danger: true,
-  });
-  say();
-  if (!(await asked)) return;
-  await blocked(
-    tr("same"),
-    "shelve",
-    {
-      Tidy: tidy.checked,
-      Groups: [...chosen].flatMap((group) =>
-        group.at.map((place) => ({ Account: place.account, Group: group.group, Folder: group.field.value.trim() })),
-      ),
-    },
-    {
-      done: (result) =>
-        tr("shelve-done", { n: result.filed, folders: result.folders }) +
-        (result.kept ? " " + tr("shelve-kept", { list: result.kept.join(", ") }) : ""),
-      note: tr("shelve-filters"),
-    },
-  );
-  page.renderSide();
+        this.slash.n,
+        this.count,
+        el("label", { class: "sure" }, this.tidy, el("span", {}, tr("shelve-tidy"))),
+        this.old,
+        el("label", { class: "sure" }, this.sure, el("span", {}, tr("shelve-sure"))),
+      ],
+      yes: tr("shelve-do"),
+      read: () => this.isReady() || undefined,
+      danger: true,
+    });
+    this.draw();
+    return asked;
+  }
+  input() {
+    const groups = [...this.chosen].flatMap((line) =>
+      line.places.map((place) => ({ Account: place.account, Group: line.group, Folder: line.field.value.trim() })),
+    );
+    return { Tidy: this.tidy.checked, Groups: groups };
+  }
 }

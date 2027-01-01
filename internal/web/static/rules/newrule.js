@@ -73,12 +73,15 @@ export async function countRule() {
   const id = ++countAt;
   const { found, bad = "" } = await previewOf(maker);
   if (app.maker !== maker || id !== countAt) return;
-  const seen = found?.pattern ?? found?.words?.join(" ");
-  const says = SAYS[maker.does === "rule" ? maker.act : maker.does];
   maker.bad = !!bad;
+  const says = SAYS[maker.does === "rule" ? maker.act : maker.does];
+  showCount(found?.pattern ?? found?.words?.join(" "), bad || (found && says ? tr(says, { n: found.count }) : ""));
+  const isOff = maker.bad || !filled(maker) || working;
+  document.querySelector("#read .opt .btn")?.toggleAttribute("disabled", isOff);
+}
+function showCount(seen, text) {
   document.querySelector("#read .seen")?.replaceChildren(seen ? pattern(seen) : "");
-  document.querySelector("#read .count")?.replaceChildren(bad || (found && says ? tr(says, { n: found.count }) : ""));
-  document.querySelector("#read .opt .btn")?.toggleAttribute("disabled", maker.bad || !filled(maker) || working);
+  document.querySelector("#read .count")?.replaceChildren(text);
 }
 // The addresses of a domain that wrote, the one with the most mail first.
 const sendersAt = (domain) => {
@@ -108,10 +111,10 @@ export function become(maker, value) {
   const isWide = value === "delete" || (value === "group" && (!maker.edit || !isOne));
   const does = isWide ? value : "rule";
   const act = isWide ? {} : { act: value };
-  const group = value === "group" && { group: kindOf(from) ?? "HR" };
-  if (does === maker.does) return { ...act, ...group, ...(value !== "archive" && !maker.edit && { by: "sender" }) };
+  const next = { ...act, ...(value === "group" && { group: kindOf(from) ?? "HR" }) };
+  if (does === maker.does) return value === "archive" || maker.edit ? next : { ...next, by: "sender" };
   if (maker.edit && does === maker.was.does) return { ...maker.was, does, ...act };
-  return { does, ...act, ...group, ...(isWide ? wideFrom(maker, from, does) : senderFrom(maker, from, isOne)) };
+  return { does, ...next, ...(isWide ? wideFrom(maker, from, does) : senderFrom(maker, from, isOne)) };
 }
 function senderFrom(maker, from, isOne) {
   const known = !isOne && maker.field === "domain" ? sendersAt(from) : [];

@@ -95,218 +95,181 @@ const pages = () => [
   ["log", "log", tr("undo-log")],
   ["settings/accounts", "accounts", tr("settings")],
 ];
+// One line that the arrow keys can choose.
+function option(cls, run, ...kids) {
+  const i = picks.push(run) - 1;
+  return el(
+    "div",
+    {
+      class: "opt " + cls,
+      id: "opt" + i,
+      role: "option",
+      "aria-selected": "false",
+      onclick: run,
+      onpointermove: () => pick !== i && markPick(i, true),
+    },
+    kids,
+  );
+}
+const part = (name, end) => el("div", { class: "part", role: "presentation" }, el("span", {}, name), end);
+function show(...kids) {
+  const keys = { "↑↓": "find-choose", Enter: "find-open", Esc: "close" };
+  const hints = Object.entries(keys).map(([key, label]) => el("span", {}, el("kbd", {}, key), tr(label)));
+  found.replaceChildren(
+    el("div", { class: "results" }, kids),
+    el("div", { class: "hints", "aria-hidden": "true" }, hints),
+  );
+  found.hidden = false;
+  pick = -1;
+  searchBox.setAttribute("aria-expanded", "true");
+  searchBox.removeAttribute("aria-activedescendant");
+}
 async function offer() {
   const text = searchBox.value.trim();
   const id = ++asked;
   if (!app.state?.accounts.length) return hideFound();
-  picks = [];
-  const opt = (cls, run, ...kids) => {
-    const i = picks.push(run) - 1;
-    return el(
-      "div",
-      {
-        class: "opt " + cls,
-        id: "opt" + i,
-        role: "option",
-        "aria-selected": "false",
-        onclick: run,
-        onpointermove: () => pick !== i && markPick(i, true),
-      },
-      kids,
-    );
-  };
-  const part = (name, end) => el("div", { class: "part", role: "presentation" }, el("span", {}, name), end);
-  const show = (...kids) => {
-    found.replaceChildren(
-      el("div", { class: "results" }, kids),
-      el(
-        "div",
-        { class: "hints", "aria-hidden": "true" },
-        [
-          ["↑↓", "find-choose"],
-          ["Enter", "find-open"],
-          ["Esc", "close"],
-        ].map(([key, label]) => el("span", {}, el("kbd", {}, key), tr(label))),
-      ),
-    );
-    found.hidden = false;
-    pick = -1;
-    searchBox.setAttribute("aria-expanded", "true");
-    searchBox.removeAttribute("aria-activedescendant");
-  };
-  if (!text) {
-    const old = recent();
-    if (!old.length) return hideFound();
-    return show(
-      part(
-        tr("find-recent"),
-        el(
-          "button",
-          {
-            type: "button",
-            class: "link",
-            onclick: () => {
-              pref("recent", "[]");
-              hideFound();
-            },
-          },
-          tr("find-forget"),
-        ),
-      ),
-      ...old.map((query) =>
-        opt(
-          "one",
-          () => {
-            searchBox.value = query;
-            search();
-          },
-          icon("log"),
-          el("span", { class: "cut" }, query),
-          iconBtn("close", tr("find-remove", { q: query }), (event) => {
-            event.stopPropagation();
-            pref("recent", JSON.stringify(recent().filter((other) => other !== query)));
-            offer();
-          }),
-        ),
-      ),
-    );
-  }
-  let people;
+  if (!text) return offerRecent();
   try {
-    people = await api(
-      "mails?" +
-        new URLSearchParams({
-          q: text,
-          near: "",
-          limit: 5,
-          ...(app.account && { account: app.account }),
-          ...(inSpam() && { group: GROUP.SPAM }),
-        }),
-    );
+    const answer = await api("mails?" + paramsOf(text));
+    if (id === asked) offerFound(text, answer);
   } catch (error) {
-    return toast(srv(error.message), { bad: true });
+    toast(srv(error.message), { bad: true });
   }
-  if (id !== asked) return;
+}
+const paramsOf = (text) =>
+  new URLSearchParams({
+    q: text,
+    near: "",
+    limit: 5,
+    ...(app.account && { account: app.account }),
+    ...(inSpam() && { group: GROUP.SPAM }),
+  });
+function offerRecent() {
+  const old = recent();
+  if (!old.length) return hideFound();
   picks = [];
-  const words = [...wordsOf(text), ...(people.lit ?? [])];
-  const mark = (shownText) => lit(shownText, words);
-  const typed = wordsOf(text).join(" ");
-  const rows = app.state.rows
-    .filter((row) => people.keys?.[row.key] && sum(row.counts))
-    .sort((first, second) => people.keys[first.key] - people.keys[second.key]);
-  const all = (mode, title, total) =>
-    opt(
-      "more-of",
-      () => search(mode),
-      icon("search"),
-      el("span", { class: "cut" }, title),
-      el("span", { class: "num" }, num(total)),
-    );
-  const openGroup = (row) => {
-    remember(text);
-    searchBox.value = app.query = app.seek = "";
+  const forget = () => {
+    pref("recent", "[]");
     hideFound();
-    const to = encodeURIComponent("key/" + row.key);
-    if (location.hash === "#" + to) showPage();
-    else location.hash = to;
   };
-  const mail = (hit) =>
-    opt(
+  show(
+    part(tr("find-recent"), el("button", { type: "button", class: "link", onclick: forget }, tr("find-forget"))),
+    ...old.map(recentLine),
+  );
+}
+function recentLine(query) {
+  const again = () => {
+    searchBox.value = query;
+    search();
+  };
+  const remove = (event) => {
+    event.stopPropagation();
+    pref("recent", JSON.stringify(recent().filter((other) => other !== query)));
+    offer();
+  };
+  return option(
+    "one",
+    again,
+    icon("log"),
+    el("span", { class: "cut" }, query),
+    iconBtn("close", tr("find-remove", { q: query }), remove),
+  );
+}
+// Pages, groups and mails come first, then mails that are only similar.
+function offerFound(text, answer) {
+  picks = [];
+  const words = [...wordsOf(text), ...(answer.lit ?? [])];
+  const mark = (shownText) => lit(shownText, words);
+  const to = pagesFor(text).map((target) => pageLine(target, mark));
+  const hasSome = answer.total > 0;
+  const similar = answer.near ? answer.items : (answer.similar ?? []);
+  const groups = hasSome && !answer.near ? groupLines(text, answer, mark) : [];
+  const isMore = answer.total > answer.items.length;
+  const mails = hasSome && !answer.near ? answer.items.map((mail) => mailLine(text, mail, mark)) : [];
+  if (mails.length && isMore) mails.push(allLine("mails", tr("all-mails"), answer.total));
+  const near = similar.map((mail) => mailLine(text, mail, mark));
+  if (near.length && answer.near && isMore) near.push(allLine("mails", tr("find-all-similar"), answer.total));
+  const isEmpty = !to.length && !hasSome && !similar.length;
+  show(
+    ...partOf("find-go", to),
+    ...partOf("groups", groups),
+    ...partOf("mails", mails),
+    ...partOf("find-similar", near),
+    isEmpty && el("div", { class: "none", role: "presentation" }, icon("search"), tr("search-none")),
+    text.length > 2 &&
+      !inSpam() &&
+      option("more-of last", () => search("mails"), icon("read"), el("span", { class: "cut" }, tr("find-inside"))),
+  );
+}
+const partOf = (name, lines) => (lines.length ? [part(tr(name)), ...lines] : []);
+function pagesFor(text) {
+  const typed = wordsOf(text).join(" ");
+  const isFor = (name) =>
+    wordsOf(name).join(" ").startsWith(typed) ||
+    (typed.length > 2 && wordsOf(name).some((word) => word.startsWith(typed)));
+  return pages()
+    .filter(([, , name]) => isFor(name))
+    .slice(0, SOME);
+}
+function goThere(target) {
+  searchBox.value = app.query = app.seek = "";
+  hideFound();
+  const address = encodeURIComponent(target);
+  if (location.hash === "#" + address) showPage();
+  else location.hash = address;
+}
+function pageLine([hash, mark1, name], mark) {
+  const open = () => {
+    goThere(hash);
+    searchBox.blur();
+  };
+  return option("one", open, icon(mark1), el("span", { class: "cut" }, mark(name)));
+}
+const allLine = (mode, title, total) =>
+  option(
+    "more-of",
+    () => search(mode),
+    icon("search"),
+    el("span", { class: "cut" }, title),
+    el("span", { class: "num" }, num(total)),
+  );
+const placeChip = (row) => chip(placeName(row), row.group === GROUP.SUSPICIOUS ? "red" : "grey");
+function groupLines(text, { keys }, mark) {
+  const rows = app.state.rows
+    .filter((row) => keys?.[row.key] && sum(row.counts))
+    .sort((first, second) => keys[first.key] - keys[second.key]);
+  const lines = rows.slice(0, SOME).map((row) =>
+    option(
       "",
       () => {
         remember(text);
-        hideFound();
-        searchBox.blur();
-        page.open(hit);
+        goThere("key/" + row.key);
       },
-      avatar(hit.name, hit.addr),
-      twoLines(mark(hit.subject) || tr("no-subject"), mark(hit.name || hit.addr)),
-      el(
-        "span",
-        { class: "end" },
-        hit.group < GROUP.OTHER &&
-          chip(
-            placeName(rowOf(hit.key) ?? { group: hit.group, reasons: [] }),
-            hit.group === GROUP.SUSPICIOUS ? "red" : "grey",
-          ),
-        el("span", { class: "when num" }, when(hit.date)),
-      ),
-    );
-  const to = pages()
-    .filter(
-      ([, , name]) =>
-        wordsOf(name).join(" ").startsWith(typed) ||
-        (typed.length > 2 && wordsOf(name).some((word) => word.startsWith(typed))),
-    )
-    .slice(0, SOME);
-  const some = people.total > 0;
-  const similar = people.near ? people.items : (people.similar ?? []);
-  show(
-    ...[
-      to.length && [
-        part(tr("find-go")),
-        ...to.map(([hash, mark1, name]) =>
-          opt(
-            "one",
-            () => {
-              searchBox.value = app.query = app.seek = "";
-              hideFound();
-              searchBox.blur();
-              const address = encodeURIComponent(hash);
-              if (location.hash === "#" + address) showPage();
-              else location.hash = address;
-            },
-            icon(mark1),
-            el("span", { class: "cut" }, mark(name)),
-          ),
-        ),
-      ],
-      some &&
-        rows.length &&
-        !people.near && [
-          part(tr("groups")),
-          ...rows
-            .slice(0, SOME)
-            .map((row) =>
-              opt(
-                "",
-                () => openGroup(row),
-                avatar(row.name, row.sender),
-                twoLines(
-                  mark(row.name || shown(row)),
-                  row.pattern ? pattern(row.pattern, row.holes) : mark(shown(row)),
-                ),
-                el(
-                  "span",
-                  { class: "end" },
-                  chip(placeName(row), row.group === GROUP.SUSPICIOUS ? "red" : "grey"),
-                  el("span", { class: "num" }, num(sum(row.counts))),
-                ),
-              ),
-            ),
-          rows.length > SOME && all("groups", tr("all-groups"), rows.length),
-        ],
-      some &&
-        !people.near && [
-          part(tr("mails")),
-          ...people.items.map(mail),
-          people.total > people.items.length && all("mails", tr("all-mails"), people.total),
-        ],
-      similar.length && [
-        part(tr("find-similar")),
-        ...similar.map(mail),
-        people.near && people.total > people.items.length && all("mails", tr("find-all-similar"), people.total),
-      ],
-      !to.length &&
-        !some &&
-        !similar.length &&
-        el("div", { class: "none", role: "presentation" }, icon("search"), tr("search-none")),
-      text.length > 2 &&
-        !inSpam() &&
-        opt("more-of last", () => search("mails"), icon("read"), el("span", { class: "cut" }, tr("find-inside"))),
-    ]
-      .flat(2)
-      .filter(Boolean),
+      avatar(row.name, row.sender),
+      twoLines(mark(row.name || shown(row)), row.pattern ? pattern(row.pattern, row.holes) : mark(shown(row))),
+      el("span", { class: "end" }, placeChip(row), el("span", { class: "num" }, num(sum(row.counts)))),
+    ),
+  );
+  return rows.length > SOME ? [...lines, allLine("groups", tr("all-groups"), rows.length)] : lines;
+}
+function mailLine(text, mail, mark) {
+  const open = () => {
+    remember(text);
+    hideFound();
+    searchBox.blur();
+    page.open(mail);
+  };
+  return option(
+    "",
+    open,
+    avatar(mail.name, mail.addr),
+    twoLines(mark(mail.subject) || tr("no-subject"), mark(mail.name || mail.addr)),
+    el(
+      "span",
+      { class: "end" },
+      mail.group < GROUP.OTHER && placeChip(rowOf(mail.key) ?? { group: mail.group, reasons: [] }),
+      el("span", { class: "when num" }, when(mail.date)),
+    ),
   );
 }
 searchBox.addEventListener("input", () => {
