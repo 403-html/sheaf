@@ -1,3 +1,4 @@
+import { sleep } from "../base/format.js";
 import { srv } from "../base/l10n.js";
 import { toast } from "../base/ui.js";
 import { GROUP } from "../base/values.js";
@@ -13,6 +14,7 @@ import { $, PAGE, app, chosen, page, selected } from "./state.js";
 const AFTER_ALL = 1e6; // a place behind all mails that were there before
 const SHORTEST_QUERY = 3; // letters
 const SKELETON_WAIT = 120; // milliseconds
+const START_PAUSE = 2000; // milliseconds
 
 export async function loadMails(more) {
   // A full load already brings the newest list.
@@ -143,6 +145,19 @@ export async function refresh() {
   const here = new Set(app.mails.items.map((mail) => mail.id));
   for (const id of selected) if (!here.has(id)) selected.delete(id);
   page.render();
+}
+// Without the first load there is no page, so this tries until the app answers.
+export async function start(pause = START_PAUSE) {
+  for (let failed = false; ; failed = true)
+    try {
+      await page.refresh();
+      if (failed) toast(""); // the error is over
+      return;
+    } catch (error) {
+      page.renderTop(); // the message shows in the top bar
+      toast(srv(error.message), { bad: true });
+      await sleep(pause);
+    }
 }
 // The page shows an account at once if there is space for it.
 function showsAccount() {

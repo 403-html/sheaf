@@ -4,7 +4,7 @@ import { el, icon, skeleton, toast } from "./base/ui.js";
 import { forward, has, leaveCompose, reply, showSave, similar, write } from "./compose/compose.js";
 import { composeView } from "./compose/composeview.js";
 import { api } from "./core/api.js";
-import { showPage, loadMails, refresh } from "./core/load.js";
+import { showPage, loadMails, refresh, start } from "./core/load.js";
 import { home } from "./core/look.js";
 import { flagsOf } from "./core/marks.js";
 import { cut, split } from "./core/panes.js";
@@ -159,8 +159,8 @@ $("#find").prepend(icon("search"));
 wipe.addEventListener("pointerdown", (event) => event.preventDefault());
 $("#find").append(wipe, el("kbd", { class: "slash", "aria-hidden": "true" }, "/"));
 $("#list").replaceChildren(skeleton());
+await start();
 try {
-  await page.refresh();
   await catchUp();
   page.scan(true);
 } catch (error) {
