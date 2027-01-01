@@ -159,13 +159,22 @@ const putAt = (pane, side) => {
   arrange();
 };
 const sideNow = (pane) => (pane === "read" ? desk.dataset.place : SIDES[desk.dataset.place]);
+const freeSides = () => {
+  const space = fits();
+  return Object.keys(SIDES).filter((side) =>
+    side === "left" || side === "right" ? space.beside : space.stacked || !space.beside,
+  );
+};
+// The free side that is nearest to the mouse.
+function sideAt(event) {
+  const rect = desk.getBoundingClientRect();
+  const across = (event.clientX - rect.left) / rect.width;
+  const height = (event.clientY - rect.top) / rect.height;
+  const near = { left: across, right: 1 - across, above: height, below: 1 - height };
+  return freeSides().sort((one, two) => near[one] - near[two])[0];
+}
+const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "above", ArrowDown: "below" };
 function mover(pane) {
-  const can = () => {
-    const space = fits();
-    return Object.keys(SIDES).filter((side) =>
-      side === "left" || side === "right" ? space.beside : space.stacked || !space.beside,
-    );
-  };
   const down = (event) => {
     if (event.button) return;
     event.preventDefault();
@@ -183,11 +192,7 @@ function mover(pane) {
     btn.onpointermove = (move) => {
       if (!moved && Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) < DRAG_START) return;
       moved = true;
-      const rect = desk.getBoundingClientRect();
-      const across = (move.clientX - rect.left) / rect.width;
-      const height = (move.clientY - rect.top) / rect.height;
-      const near = { left: across, right: 1 - across, above: height, below: 1 - height };
-      side = can().sort((one, two) => near[one] - near[two])[0];
+      side = sideAt(move);
       document.body.classList.add("dragging");
       $("#" + pane).classList.add("lifted");
       desk.dataset.drop = side;
@@ -205,14 +210,11 @@ function mover(pane) {
       event.preventDefault();
       return event.stopPropagation();
     }
-    const side =
-      event.key === "Enter" || event.key === " "
-        ? SIDES[sideNow(pane)]
-        : { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "above", ArrowDown: "below" }[event.key];
+    const side = ["Enter", " "].includes(event.key) ? SIDES[sideNow(pane)] : ARROWS[event.key];
     if (!side) return;
     event.preventDefault();
     event.stopPropagation();
-    if (can().includes(side)) putAt(pane, side);
+    if (freeSides().includes(side)) putAt(pane, side);
   };
   const btn = el(
     "button",

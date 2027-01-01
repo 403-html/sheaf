@@ -70,68 +70,65 @@ async function fetchMails(more) {
     return;
   }
   const id = ++app.request;
-  const query = filter();
   const box = folder();
-  if (box?.local) {
+  if (!box || box.local) return fetchLocal(id, box, more);
+  // Other folders come straight from the server.
+  if (!more && app.mails.items.length > REMOTE) return;
+  return (box.role ? fetchRole : fetchFolder)(id, box, more);
+}
+// One folder of all accounts, such as Sent.
+async function fetchRole(id, box, more) {
+  const from = {};
+  if (more) for (const mail of app.mails.items) from[mail.account] = (from[mail.account] ?? 0) + 1;
+  const answer = await api("place", { Role: box.role, Query: app.query, Account: app.account, From: from });
+  if (id !== app.request) return;
+  if (answer.errors) toast(answer.errors.map(srv).join("\n"), { bad: true });
+  const total = answer.items.length ? answer.total : app.mails.items.length;
+  app.mails = drop(more ? { total, items: [...app.mails.items, ...answer.items] } : answer);
+}
+async function fetchFolder(id, box, more) {
+  const params = new URLSearchParams({
+    account: box.account,
+    name: box.name,
+    q: app.query,
+    offset: more ? app.mails.items.length : 0,
+  });
+  const listing = await api("folder?" + params);
+  if (id === app.request)
+    app.mails = drop(more ? { total: listing.total, items: [...app.mails.items, ...listing.items] } : listing);
+}
+async function fetchLocal(id, box, more) {
+  const query = filter();
+  if (box) {
     query.set("account", box.account);
     query.set("folder", box.name);
   }
-  if (box && !box.local) {
-    // Other folders come straight from the server.
-    if (!more && app.mails.items.length > REMOTE) return;
-    if (box.role) {
-      const from = {};
-      if (more) for (const mail of app.mails.items) from[mail.account] = (from[mail.account] ?? 0) + 1;
-      const answer = await api("place", { Role: box.role, Query: app.query, Account: app.account, From: from });
-      if (id !== app.request) return;
-      if (answer.errors) toast(answer.errors.map(srv).join("\n"), { bad: true });
-      app.mails = drop(
-        more
-          ? {
-              total: answer.items.length ? answer.total : app.mails.items.length,
-              items: [...app.mails.items, ...answer.items],
-            }
-          : answer,
-      );
-      return;
-    }
-    const params = new URLSearchParams({
-      account: box.account,
-      name: box.name,
-      q: app.query,
-      offset: more ? app.mails.items.length : 0,
-    });
-    const listing = await api("folder?" + params);
-    if (id === app.request)
-      app.mails = drop(more ? { total: listing.total, items: [...app.mails.items, ...listing.items] } : listing);
-    return;
-  }
   const skipped = app.mails.skip ?? 0; // mails in the queue are still on the server
-  query.set("offset", more ? app.mails.items.length + skipped : 0);
+  const have = app.mails.items.length + skipped;
+  query.set("offset", more ? have : 0);
   const order = orderOfList("mail");
   query.set("sort", order.key);
   if (app.query) query.set("near", "");
   if (order.asc) query.set("asc", "");
-  query.set("limit", more ? PAGE : Math.max(PAGE, app.mails.items.length + skipped));
+  query.set("limit", more ? PAGE : Math.max(PAGE, have));
   const found = await api("mails?" + query);
   if (id !== app.request) return;
-  // New mail moves the pages, so a mail can come twice.
-  const have = new Set(app.mails.items.map((mail) => mail.id));
-  const extra = found.items.filter((mail) => !have.has(mail.id));
-  app.mails = drop(
-    !more
-      ? found
-      : {
-          keys: found.keys,
-          near: found.near,
-          lit: found.lit,
-          total: extra.length ? found.total - skipped : app.mails.items.length,
-          items: [...app.mails.items, ...extra],
-          skip: skipped,
-        },
-  );
+  app.mails = drop(more ? longer(found, skipped) : found);
   pour(more);
   if (app.query && !more) look4text(query);
+}
+// New mail moves the pages, so a mail can come twice.
+function longer(found, skipped) {
+  const have = new Set(app.mails.items.map((mail) => mail.id));
+  const extra = found.items.filter((mail) => !have.has(mail.id));
+  return {
+    keys: found.keys,
+    near: found.near,
+    lit: found.lit,
+    total: extra.length ? found.total - skipped : app.mails.items.length,
+    items: [...app.mails.items, ...extra],
+    skip: skipped,
+  };
 }
 // The first scan of an account can take minutes. "Empty" would be wrong then.
 export const firstScan = () =>
@@ -152,6 +149,12 @@ export async function refresh() {
   for (const id of selected) if (!here.has(id)) selected.delete(id);
   page.render();
 }
+// The page shows an account at once if there is space for it.
+function showsAccount() {
+  const target = parse();
+  const isList = target.kind === "settings" && !["layout", "language"].includes(target.arg);
+  return isList && wide() && app.state.accounts.length > 0 && !app.compose;
+}
 export async function showPage() {
   selected.clear();
   chosen.clear();
@@ -160,16 +163,7 @@ export async function showPage() {
   if (app.compose && !wide()) app.compose.small = true;
   if (!app.compose?.alone) page.close();
   app.mails = { items: [], total: 0, wait: showsMails() };
-  // The page shows an account at once if there is space for it.
-  const target = parse();
-  if (
-    target.kind === "settings" &&
-    !["layout", "language"].includes(target.arg) &&
-    wide() &&
-    app.state.accounts.length &&
-    !app.compose
-  )
-    page.openAccount(app.account || app.state.accounts[0].id, true);
+  if (showsAccount()) page.openAccount(app.account || app.state.accounts[0].id, true);
   // Local data is fast. A skeleton for a few milliseconds would only flicker.
   const box = folder();
   const slow = setTimeout(page.render, box && !box.local ? 0 : SKELETON_WAIT);

@@ -34,18 +34,20 @@ const renewal = el("span", { id: "renewal" });
 export const signal = el("div", { id: "signal" }, toastBox, renewal, status); // messages cover the buttons
 // The button for a new version of Sheaf. It shows only if there is one.
 export function tellNew() {
-  const update = app.state.window?.update;
-  const step = update?.step ?? "";
+  const { step = "", version, byHand } = app.state.window?.update ?? {};
   const isWaiting = step === "ready" && app.restarting;
-  const key = step + update?.version + isWaiting;
+  const key = step + version + isWaiting;
   if (renewal.dataset.key === key) return;
   renewal.dataset.key = key;
-  const text = (step === "new" && update.byHand && "page") || (isWaiting && "wait") || step;
-  const tip = step && tr("update-" + text, { version: update.version });
   renewal.replaceChildren();
-  if (step === "loading")
-    renewal.append(el("span", { class: "ib", role: "status", "aria-label": tip, "data-tip": tip }, iconSpin()));
-  else if (step) renewal.append(iconBtn("update", tip, step === "ready" ? page.restart : page.getNew, "lit"));
+  if (!step) return;
+  const text = (step === "new" && byHand && "page") || (isWaiting && "wait") || step;
+  const tip = tr("update-" + text, { version });
+  renewal.append(
+    step === "loading"
+      ? el("span", { class: "ib", role: "status", "aria-label": tip, "data-tip": tip }, iconSpin())
+      : iconBtn("update", tip, step === "ready" ? page.restart : page.getNew, "lit"),
+  );
 }
 export function tell(text) {
   app.doing = text;

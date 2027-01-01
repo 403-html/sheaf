@@ -2,7 +2,7 @@ import { srv, tr } from "../base/l10n.js";
 import { toast } from "../base/ui.js";
 import { api } from "./api.js";
 import { sendMarks } from "./marks.js";
-import { drain, queuing, stays } from "./queue.js";
+import { drain, madeSince, queuing, stays } from "./queue.js";
 import { app, page } from "./state.js";
 
 // Other actions wait until the queue is empty. The body can be a function, because the list can change until then.
@@ -14,26 +14,29 @@ export async function run(path, input, done, first) {
   app.busy++;
   page.renderTop();
   const last = app.state.batches[0]?.id ?? 0;
-  let result;
-  let err;
-  try {
-    result = await api(path, body);
-    first?.(result);
-  } catch (error) {
-    err = error;
-  }
+  const { result, error: failed } = await ask(path, body, first);
+  let error = failed;
   app.busy--;
   try {
     await page.refresh();
-  } catch (error) {
-    err ??= error;
+  } catch (err) {
+    error ??= err;
   }
   page.renderTop();
-  if (err || result?.errors?.length)
-    return toast(err ? srv(err.message) : result.errors.map(srv).join(" "), { bad: true });
-  const made = app.state.batches.filter((batch) => batch.id > last && !batch.automatic).map((batch) => batch.id);
+  if (error) return toast(srv(error.message), { bad: true });
+  if (result.errors?.length) return toast(result.errors.map(srv).join(" "), { bad: true });
+  const made = madeSince(last);
   const text = done?.(result);
   if (text) toast(text, { undo: made.length ? () => undo(made) : null });
+}
+async function ask(path, body, first) {
+  try {
+    const result = await api(path, body);
+    first?.(result);
+    return { result };
+  } catch (error) {
+    return { error };
+  }
 }
 export async function undo(ids) {
   let back = 0;

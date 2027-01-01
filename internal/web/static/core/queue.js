@@ -35,27 +35,25 @@ export function drop(found) {
   const hidden = found.items.length - items.length;
   return { ...found, items, total: found.total - hidden, skip: (found.skip ?? 0) + hidden };
 }
-function conceal(items) {
-  const less = (row, id, minus) => {
-    for (const what of ["counts", "unread", "starred"])
-      if (row[what][id] && (row[what][id] -= minus[what]) <= 0) delete row[what][id];
-  };
-  for (const step of items) {
-    if (step.move) {
-      const row = rowOf(step.move);
-      if (row) regrouped(row, step.to);
-    } else if (step.ids)
-      for (const mail of step.mails) {
-        const row = rowOf(mail.key);
-        if (row) less(row, mail.account, { counts: 1, unread: mail.seen ? 0 : 1, starred: mail.flagged ? 1 : 0 });
-      }
-    else
-      for (const row of app.state.rows)
-        if (row.key === step.row)
-          for (const id of Object.keys(row.counts))
-            if (!step.account || Number(id) === step.account)
-              less(row, id, { counts: Infinity, unread: Infinity, starred: Infinity });
+const less = (row, id, minus) => {
+  for (const what of ["counts", "unread", "starred"])
+    if (row[what][id] && (row[what][id] -= minus[what]) <= 0) delete row[what][id];
+};
+const ALL_OF_IT = { counts: Infinity, unread: Infinity, starred: Infinity };
+function conceal(steps) {
+  for (const step of steps) {
+    const row = rowOf(step.move || step.row);
+    if (step.ids) step.mails.forEach(concealMail);
+    else if (step.move && row) regrouped(row, step.to);
+    else if (row) concealRow(row, step.account);
   }
+}
+function concealRow(row, account) {
+  for (const id of Object.keys(row.counts)) if (!account || Number(id) === account) less(row, id, ALL_OF_IT);
+}
+function concealMail(mail) {
+  const row = rowOf(mail.key);
+  if (row) less(row, mail.account, { counts: 1, unread: mail.seen ? 0 : 1, starred: mail.flagged ? 1 : 0 });
 }
 // A row that waits for its new group shows there at once. For "Patterns", the server decides later if it is Mixed or Single.
 function regrouped(row, to) {
@@ -177,66 +175,75 @@ export function stepsOf(list) {
   }
   return out;
 }
+// The undo entries that this page made after the entry "last".
+export const madeSince = (last) =>
+  app.state.batches.filter((batch) => batch.id > last && !batch.automatic).map((batch) => batch.id);
 async function sendQueue() {
   if (!app.queue.length) return;
-  sending = app.queue;
+  const list = app.queue;
+  sending = list;
   app.queue = [];
-  const list = sending;
   const last = app.state.batches[0]?.id ?? 0;
   const target = parse();
   const was = target.kind === "key" ? rowOf(target.arg) : null;
   app.doing = tr("queue-busy", { n: list.reduce((steps, step) => steps + step.n, 0) });
   setWorking(true);
   toast("");
-  const results = [];
-  let err;
   await sendMarks();
-  try {
-    for (let all = stepsOf(list); all.length; all = all.slice(MOST))
-      results.push(...(await api("batch", { steps: all.slice(0, MOST) })));
-  } catch (error) {
-    err = error;
-  }
+  const { results, error: failed } = await sendSteps(stepsOf(list));
   sending = [];
+  let error = failed;
   try {
     await page.refresh();
     if (was?.moving) await follow(was, target.arg);
-  } catch (error) {
-    err ??= error;
+  } catch (err) {
+    error ??= err;
   }
   setWorking(false);
-  const bad = err ? srv(err.message) : [...new Set(results.flatMap((result) => result.errors).map(srv))].join(" ");
-  carry.push({
-    list,
-    rs: results,
-    made: app.state.batches.filter((batch) => batch.id > last && !batch.automatic).map((batch) => batch.id),
-  });
-  if (bad) {
-    carry = [];
-    return toast(bad, { bad: true });
-  }
-  if (app.queue.length) return announce(); // the next result also tells about this one
+  const bad = error ? srv(error.message) : [...new Set(results.flatMap((result) => result.errors).map(srv))].join(" ");
+  carry.push({ list, results, made: madeSince(last) });
+  if (!bad && app.queue.length) return announce(); // the next result also tells about this one
   const all = carry;
   carry = [];
-  const made = all.flatMap((part) => part.made);
-  const clicks = all.flatMap((part) => part.list);
+  if (bad) toast(bad, { bad: true });
+  else tellResult(all);
+}
+async function sendSteps(steps) {
+  const results = [];
+  try {
+    for (let rest = steps; rest.length; rest = rest.slice(MOST))
+      results.push(...(await api("batch", { steps: rest.slice(0, MOST) })));
+    return { results };
+  } catch (error) {
+    return { results, error };
+  }
+}
+function tellResult(rounds) {
+  const made = rounds.flatMap((part) => part.made);
+  const clicks = rounds.flatMap((part) => part.list);
   const total = {};
-  for (const result of all.flatMap((part) => part.rs))
-    for (const what in result) if (typeof result[what] === "number") total[what] = (total[what] ?? 0) + result[what];
-  const parts = ["archived", "deleted", "spam"]
-    .filter((what) => total[what])
-    .map((what) => tr("done-" + what, { n: total[what] }));
-  const regroups = clicks.filter((click) => click.move).length;
-  const rules = clicks.filter((click) => click.rule).length;
-  if (regroups) parts.push(tr("done-grouped", { n: regroups }));
-  if (rules) parts.push(tr("done-rules", { n: rules }));
-  if (total.restored) parts.push(tr("done-inbox", { n: total.restored }));
-  if (total.held) parts.push(tr("done-held", { n: total.held }));
-  if (total.locked) parts.push(stays(total));
-  if (total.skipped > 0 && parts.length) parts.push(tr("done-kept", { n: total.skipped }));
-  toast(clicks.length === 1 ? clicks[0].done(total) : parts.join(", ") || tr(total.skipped ? "none-filed" : "saved"), {
-    undo: made.length ? () => page.undo(made) : null,
-  });
+  for (const result of rounds.flatMap((part) => part.results))
+    for (const [what, number] of Object.entries(result))
+      if (typeof number === "number") total[what] = (total[what] ?? 0) + number;
+  const text =
+    clicks.length === 1 ? clicks[0].done(total) : resultOf(clicks, total) || tr(total.skipped ? "none-filed" : "saved");
+  toast(text, { undo: made.length ? () => page.undo(made) : null });
+}
+function resultOf(clicks, total) {
+  const texts = [
+    ["archived", total.archived],
+    ["deleted", total.deleted],
+    ["spam", total.spam],
+    ["grouped", clicks.filter((click) => click.move).length],
+    ["rules", clicks.filter((click) => click.rule).length],
+    ["inbox", total.restored],
+    ["held", total.held],
+  ]
+    .filter(([, number]) => number)
+    .map(([what, number]) => tr("done-" + what, { n: number }));
+  if (total.locked) texts.push(stays(total));
+  if (total.skipped > 0 && texts.length) texts.push(tr("done-kept", { n: total.skipped }));
+  return texts.join(", ");
 }
 // The open group has another key after the move, so the page goes there.
 async function follow(was, key) {
