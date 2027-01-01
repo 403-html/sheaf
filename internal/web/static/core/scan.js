@@ -1,3 +1,4 @@
+import { sleep } from "../base/format.js";
 import { srv, tr } from "../base/l10n.js";
 import { toast } from "../base/ui.js";
 import { api } from "./api.js";
@@ -12,6 +13,8 @@ const QUEUE_WAIT = 5000; // a quiet scan waits for the clicks of the user
 const SHOW_EVERY = 1500; // new mails come into the page in steps
 const ASK_EVERY = 700;
 const ASK_FIRST = 80;
+const NEWS_WAIT = 1500; // more mails often come together
+const RETRY_WAIT = 30000;
 
 let again = false;
 export async function scan(quiet) {
@@ -103,4 +106,18 @@ class Progress {
       // The refresh after the scan tells it.
     }
   }
+}
+// The server answers when a mail server tells about new mail, and that can take long.
+export async function listen() {
+  for (let known = -1; ;)
+    try {
+      const now = await api("news?since=" + known);
+      if (known >= 0 && now !== known) {
+        await sleep(NEWS_WAIT);
+        page.scan("again");
+      }
+      known = now;
+    } catch {
+      await sleep(RETRY_WAIT);
+    }
 }

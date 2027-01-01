@@ -1,6 +1,8 @@
 // A search from the keyboard: typing, a choice, the list, and results from the text of the mails.
 import { chromium } from "playwright";
 
+import { ready } from "./lib/ready.mjs";
+
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1300, height: 800 } });
@@ -13,7 +15,7 @@ page.on("pageerror", (error) => ok("page error " + error.message, false));
 const found = page.locator("#found");
 const mails = page.locator(".row.mail");
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
 await page.keyboard.press("/");
 await page.keyboard.type("GITHUB");

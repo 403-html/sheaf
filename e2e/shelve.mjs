@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
@@ -23,7 +25,7 @@ const open = async () => {
   await box.waitFor();
 };
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
 console.log(JSON.stringify(await page.evaluate(() => fetch("/api/shelve").then((row) => row.json()))));
 await page.evaluate(async () => {

@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -25,7 +27,7 @@ const btn = (name) => page.locator("#desk").getByRole("button", { name: name, ex
 const text = () => page.inputValue("[name=text]");
 const shot = (name) => page.screenshot({ path: `${folder}/o/b-${name}.png` });
 await page.goto(url);
-await toast("new");
+await ready(page);
 await page.evaluate(() =>
   fetch("/api/pref", {
     method: "POST",

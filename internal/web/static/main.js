@@ -1,4 +1,3 @@
-import { sleep } from "./base/format.js";
 import { setLang, srv, tr } from "./base/l10n.js";
 import { el, icon, skeleton, toast } from "./base/ui.js";
 import { forward, has, leaveCompose, reply, showSave, similar, write } from "./compose/compose.js";
@@ -11,7 +10,7 @@ import { cut, split } from "./core/panes.js";
 import { catchUp, loadState, queuing, stepsOf, timer } from "./core/queue.js";
 import { parse } from "./core/route.js";
 import { undo } from "./core/run.js";
-import { scan } from "./core/scan.js";
+import { listen, scan } from "./core/scan.js";
 import { $, app, page } from "./core/state.js";
 import { tell } from "./core/tell.js";
 import { placeHint } from "./frame/hints.js";
@@ -38,8 +37,6 @@ import { settings } from "./settings/settings.js";
 // All in milliseconds.
 const PROGRESS_EVERY = 400;
 const SCAN_EVERY = 300000;
-const NEWS_WAIT = 1500; // more mails often come together
-const RETRY_WAIT = 30000;
 const LONGEST_BEACON = 60000; // letters that the browser still sends from a closed page
 
 Object.assign(page, {
@@ -169,15 +166,4 @@ try {
 setInterval(() => {
   if (!app.busy && !queuing()) page.scan(true);
 }, SCAN_EVERY);
-for (let known = -1; ;) {
-  try {
-    const now = await api("news?since=" + known);
-    if (known >= 0 && now !== known) {
-      await sleep(NEWS_WAIT);
-      page.scan("again");
-    }
-    known = now;
-  } catch {
-    await sleep(RETRY_WAIT);
-  }
-}
+await listen();

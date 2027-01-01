@@ -1,5 +1,7 @@
 // "Save draft" keeps the editor open, and the next save replaces the draft.
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [out, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
@@ -21,7 +23,7 @@ page.on("request", (request) => {
   if (request.url().endsWith("draft/save")) saves++;
 });
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
 await page.locator("#new").getByRole("button", { name: "Write" }).click();
 await form.waitFor();

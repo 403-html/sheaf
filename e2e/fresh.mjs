@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
@@ -17,7 +19,7 @@ const goTo = async (hash) => {
 };
 const nav = (hash) => page.locator(`#side a.nav[href="#${encodeURIComponent(hash)}"] .arrived`);
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
 await page.evaluate(async () => {
   for (const Name of ["Bank", "Security"])

@@ -1,5 +1,7 @@
 // A mail opens next to the draft, and the draft stays.
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [out, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
@@ -24,7 +26,7 @@ const size = async (word, hash) => {
   await page.waitForTimeout(200);
 };
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
 await to("inbox");
 await row(0).waitFor();

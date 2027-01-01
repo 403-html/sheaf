@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1300, height: 700 } });
@@ -10,7 +12,7 @@ const ok = (name, passed) => {
 };
 page.on("pageerror", (error) => ok("PAGEERROR " + error.message, false));
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.screenshot({ path: folder + "/b0.png" });
 await page.locator("#hint button").click();
 await page.getByRole("button", { name: "Not now" }).click();

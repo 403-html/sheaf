@@ -1,6 +1,8 @@
 // Only a real browser checks the required fields. The fast tests check the rest of the account settings.
 import { chromium } from "playwright";
 
+import { ready } from "./lib/ready.mjs";
+
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
@@ -17,7 +19,7 @@ const goToAccounts = () =>
     location.hash = "settings%2Faccounts";
   });
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
 await goToAccounts();
 await page.locator("#boxes .select").waitFor();

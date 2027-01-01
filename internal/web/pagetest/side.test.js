@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { beforeEach, test } from "vitest";
+import { beforeEach, test, vi } from "vitest";
 
 import { GROUP } from "../static/base/values.js";
 import { app, page } from "../static/core/state.js";
 import { renderSide } from "../static/frame/side.js";
+import { renderMe } from "../static/frame/status.js";
 import { factsView } from "../static/reader/mailhead.js";
-import { group, mail, start } from "./mails.js";
+import { account, group, mail, start } from "./mails.js";
+import { server } from "./setup.js";
 
 beforeEach(() => {
   page.renderMe = () => {};
@@ -62,4 +64,42 @@ test("an open mail says its protected group and how many mails are there", () =>
   assert.equal(facts.querySelector("button").textContent, "Bank14");
   facts.querySelector("button").click();
   assert.equal(decodeURIComponent(location.hash), "#key/" + row.key);
+});
+
+test("the folders of the providers stay open or closed, as the user left them", () => {
+  const saved = [];
+  server.pref = ({ Name, Value }) => void saved.push([Name, Value]);
+  const own = (name) => ({ name, role: "", local: true });
+  app.state.accounts = [
+    account(1, "Work", { folders: [own("Shops")] }),
+    account(2, "Home", { folders: [own("Trips")] }),
+  ];
+  app.state.prefs.look = JSON.stringify({ off: [] });
+  const folders = () => {
+    renderSide();
+    return document.querySelector("#side .folders-all");
+  };
+  assert.equal(folders().open, false);
+  folders().querySelector("summary").click();
+  assert.equal(folders().open, true);
+  folders().querySelector("summary").click();
+  assert.equal(folders().open, false);
+  location.hash = "#" + encodeURIComponent("f/1/Shops");
+  assert.equal(folders().open, true, "the open folder is always in sight");
+  app.account = 2;
+  assert.doesNotMatch(folders().textContent, /Shops/);
+  assert.deepEqual(saved, [
+    ["folders", "1"],
+    ["folders", ""],
+  ]);
+});
+
+test("another account in the menu changes the page", async () => {
+  Object.assign(page, { renderMe, showPage: () => {}, render: renderSide, close: () => {}, loadMails: async () => {} });
+  server.mails = () => ({ items: [], total: 0 });
+  renderSide();
+  document.querySelector("#me .who").click();
+  [...document.querySelectorAll("[role=option]")].find((one) => one.textContent.startsWith("PPrivate")).click();
+  assert.equal(app.account, 2);
+  await vi.waitFor(() => assert.match(document.querySelector("#me .who").textContent, /Private/));
 });

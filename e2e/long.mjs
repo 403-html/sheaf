@@ -1,110 +1,87 @@
+// A list with thousands of mails: it draws only some rows, loads more while the user scrolls, and keeps its place.
 import { chromium } from "playwright";
-const [, , out, url] = process.argv;
+
+import { ready } from "./lib/ready.mjs";
+
+const MOST_ROWS = 80; // in the page at the same time
+const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1300, height: 700 } });
 page.setDefaultTimeout(8000);
-page.on("pageerror", (error) => console.log("PAGEERROR", error.message));
-const inPage = (folder, first) => page.evaluate(folder, first);
-const info = () =>
-  inPage(() => {
-    const node = document.querySelector("#list .scroll");
-    const oneNode = node.querySelector(".table");
-    const nodes = [...oneNode.querySelectorAll(".row")];
-    const rect = node.getBoundingClientRect();
-    const seen = nodes.filter((one) => {
-      const oneRect = one.getBoundingClientRect();
-      return oneRect.bottom > rect.top + 34 && oneRect.top < rect.bottom;
+const ok = (name, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", name, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
+};
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+const list = () =>
+  page.evaluate(() => {
+    const table = document.querySelector("#list .table");
+    const box = document.querySelector("#list .scroll").getBoundingClientRect();
+    const rows = [...table.querySelectorAll(".row")];
+    const index = (row) => Number(row.getAttribute("aria-rowindex")) - 2;
+    const seen = rows.filter((row) => {
+      const place = row.getBoundingClientRect();
+      return place.bottom > box.top + 34 && place.top < box.bottom;
     });
     return {
-      total: oneNode.getAttribute("aria-rowcount") - 1,
-      drawn: nodes.length,
-      heights: [...new Set(nodes.map((one) => one.getBoundingClientRect().height))].join(),
-      first: seen[0]?.getAttribute("aria-rowindex") - 2,
-      visible: seen.length,
-      order: nodes.every(
-        (one, i) => !i || +one.getAttribute("aria-rowindex") === +nodes[i - 1].getAttribute("aria-rowindex") + 1,
-      ),
+      total: Number(table.getAttribute("aria-rowcount")) - 1,
+      drawn: rows.length,
+      heights: new Set(rows.map((row) => row.getBoundingClientRect().height)).size,
+      first: index(seen[0]),
+      last: index(seen.at(-1)),
+      inOrder: rows.every((row, i) => !i || index(row) === index(rows[i - 1]) + 1),
     };
   });
+const check = async (name) => {
+  const now = await list();
+  ok(name, now.drawn <= MOST_ROWS && now.heights === 1 && now.inOrder && now.first >= 0, JSON.stringify(now));
+  return now;
+};
+const scroll = (to) =>
+  page.locator("#list .scroll").evaluate(async (node, top) => {
+    node.scrollTop = top;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  }, to);
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
-await page.locator("#toast button").last().click();
+await page.locator("#hint button.quiet").click(); // Escape would close this hint first
+await page.route("**/api/mails?*offset=200*", (route) => route.abort());
 await page.locator("#side .nav", { hasText: "Whole inbox" }).click();
 await page.locator(".row.mail").first().waitFor();
-await page.waitForTimeout(200);
-console.log("start", JSON.stringify(await info()));
-// a failed load shows the button, and the button continues
-await page.route("**/api/mails?*offset=200*", (route) => route.abort());
-await inPage(() => {
-  document.querySelector("#list .scroll").scrollTop = 1e7;
-});
-await page.locator("#toast").waitFor();
-await page.locator(".more button").waitFor();
-await page.waitForTimeout(300);
-await page.screenshot({ path: out + "/more1.png" });
-console.log("failed:", (await page.locator(".more").innerText()).replace(/\n/g, " "));
+await check("only some rows are in the page");
+
+await scroll(1e7);
+await page.locator("#toast.bad").waitFor();
+ok("a failed load keeps the mails", (await list()).total === 200);
 await page.unroute("**/api/mails?*offset=200*");
 await page.locator(".more button").click();
-await page.waitForFunction(() => document.querySelector("#list .table").getAttribute("aria-rowcount") > 300);
-const left = () => inPage(() => Math.round(document.querySelector(".row.mail .end").getBoundingClientRect().left));
-const oneSeen = new Set();
-const start = Date.now();
-let i;
-do {
-  await inPage(() => {
-    const node = document.querySelector("#list .scroll");
-    node.scrollTop = node.scrollHeight;
-  });
-  await page.waitForTimeout(30);
-  i = await info();
-  oneSeen.add(await left());
-} while ((i.total < 3700 || (await page.locator(".more").count())) && Date.now() - start < 25000);
-console.log("all", JSON.stringify(i), "ms", Date.now() - start, "chip x", [...oneSeen].join());
-const tick = () =>
-  inPage(() => {
-    const nodes = document.querySelectorAll(".row.mail .tick")[5];
-    const oneStart = performance.now();
-    nodes.click();
-    void document.body.offsetHeight; // makes the browser draw now
-    return Math.round(performance.now() - oneStart);
-  });
-await inPage(() => {
-  document.querySelector("#list .scroll").scrollTop = 90000;
-});
-await page.waitForTimeout(100);
-const oneInfo = await info();
-console.log("tick ms", await tick());
-const otherInfo = await info();
-console.log("place kept", oneInfo.first === otherInfo.first, oneInfo.first, otherInfo.first, JSON.stringify(otherInfo));
-await tick();
-await page.screenshot({ path: out + "/more2.png" });
-await page.locator(".row.mail").nth(18).click();
+await page.waitForFunction(() => document.querySelector("#list .table").ariaRowCount > 300);
+while (await page.locator(".more").count()) await scroll(1e7);
+await scroll(1e7);
+const end = await check("the whole list loads during the scroll");
+ok("the last mail is in sight", end.last === end.total - 1 && end.total > 1000, JSON.stringify(end));
+
+await scroll(30000);
+const before = await check("the middle of the list");
+await page.locator(".row.mail .tick").nth(20).click();
+ok("a click on a box keeps the place", (await list()).first === before.first, (await list()).first);
+await page.locator(".row.mail .tick").nth(20).click();
+await page.screenshot({ path: folder + "/long.png" });
+await page.locator(".row.mail").nth(20).click();
 await page.locator("#read .text, #read iframe").first().waitFor();
-await page.waitForTimeout(200);
-const nextInfo = await info();
-console.log("reader open", JSON.stringify(nextInfo));
 await page.keyboard.press("j");
-await page.waitForTimeout(250);
-console.log("cursor drawn", await page.locator(".row.at").count());
+await page.locator(".row.at").waitFor();
+ok("the next mail is in sight", await page.locator(".row.at").isVisible());
 await page.keyboard.press("Escape");
-await page.waitForTimeout(100);
-console.log("closed", (await info()).first);
+const closed = await check("after the mail closes");
+ok("the place is the same", Math.abs(closed.first - before.first) < 3, `${closed.first} ${before.first}`);
 await page.setViewportSize({ width: 390, height: 800 });
-await page.waitForTimeout(200);
-console.log("phone", JSON.stringify(await info()));
+await page.waitForTimeout(200); // the new height of the rows
+const narrow = await check("in a narrow window");
+ok("the place is the same there", Math.abs(narrow.first - before.first) < 3, `${narrow.first} ${before.first}`);
 await page.setViewportSize({ width: 1300, height: 700 });
 await page.locator('#list [data-sort="from"]').click();
-await page.waitForTimeout(300);
-const lastInfo = await info();
-console.log("sorted", lastInfo.total, lastInfo.first);
-await page.locator("#side .nav", { hasText: "Unread" }).click();
-await page.waitForTimeout(300);
-console.log("unread", JSON.stringify(await info()));
-await Promise.all(
-  browser
-    .contexts()
-    .flatMap((part) => [part, ...part.pages()])
-    .map((one) => one.unrouteAll({ behavior: "ignoreErrors" })),
-);
+await page.waitForFunction(() => document.querySelector("#list .scroll").scrollTop === 0);
+await check("sorted again, from the top");
 await browser.close();

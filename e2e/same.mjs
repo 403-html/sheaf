@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
@@ -22,7 +24,7 @@ const post = (address, data) =>
     [address, data],
   );
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
+await ready(page);
 for (const Name of ["Security", "HR", "Bank"]) await post("builtin", { Name, auto: true });
 await post("pref", { Name: "intro", Value: "2" });
 await page.reload();
