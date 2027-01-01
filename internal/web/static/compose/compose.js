@@ -54,16 +54,20 @@ export async function saveDraft() {
     const row = await draft.saving;
     if (row.note) toast(srv(row.note), { bad: true });
     if (app.compose !== draft) return;
-    // Without the new draft, a second save would make a copy.
-    if (!row.draft) {
+    // Without the new draft, a second save would make a copy. That is better than to lose new text.
+    if (!row.draft && stampOf(draft) === stamp) {
       toast(tr("draft-saved"));
       endCompose();
       page.renderList();
       return page.renderRead();
     }
-    draft.draft = row.draft;
     draft.start = stamp;
     draft.savedAt = Date.now();
+    if (!row.draft) {
+      if (files.every((file) => file.keep === undefined)) draft.draft = 0; // the old files come from the old draft
+      return;
+    }
+    draft.draft = row.draft;
     files.forEach((file, keep) => {
       delete file.file;
       delete file.take;
