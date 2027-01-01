@@ -40,7 +40,10 @@ test("an undo that fails shows the first reason, also if the page cannot load ag
 
 test("the page tries again until the first load works", async () => {
   let tries = 0;
+  let bars = 0;
+  page.renderTop = () => bars++;
   page.refresh = async () => {
+    assert.equal(bars, tries); // without the top bar, nobody can see the message
     if (++tries < 3) throw new Error("not ready");
     assert.match(toastBox.textContent, /not ready/);
     assert.equal(toastBox.className, "bad");

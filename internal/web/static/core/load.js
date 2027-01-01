@@ -154,6 +154,7 @@ export async function start(pause = START_PAUSE) {
       if (failed) toast(""); // the error is over
       return;
     } catch (error) {
+      page.renderTop(); // the message shows in the top bar
       toast(srv(error.message), { bad: true });
       await sleep(pause);
     }
