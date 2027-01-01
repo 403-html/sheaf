@@ -65,6 +65,12 @@ func WebLink(target string) bool {
 	return err == nil && (address.Scheme == "https" || address.Scheme == "http") && address.Host != ""
 }
 
+var (
+	sourceSpace = regexp.MustCompile(`[ \t\r\n]+`) // a line of the source is only a space for the reader
+	aroundLine  = regexp.MustCompile(` *\n *`)
+	manyLines   = regexp.MustCompile(`\n\s*\n+`)
+)
+
 // Plain turns HTML into text, for replies.
 func Plain(htm string) string {
 	tokens := html.NewTokenizer(strings.NewReader(htm))
@@ -93,9 +99,10 @@ func Plain(htm string) string {
 			}
 		case html.TextToken:
 			if skip == 0 {
-				builder.WriteString(strings.Join(strings.FieldsFunc(tok.Data, func(char rune) bool { return char == '\n' || char == '\r' || char == '\t' }), " "))
+				builder.WriteString(sourceSpace.ReplaceAllString(tok.Data, " "))
 			}
 		}
 	}
-	return strings.TrimSpace(regexp.MustCompile(`\n\s*\n+`).ReplaceAllString(builder.String(), "\n\n"))
+	lines := aroundLine.ReplaceAllString(builder.String(), "\n")
+	return strings.TrimSpace(manyLines.ReplaceAllString(lines, "\n\n"))
 }
