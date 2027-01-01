@@ -822,18 +822,6 @@ func (s *Store) Stay(acct int64, messageIDs []string) error {
 	})
 }
 
-// Join puts single mails in a group of the user.
-func (s *Store) Join(acct int64, ids []string, group string) error {
-	return s.tx(func(tx *sql.Tx) error {
-		for _, id := range ids {
-			if _, err := tx.Exec(`INSERT OR REPLACE INTO members VALUES(?,?,?)`, acct, id, group); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
 // Disband forgets the single mails of a group.
 func (s *Store) Disband(group string) error {
 	_, err := s.db.Exec(`DELETE FROM members WHERE name=?`, group)

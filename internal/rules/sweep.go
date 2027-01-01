@@ -172,11 +172,6 @@ func (r *Rules) makeSweep(sweep store.Sweep) (*core.Result, error) {
 	return res, nil
 }
 
-func (r *Rules) DeleteSweep(id int64) error {
-	defer r.Begin()()
-	return r.Store.DeleteSweep(id)
-}
-
 // RunSweeps moves spam to the trash. An automatic run skips mail that the user put back.
 func (r *Rules) RunSweeps(account store.Account, rows []*groups.Row, list []store.Sweep, automatic bool) (int, error) {
 	undone := map[string]bool{}

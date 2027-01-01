@@ -94,10 +94,10 @@ func TestShelve(t *testing.T) {
 	if err != nil || len(state.Batches) != 3 {
 		t.Fatal(state.Batches, err)
 	}
-	if count, miss, err := env.a.Undo(state.Batches[2].ID); count != 5 || miss != 0 || err != nil {
+	if count, miss, err := env.undo(state.Batches[2].ID); count != 5 || miss != 0 || err != nil {
 		t.Fatal(count, miss, err)
 	}
-	if count, miss, err := env.a.Undo(state.Batches[1].ID); count != 1 || miss != 0 || err != nil {
+	if count, miss, err := env.undo(state.Batches[1].ID); count != 1 || miss != 0 || err != nil {
 		t.Fatal(count, miss, err)
 	}
 	env.count("work", "Old/Money", 1)
@@ -156,7 +156,7 @@ func TestShelveGmail(t *testing.T) {
 	defer func() {
 		state, _ := env.a.State()
 		for _, batch := range state.Batches {
-			if _, _, err := env.a.Undo(batch.ID); err != nil {
+			if _, _, err := env.undo(batch.ID); err != nil {
 				t.Error(err)
 			}
 		}
@@ -205,7 +205,7 @@ func TestFileNewMail(t *testing.T) {
 	if !state.Batches[0].Automatic {
 		t.Error("the log must say that it was automatic")
 	}
-	if _, _, err := env.a.Undo(state.Batches[0].ID); err != nil {
+	if _, _, err := env.undo(state.Batches[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	env.scan()

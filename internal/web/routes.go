@@ -210,26 +210,6 @@ func (p *pageAPI) writing(mux *http.ServeMux) {
 
 // moves has what a click does with mails, and the way back.
 func (p *pageAPI) moves(mux *http.ServeMux) {
-	// "All" means the whole Suspicious group.
-	type away struct {
-		IDs     []int64
-		All     bool
-		Account int64
-	}
-	post(mux, "spam", func(request away) (any, error) {
-		if request.All {
-			return p.engine.MoveSuspicious(request.Account, store.ToSpam)
-		}
-		return p.engine.SpamMails(request.IDs)
-	})
-	post(mux, "delete", func(request away) (any, error) {
-		if request.All {
-			return p.engine.MoveSuspicious(request.Account, store.ToTrash)
-		}
-		return p.engine.DeleteMails(request.IDs)
-	})
-	post(mux, "archive", func(request struct{ IDs []int64 }) (any, error) { return p.engine.ArchiveMails(request.IDs) })
-	post(mux, "toinbox", func(request struct{ IDs []int64 }) (any, error) { return p.engine.ToInbox(request.IDs) })
 	post(mux, "batch", func(request struct{ Steps []app.Step }) (any, error) { return p.engine.Batch(request.Steps) })
 	post(mux, "flag", func(request struct {
 		IDs      []int64
@@ -241,10 +221,6 @@ func (p *pageAPI) moves(mux *http.ServeMux) {
 	post(mux, "decide", func(request moves.Request) (any, error) { return p.engine.Decide(request) })
 	post(mux, "log/count", func(request moves.OldLog) (any, error) { return p.engine.CountLog(request) })
 	post(mux, "log/clean", func(request moves.OldLog) (any, error) { return p.engine.CleanLog(request) })
-	post(mux, "undo", func(request struct{ ID int64 }) (any, error) {
-		count, miss, err := p.engine.Undo(request.ID)
-		return map[string]int{"restored": count, "missing": miss}, err
-	})
 	mux.HandleFunc("GET /api/unsubs", func(w http.ResponseWriter, _ *http.Request) {
 		leaves, err := p.engine.Unsubscribable()
 		reply(w, leaves, err)
@@ -254,9 +230,6 @@ func (p *pageAPI) moves(mux *http.ServeMux) {
 		Risk bool
 	}) (any, error) {
 		return true, p.engine.Unsubscribe(request.ID, request.Risk)
-	})
-	post(mux, "unsub/back", func(request struct{ Kind, Sender string }) (any, error) {
-		return true, p.engine.Rejoin(request.Kind, request.Sender)
 	})
 }
 
@@ -280,7 +253,6 @@ func (p *pageAPI) rules(mux *http.ServeMux) {
 	})
 	post(mux, "sweep/preview", func(draft rules.SweepDraft) (any, error) { return p.engine.PreviewSweep(draft) })
 	post(mux, "sweep/make", func(draft rules.SweepDraft) (any, error) { return p.engine.MakeSweep(draft) })
-	post(mux, "sweep/remove", func(request struct{ ID int64 }) (any, error) { return true, p.engine.DeleteSweep(request.ID) })
 	post(mux, "rule/make", func(timed rules.Timed) (any, error) { return p.engine.MakeTimed(timed) })
 	post(mux, "rule/edit/preview", func(edit rules.RuleEdit) (any, error) { return p.engine.PreviewEdit(edit) })
 	post(mux, "rule/edit", func(edit rules.RuleEdit) (any, error) { return p.engine.EditRule(edit) })
@@ -294,7 +266,6 @@ func (p *pageAPI) rules(mux *http.ServeMux) {
 		}
 		return true, nil
 	})
-	post(mux, "mark/remove", func(mark store.Mark) (any, error) { return true, p.engine.DeleteMark(mark) })
 }
 
 // groups changes the protected groups and their folders.

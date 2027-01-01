@@ -188,21 +188,7 @@ func (m *Moves) SetFlag(ids []int64, seen, isOn bool) error {
 	return nil
 }
 
-// ArchiveMails moves the selected mails. Suspicious mails stay.
-func (m *Moves) ArchiveMails(ids []int64) (*core.Result, error) {
-	return m.moveMails(ids, store.ToArchive)
-}
-
-// DeleteMails moves the selected inbox or spam mails to the trash.
-func (m *Moves) DeleteMails(ids []int64) (*core.Result, error) {
-	return m.moveMails(ids, store.ToTrash)
-}
-
-func (m *Moves) moveMails(ids []int64, to int) (*core.Result, error) {
-	defer m.Begin()()
-	return m.MoveStep(ids, to)
-}
-
+// MoveStep moves the selected mails to the archive, the trash or spam. Suspicious mails are never archived.
 func (m *Moves) MoveStep(ids []int64, to int) (*core.Result, error) {
 	sel, err := m.Pick(ids, func(item *core.Item) bool {
 		return item.Group < groups.Spam || item.Group == groups.Spam && to == store.ToTrash
@@ -240,22 +226,4 @@ func (m *Moves) MoveStep(ids []int64, to int) (*core.Result, error) {
 	}
 	res.Skipped += len(ids)
 	return res, nil
-}
-
-// SpamMails moves the selected mails to the spam folder of their account.
-func (m *Moves) SpamMails(ids []int64) (*core.Result, error) { return m.moveMails(ids, store.ToSpam) }
-
-// MoveSuspicious moves the whole Suspicious group to spam or trash.
-func (m *Moves) MoveSuspicious(account int64, to int) (*core.Result, error) {
-	index, err := m.Indexed()
-	if err != nil {
-		return nil, err
-	}
-	var ids []int64
-	for _, item := range index.Items {
-		if item.Group == groups.Suspicious && (account == 0 || item.Account == account) {
-			ids = append(ids, item.ID)
-		}
-	}
-	return m.moveMails(ids, to)
 }

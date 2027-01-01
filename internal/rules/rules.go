@@ -53,11 +53,6 @@ func (r *Rules) WidenRule(id int64) error {
 	return core.ErrStale
 }
 
-func (r *Rules) DeleteMark(mark store.Mark) error {
-	defer r.Begin()()
-	return r.Store.RemoveMark(mark.Kind, mark.Sender, mark.Mark)
-}
-
 // Forget names one decision of the user to remove. Only one field is set.
 type Forget struct {
 	Rule  int64       `json:"rule"`

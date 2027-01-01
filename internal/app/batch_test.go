@@ -91,7 +91,7 @@ func TestBatch(t *testing.T) {
 	}
 	session.Close()
 	release()
-	if result, err := env.a.ArchiveMails([]int64{id("lunch")}); err != nil || result.Archived != 1 || len(result.Errors) > 0 || env.srv.Logins()-logins != 1 {
+	if result, err := env.move("archive", []int64{id("lunch")}); err != nil || result.Archived != 1 || len(result.Errors) > 0 || env.srv.Logins()-logins != 1 {
 		t.Fatal(result, err)
 	}
 	if env.a.EndBatch() != nil {

@@ -14,14 +14,6 @@ type Sent struct {
 	Draft int64  `json:"draft,omitempty"` // the saved draft. 0: the server does not tell it
 }
 
-func (c *Composer) Send(draft Draft) (*Sent, error) {
-	account, mail, old, err := c.compose(draft, false)
-	if err != nil {
-		return nil, err
-	}
-	return c.deliver(account, mail, old)
-}
-
 func (c *Composer) deliver(account store.Account, mail *mailbox.Mail, old *core.Item) (*Sent, error) {
 	res, err := c.send(account, mail)
 	if err == nil {

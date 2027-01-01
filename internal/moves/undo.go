@@ -12,12 +12,7 @@ import (
 	"github.com/403-html/sheaf/internal/store"
 )
 
-// Undo puts one batch back where it came from. Rules skip these mails later.
-func (m *Moves) Undo(batch int64) (restored, missing int, err error) {
-	defer m.Begin()()
-	return m.UndoStep(batch)
-}
-
+// UndoStep puts one batch back where it came from. Rules skip these mails later.
 func (m *Moves) UndoStep(batch int64) (restored, missing int, err error) {
 	id, moves, err := m.Store.BatchMoves(batch)
 	if err != nil || len(moves) == 0 {
@@ -67,12 +62,7 @@ func (m *Moves) UndoStep(batch int64) (restored, missing int, err error) {
 	return len(ids), missing, err
 }
 
-// ToInbox moves the selected mails from spam or another folder to the inbox.
-func (m *Moves) ToInbox(ids []int64) (*core.Result, error) {
-	defer m.Begin()()
-	return m.ToInboxStep(ids)
-}
-
+// ToInboxStep moves the selected mails from spam or another folder to the inbox.
 func (m *Moves) ToInboxStep(ids []int64) (*core.Result, error) {
 	sel, err := m.Pick(ids, func(item *core.Item) bool { return item.Group >= groups.Spam })
 	if err != nil {

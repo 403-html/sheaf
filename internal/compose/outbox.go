@@ -76,10 +76,7 @@ func (c *Composer) Queue(draft Draft) (*Queued, error) {
 		box.forget(id)
 		return nil, err
 	}
-	wait := sendWait
-	if c.Insecure {
-		wait = demoWait
-	}
+	wait := c.Wait
 	go func() {
 		defer close(entry.done)
 		select {

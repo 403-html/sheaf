@@ -97,21 +97,21 @@ func TestForwardFiles(t *testing.T) {
 	env, smtp := sendSetup(t)
 	env.scan()
 	first := compose.Draft{Account: 1, To: "me@example.com", Subject: "Files", Text: "Two files", Files: []mailbox.File{{Name: "a.txt", Data: []byte("first")}, {Name: "b.txt", Data: []byte("second")}}}
-	if _, err := env.a.Send(first); err != nil {
+	if _, err := env.mail(first); err != nil {
 		t.Fatal(err)
 	}
 	found, err := env.a.Folder(1, "Sent", "", 0)
 	if err != nil || len(found.Items) != 1 {
 		t.Fatal(found, err)
 	}
-	if _, err := env.a.Send(compose.Draft{Account: 1, To: "ben@x.example", Subject: "Fwd: Files", Text: "See", Forward: found.Items[0].ID, Take: []int{1}}); err != nil {
+	if _, err := env.mail(compose.Draft{Account: 1, To: "ben@x.example", Subject: "Fwd: Files", Text: "See", Forward: found.Items[0].ID, Take: []int{1}}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := smtp.Got()
 	if mark := got[1]; !strings.Contains(mark, "b.txt") || strings.Contains(mark, "a.txt") || strings.Contains(mark, "In-Reply-To") {
 		t.Error(mark)
 	}
-	if _, err := env.a.Send(compose.Draft{Account: 1, To: "ben@x.example", Forward: found.Items[0].ID, Take: []int{7}}); err == nil {
+	if _, err := env.mail(compose.Draft{Account: 1, To: "ben@x.example", Forward: found.Items[0].ID, Take: []int{7}}); err == nil {
 		t.Error("a missing file must stop the mail")
 	}
 }

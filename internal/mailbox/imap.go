@@ -263,8 +263,6 @@ type Box struct {
 
 const Inbox = "INBOX"
 
-func (s *Session) Inbox(readOnly bool) (*Box, error) { return s.Folder(Inbox, readOnly) }
-
 var (
 	spamName = regexp.MustCompile(`(?i)(spam|junk|bulk|unerwünscht|niechcian|śmieci|smieci|indésirable|indesiderata|no deseado|ongewenst|нежелат|quarant|kwarantann)`)
 	hamName  = regexp.MustCompile(`(?i)(no|not|kein|nie|false)[-_ ]?(spam|junk)|\bham\b`)

@@ -58,7 +58,7 @@ func TestRuleByAge(t *testing.T) {
 	if state.Batches[0].Automatic {
 		t.Fatal("the user made this rule")
 	}
-	if back, lost, err := env.a.Undo(state.Batches[0].ID); back != 3 || lost != 0 || err != nil {
+	if back, lost, err := env.undo(state.Batches[0].ID); back != 3 || lost != 0 || err != nil {
 		t.Fatal(back, lost, err)
 	}
 	if result := env.scan(); result.Archived != 0 {
@@ -122,7 +122,7 @@ func TestRejoin(t *testing.T) {
 	if err != nil || len(state.Left) != 1 || state.Left[0].Sender != "news@x.example" {
 		t.Fatal(state.Left, err)
 	}
-	if err := env.a.Rejoin("work", "news@x.example"); err != nil {
+	if _, err := env.step(Step{Do: "forget", Forget: rules.Forget{Left: &struct{ Kind, Sender string }{"work", "news@x.example"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if state, _ = env.a.State(); len(state.Left) != 0 {
@@ -154,7 +154,7 @@ func TestSpamRule(t *testing.T) {
 	if err != nil || found.Total != 8 {
 		t.Fatal(found.Total, err)
 	}
-	if res, err := env.a.ToInbox([]int64{found.Items[0].ID}); err != nil || res.Restored != 1 {
+	if res, err := env.move("toinbox", []int64{found.Items[0].ID}); err != nil || res.Restored != 1 {
 		t.Fatal(res, err)
 	}
 	for range 2 {

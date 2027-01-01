@@ -45,7 +45,7 @@ func TestSendReply(t *testing.T) {
 	env.scan()
 	found, _ := env.a.List(search.Filter{Limit: 1})
 	draft := compose.Draft{Account: 1, To: "Anna <anna@y.example>; ben@y.example", Bcc: "hidden@y.example", Subject: "Re: Plan\r\nBcc: evil@y.example", Text: "Zażółć\n.\nend", ReplyTo: found.Items[0].ID}
-	res, err := env.a.Send(draft)
+	res, err := env.mail(draft)
 	if err != nil || res.Note != "" {
 		t.Fatal(res, err)
 	}
@@ -60,11 +60,11 @@ func TestSendReply(t *testing.T) {
 	env.count("work", "Sent", 1)
 
 	draft.To = "x@bad.example"
-	if _, err := env.a.Send(draft); err == nil {
+	if _, err := env.mail(draft); err == nil {
 		t.Fatal("the server refused this address")
 	}
 	draft.To = "not an address"
-	if _, err := env.a.Send(draft); err == nil {
+	if _, err := env.mail(draft); err == nil {
 		t.Fatal("expected an error")
 	}
 	env.count("work", "Sent", 1)
@@ -102,10 +102,10 @@ func TestOtherFolder(t *testing.T) {
 	if oneFound, _ := env.a.Folder(1, "Trash", "", 0); !oneFound.Items[2].Seen || oneFound.Items[2].ID != id {
 		t.Fatal(oneFound.Items[2])
 	}
-	if _, err := env.a.ArchiveMails([]int64{id}); err == nil {
+	if _, err := env.move("archive", []int64{id}); err == nil {
 		t.Fatal("undo works for the inbox only")
 	}
-	if result, err := env.a.ToInbox([]int64{id}); err != nil || result.Restored != 1 {
+	if result, err := env.move("toinbox", []int64{id}); err != nil || result.Restored != 1 {
 		t.Fatal(result, err)
 	}
 	env.count("work", "Trash", 2)
@@ -217,7 +217,7 @@ func TestDelete(t *testing.T) {
 	for _, item := range found.Items {
 		ids = append(ids, item.ID)
 	}
-	result, err := env.a.DeleteMails(ids)
+	result, err := env.move("delete", ids)
 	if err != nil || result.Deleted != 3 || result.Archived != 0 || result.Skipped != 1 {
 		t.Fatal(result, err)
 	}
@@ -227,7 +227,7 @@ func TestDelete(t *testing.T) {
 	if batch := state.Batches[0]; batch.To != store.ToTrash || batch.Automatic || batch.Moved != 3 {
 		t.Fatal(batch)
 	}
-	if count, lost, err := env.a.Undo(state.Batches[0].ID); count != 3 || lost != 0 || err != nil {
+	if count, lost, err := env.undo(state.Batches[0].ID); count != 3 || lost != 0 || err != nil {
 		t.Fatal(count, lost, err)
 	}
 	env.count("work", "INBOX", 4)
@@ -296,12 +296,12 @@ func TestSortByHand(t *testing.T) {
 	if err := env.a.SetGroup("mia@shop.example", "Suspicious"); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := env.a.MoveSuspicious(0, store.ToSpam); err != nil || result.Spam != 1 {
+	if result, err := env.move("spam", env.ids(groups.Suspicious)); err != nil || result.Spam != 1 {
 		t.Fatal(result, err)
 	}
 	env.count("work", "Spam", 1)
 	state, _ := env.a.State()
-	if count, _, err := env.a.Undo(state.Batches[0].ID); count != 1 || err != nil || state.Batches[0].To != store.ToSpam {
+	if count, _, err := env.undo(state.Batches[0].ID); count != 1 || err != nil || state.Batches[0].To != store.ToSpam {
 		t.Fatal(count, err)
 	}
 	env.count("work", "INBOX", 1)
@@ -326,14 +326,14 @@ func TestSuspiciousChoices(t *testing.T) {
 	env.count("work", "Trash", first)
 	env.count("work", "Archive", 0)
 	state, _ = env.a.State()
-	if count, miss, err := env.a.Undo(state.Batches[0].ID); count != first || miss != 0 || err != nil {
+	if count, miss, err := env.undo(state.Batches[0].ID); count != first || miss != 0 || err != nil {
 		t.Fatal(count, miss, err)
 	}
-	if res, err := env.a.MoveSuspicious(0, store.ToTrash); err != nil || res.Deleted != 5 {
+	if res, err := env.move("delete", env.ids(groups.Suspicious)); err != nil || res.Deleted != 5 {
 		t.Fatal(res, err)
 	}
 	state, _ = env.a.State()
-	if count, _, err := env.a.Undo(state.Batches[0].ID); count != 5 || err != nil {
+	if count, _, err := env.undo(state.Batches[0].ID); count != 5 || err != nil {
 		t.Fatal(count, err)
 	}
 	if err := env.a.SetGroup("x@paypa1.com", "People"); err != nil {
@@ -386,7 +386,7 @@ func TestSweep(t *testing.T) {
 	env.count("work", "Spam", 3)
 	env.count("work", "INBOX", 2)
 	state, _ := env.a.State()
-	if count, miss, err := env.a.Undo(state.Batches[0].ID); count != 2 || miss != 0 || err != nil {
+	if count, miss, err := env.undo(state.Batches[0].ID); count != 2 || miss != 0 || err != nil {
 		t.Fatal(count, miss, err)
 	}
 	env.count("work", "Spam", 5)
@@ -402,7 +402,7 @@ func TestSweep(t *testing.T) {
 	if res, err := env.a.Decide(moves.Request{Rev: state.Rev, Key: row.Key, Account: 0, Action: "trash", Seen: 0}); err != nil || res.Deleted == 0 {
 		t.Fatal(res, err)
 	}
-	if err := env.a.DeleteSweep(state.Sweeps[0].ID); err != nil {
+	if _, err := env.step(Step{Do: "forget", Forget: rules.Forget{Sweep: state.Sweeps[0].ID}}); err != nil {
 		t.Fatal(err)
 	}
 	put("Spam", "Lucky <g7@six.example>", "Again")
@@ -505,7 +505,7 @@ func TestDraft(t *testing.T) {
 			t.Fatal(bad.Draft, bad.Keep)
 		}
 	}
-	if sent, err := env.a.Send(draft); err != nil || sent.Note != "" {
+	if sent, err := env.mail(draft); err != nil || sent.Note != "" {
 		t.Fatal(sent, err)
 	}
 	env.count("work", "Drafts", 0)
@@ -545,7 +545,7 @@ func TestReplyDraftKeepsThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.a.Send(compose.Draft{Account: 1, Draft: oneFound.Items[0].ID, To: "anna@x.example", Subject: "Re: Lunch", Text: "Yes!"}); err != nil {
+	if _, err := env.mail(compose.Draft{Account: 1, Draft: oneFound.Items[0].ID, To: "anna@x.example", Subject: "Re: Lunch", Text: "Yes!"}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := smtp.Got()

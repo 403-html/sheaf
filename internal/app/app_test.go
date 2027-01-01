@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 
 	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/compose"
 	"github.com/403-html/sheaf/internal/core"
 	"github.com/403-html/sheaf/internal/demo"
 	"github.com/403-html/sheaf/internal/groups"
@@ -66,6 +68,56 @@ func (e *env) send(user, from, subj string, count int) {
 			e.t.Fatal(err)
 		}
 	}
+}
+
+// step sends one step like the page. An error is in the result, or in err.
+func (e *env) step(step Step) (*core.Result, error) {
+	e.t.Helper()
+	results, err := e.a.Batch([]Step{step})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if len(results[0].Errors) > 0 {
+		err = errors.New(results[0].Errors[0])
+	}
+	return results[0], err
+}
+
+func (e *env) undo(batch int64) (restored, missing int, err error) {
+	e.t.Helper()
+	result, err := e.step(Step{Do: "undo", ID: batch})
+	return result.Restored, result.Missing, err
+}
+
+func (e *env) move(how string, ids []int64) (*core.Result, error) {
+	e.t.Helper()
+	return e.step(Step{Do: how, IDs: ids})
+}
+
+// ids returns the mails of a group.
+func (e *env) ids(group int) (ids []int64) {
+	e.t.Helper()
+	found, err := e.a.List(search.Filter{Group: group, Limit: 100})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, item := range found.Items {
+		ids = append(ids, item.ID)
+	}
+	return ids
+}
+
+// mail sends a mail without the time for a stop.
+func (e *env) mail(draft compose.Draft) (*compose.Sent, error) {
+	e.t.Helper()
+	wait := e.a.Wait
+	e.a.Wait = 100 * time.Millisecond
+	queued, err := e.a.Queue(draft)
+	e.a.Wait = wait
+	if err != nil {
+		return nil, err
+	}
+	return e.a.WaitSend(context.Background(), queued.ID)
 }
 
 func (e *env) scan() *core.Result {
@@ -142,7 +194,7 @@ func TestArchiveUndo(t *testing.T) {
 
 			state, _ := env.a.State()
 			for _, batch := range state.Batches {
-				if _, miss, err := env.a.Undo(batch.ID); err != nil || miss != 0 {
+				if _, miss, err := env.undo(batch.ID); err != nil || miss != 0 {
 					t.Fatal(miss, err)
 				}
 			}
@@ -248,14 +300,14 @@ func TestCrashAfterMove(t *testing.T) {
 	if _, err := session.ArchiveFolder(""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := session.Inbox(false); err != nil {
+	if _, err := session.Folder(mailbox.Inbox, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := session.Transfer([]uint32{row.Msgs[0].UID, row.Msgs[1].UID}, "Archive"); err != nil {
 		t.Fatal(err)
 	}
 	env.scan()
-	if count, miss, err := env.a.Undo(batch); count != 2 || miss != 0 || err != nil {
+	if count, miss, err := env.undo(batch); count != 2 || miss != 0 || err != nil {
 		t.Fatal(count, miss, err)
 	}
 	env.count("work", "INBOX", 3)
@@ -271,7 +323,7 @@ func TestFailedCopyLosesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer session.Close()
-		box, err := session.Inbox(false)
+		box, err := session.Folder(mailbox.Inbox, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -344,7 +396,7 @@ func TestClient(t *testing.T) {
 		ids = append(ids, oneItem.ID)
 	}
 	// The starred and the suspicious mail stay.
-	if result, err := env.a.ArchiveMails(ids); err != nil || result.Archived != 3 || result.Skipped != 2 {
+	if result, err := env.move("archive", ids); err != nil || result.Archived != 3 || result.Skipped != 2 {
 		t.Fatal(result, err)
 	}
 	list(search.Filter{}, 2)
@@ -414,10 +466,10 @@ func TestSpamFolder(t *testing.T) {
 		if _, body, err := env.a.Read(item.ID); err != nil || body.Text == "" {
 			t.Fatal(body, err)
 		}
-		if _, err := env.a.ArchiveMails([]int64{item.ID}); err == nil {
+		if _, err := env.move("archive", []int64{item.ID}); err == nil {
 			t.Fatal("spam must not go to the archive")
 		}
-		if result, err := env.a.ToInbox([]int64{item.ID}); err != nil || result.Restored != 1 || len(result.Errors) > 0 {
+		if result, err := env.move("toinbox", []int64{item.ID}); err != nil || result.Restored != 1 || len(result.Errors) > 0 {
 			t.Fatal(result, err)
 		}
 	}
@@ -667,7 +719,7 @@ func TestFiledFolders(t *testing.T) {
 			undo := func(want int) {
 				t.Helper()
 				batches, _ := env.st.Batches()
-				if count, miss, err := env.a.Undo(batches[0].ID); count != want || miss != 0 || err != nil {
+				if count, miss, err := env.undo(batches[0].ID); count != want || miss != 0 || err != nil {
 					t.Fatal(count, miss, err)
 				}
 			}
@@ -703,7 +755,7 @@ func TestFiledFolders(t *testing.T) {
 			for _, oneItem := range list("", 16) {
 				ids = append(ids, oneItem.ID)
 			}
-			if result, err := env.a.DeleteMails(ids); err != nil || result.Deleted != 16 || len(result.Errors) > 0 {
+			if result, err := env.move("delete", ids); err != nil || result.Deleted != 16 || len(result.Errors) > 0 {
 				t.Fatal(result, err)
 			}
 			state(0, 0, 0, 4)
@@ -778,7 +830,7 @@ func TestCrashInFolder(t *testing.T) {
 	if all, _ = env.st.Messages(store.Inbox); len(all) != 4 {
 		t.Fatal(len(all))
 	}
-	if count, miss, err := env.a.Undo(batch); count != 2 || miss != 0 || err != nil {
+	if count, miss, err := env.undo(batch); count != 2 || miss != 0 || err != nil {
 		t.Fatal(count, miss, err)
 	}
 	env.count("work", "KSIAZKI", 3)

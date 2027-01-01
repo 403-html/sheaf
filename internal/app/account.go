@@ -186,12 +186,6 @@ func (a *App) SetFolders(folders Folders) error {
 	return a.Store.SetFolders(folders.ID, folders.Archive, spam, strings.Join(folders.RulesOff, "\n"))
 }
 
-// Rejoin forgets that the user left a sender. The sender shows again in Unsubscribe.
-func (a *App) Rejoin(kind, sender string) error {
-	defer a.Begin()()
-	return a.Store.RemoveUnsub(kind, sender)
-}
-
 // RenameAccount changes only the name that the page shows.
 func (a *App) RenameAccount(id int64, name string) error {
 	defer a.Begin()()
