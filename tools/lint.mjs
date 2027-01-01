@@ -137,15 +137,22 @@ async function listFiles(...patterns) {
   return text.split("\n").filter((file) => file && existsSync(path.join(root, file)));
 }
 
+// The exceptions of ESLint, Stryker and gremlins, if they have no reason.
+const UNEXPLAINED = [
+  /(?:\/\/|\/\*)\s*eslint-disable(?!.* -- \S)/,
+  /\/\/\s*Stryker disable(?!.*: \S)/,
+  /\/\/nomutant:[\w,-]+\s*$/,
+];
+
 /** An exception without a reason is a problem too. Go has nolintlint for this. */
 async function findUnexplained() {
-  const files = await listFiles("*.js", "*.mjs");
+  const files = await listFiles("*.js", "*.mjs", "*.go");
   const ours = files.filter((file) => !file.includes("/fluent/")); // a copy of another project
   return ours.flatMap((file) => {
     const lines = readFileSync(path.join(root, file), "utf8").split("\n");
     return lines.flatMap((line, index) =>
-      /(?:\/\/|\/\*)\s*eslint-disable/.test(line) && !/ -- \S/.test(line)
-        ? [{ file, line: index + 1, rule: "exception", text: "Write the reason after --" }]
+      UNEXPLAINED.some((pattern) => pattern.test(line))
+        ? [{ file, line: index + 1, rule: "exception", text: "Write the reason at the end" }]
         : [],
     );
   });

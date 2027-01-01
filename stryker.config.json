@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "tap",
+  "tap": {
+    "testFiles": ["internal/web/pagetest/*.test.js"],
+    "nodeArgs": ["--test-reporter=tap", "--import", "./internal/web/pagetest/setup.js"]
+  },
+  "coverageAnalysis": "perTest",
+  "ignoreStatic": true,
+  "ignorePatterns": ["/build", "/dist", "/e2e", "/sheaf", "/internal/demo"],
+  "tempDirName": "build/stryker",
+  "reporters": ["json"],
+  "jsonReporter": { "fileName": "build/mutants/page.json" },
+  "allowEmpty": true
+}

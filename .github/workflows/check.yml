@@ -47,6 +47,34 @@ jobs:
       - if: matrix.part == 'lint'
         run: npm ci
       - run: tools/check ${{ matrix.part }}
+  # Small mistakes in the changed lines, which the tests must find. A new commit stops the old run.
+  mutants:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [go, page]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.part == 'go'
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: matrix.part == 'go'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/tools
+          key: mutants-${{ hashFiles('tools/mutants.mjs') }}
+      - if: matrix.part == 'page'
+        run: npm ci
+      - run: node tools/mutants.mjs ${{ matrix.part }} ${{ github.event.pull_request.base.sha }}
   page:
     runs-on: ubuntu-latest
     strategy:

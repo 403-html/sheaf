@@ -18,6 +18,17 @@ e2e/run basics find                     # only these page tests
 
 Before the first page test: `cd e2e && npm install && npx playwright install chromium`.
 
+## Mutation tests
+
+`tools/mutants.mjs` puts small mistakes in the lines that you changed since `origin/main`, and runs the tests. If all tests pass with a mistake, they do not check that line well. GitHub runs it for each commit of a pull request. A new commit stops the old run.
+
+```sh
+tools/mutants.mjs                       # Go and the page
+tools/mutants.mjs page main             # only the page, since main
+```
+
+Write a test that finds the mistake. If no test can, name the mistake and say why: `//nomutant:conditionals-negation why` in Go, `// Stryker disable next-line ConditionalExpression: why` in the page. Lines without any test are only counted.
+
 ## Code rules
 
 `node tools/lint.mjs` checks names, size, complexity, magic numbers and the direction between the packages, with golangci-lint and ESLint. It gets golangci-lint by itself, into `build/tools`.
