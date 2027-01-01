@@ -31,6 +31,7 @@ export const app = {
   scanning: false,
   // Clicks on "read" and "star" show at once and go to the server together, without a message.
   marks: new Map(),
+  picked: new Map(), // settings that an answer with the state can be too old for
   asking: null,
   // People for the "To" field. The list comes once, and again after each sent mail.
   contacts: null,

@@ -5,7 +5,7 @@ import { GROUP } from "../base/values.js";
 import { api } from "../core/api.js";
 import { bar, scroll } from "../core/frames.js";
 import { MENU, groupName, off, ruleOf } from "../core/groups.js";
-import { look, pref } from "../core/look.js";
+import { look, pref, savePref } from "../core/look.js";
 import { applyLook } from "../core/panes.js";
 import { parse } from "../core/route.js";
 import { run } from "../core/run.js";
@@ -201,11 +201,11 @@ async function startSwitch(isOn) {
 }
 // The switch also starts the download of a version that waits.
 async function updateSwitch(isOn) {
-  app.state.prefs.update = isOn ? "1" : "";
+  const saving = savePref("update", isOn ? "1" : "");
   page.renderList();
   document.querySelector('#list [data-word="update"]')?.focus();
   try {
-    await api("pref", { Name: "update", Value: app.state.prefs.update });
+    await saving;
   } catch (error) {
     return toast(srv(error.message), { bad: true });
   }

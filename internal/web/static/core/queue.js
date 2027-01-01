@@ -71,7 +71,11 @@ function regrouped(row, to) {
   row.moving = true;
 }
 export async function loadState() {
-  app.state = await api("state");
+  for (const [name, pick] of app.picked) if (pick.saved) app.picked.delete(name);
+  const state = await api("state");
+  // What the user changed after the question is newer than the answer.
+  for (const [name, pick] of app.picked) state.prefs[name] = pick.value;
+  app.state = state;
   tellWindow();
   tallyAll();
   conceal(waiting());

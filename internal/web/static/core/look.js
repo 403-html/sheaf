@@ -5,9 +5,20 @@ import { app } from "./state.js";
 
 const WIDE = 1080; // pixels, the same as in the CSS
 
-export const pref = (name, value) => {
+export async function savePref(name, value) {
+  const pick = { value, saved: false };
+  app.picked.set(name, pick);
   app.state.prefs[name] = value;
-  api("pref", { Name: name, Value: value }).catch(() => {});
+  try {
+    await api("pref", { Name: name, Value: value });
+    pick.saved = true;
+  } catch (error) {
+    if (app.picked.get(name) === pick) app.picked.delete(name);
+    throw error;
+  }
+}
+export const pref = (name, value) => {
+  savePref(name, value).catch(() => {}); // the next start shows the old value, and nothing else is lost
 };
 // Settings of the layout. Our groups come first, not the list of the provider.
 const LOOK = {

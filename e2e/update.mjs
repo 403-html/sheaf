@@ -11,10 +11,12 @@ const ok = (oneName, passed, details = "") => {
 page.on("pageerror", (error) => ok("page error " + error.message, false));
 let address = { now: "0.1.0", version: "", step: "", byHand: false };
 let bad = false;
+let hold = null; // the answer with the state waits for this
 const asked = [];
 await page.route("**/api/state", async (route) => {
   const state = await (await route.fetch()).json();
   if (state.window) state.window.update = address;
+  await hold;
   await route.fulfill({ json: state });
 });
 await page.route("**/api/window/update", async (route) => {
@@ -112,6 +114,22 @@ ok(
 await page.reload();
 await page.waitForTimeout(1000);
 ok("the switch stays on", (await toggle.getAttribute("aria-checked")) === "true");
+
+// The state is on its way while the user clicks. The old answer must not win.
+let letGo;
+hold = new Promise((resolve) => (letGo = resolve));
+const load = page.evaluate(async () => {
+  const { loadState } = await import("./core/queue.js");
+  await loadState();
+  const { app } = await import("./core/state.js");
+  return app.state.prefs.update;
+});
+await page.waitForTimeout(300);
+await toggle.click();
+await page.waitForTimeout(300);
+letGo();
+hold = null;
+ok("a click wins over an older answer", (await load) === "", await load);
 address = { now: "0.1.0", version: "0.2.0", step: "new", byHand: true };
 await again();
 ok(

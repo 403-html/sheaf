@@ -3,6 +3,7 @@ import { srv, tr } from "../base/l10n.js";
 import { el, icon, menu, select, skeleton, toast, toggle } from "../base/ui.js";
 import { api } from "../core/api.js";
 import { stuck } from "../core/groups.js";
+import { savePref } from "../core/look.js";
 import { run } from "../core/run.js";
 import { $, app, page } from "../core/state.js";
 import { option } from "./parts.js";
@@ -217,8 +218,7 @@ export function signForm(account) {
         event.preventDefault();
         const sign = text.value.trim();
         try {
-          await api("pref", { Name: key, Value: sign });
-          app.state.prefs[key] = sign;
+          await savePref(key, sign);
           btn.disabled = true;
           toast(tr("saved"));
         } catch (error) {
