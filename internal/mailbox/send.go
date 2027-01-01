@@ -29,7 +29,8 @@ type Mail struct {
 	InReplyTo   string
 	References  string
 	Files       []File
-	Plain       bool // the text is not Markdown
+	Plain       bool   // the text is not Markdown
+	ID          string // the Message-ID, set by Build
 }
 
 // texts writes the text, and also HTML if the text has formatting.
@@ -82,6 +83,7 @@ func (m *Mail) Build(draft bool) ([]byte, error) {
 	if err := h.GenerateMessageIDWithHostname(m.From.Address[strings.LastIndex(m.From.Address, "@")+1:]); err != nil {
 		return nil, err
 	}
+	m.ID, _ = h.MessageID()
 	if m.InReplyTo != "" {
 		h.SetMsgIDList("In-Reply-To", []string{m.InReplyTo})
 		refs := strings.Fields(strings.NewReplacer("<", " ", ">", " ").Replace(m.References))
@@ -265,8 +267,8 @@ func (s *Session) Drop(folder string, validity, uid uint32) error {
 	return err
 }
 
-// Save stores a mail in a folder. A draft also gets the draft flag.
-func (s *Session) Save(folder string, raw []byte, draft bool) error {
+// Save stores a mail in a folder. A draft also gets the draft flag. The UID is 0 if the server does not tell it.
+func (s *Session) Save(folder string, raw []byte, draft bool) (validity, uid uint32, err error) {
 	s.step()
 	flags := []imap.Flag{imap.FlagSeen}
 	if draft {
@@ -276,12 +278,26 @@ func (s *Session) Save(folder string, raw []byte, draft bool) error {
 	for part := range slices.Chunk(raw, 256<<10) {
 		s.step()
 		if _, err := c.Write(part); err != nil {
-			return err
+			return 0, 0, err
 		}
 	}
 	if err := c.Close(); err != nil {
-		return err
+		return 0, 0, err
 	}
-	_, err := c.Wait()
-	return err
+	d, err := c.Wait()
+	if err != nil || d == nil {
+		return 0, 0, err
+	}
+	return d.UIDValidity, uint32(d.UID), nil
+}
+
+// Locate finds a saved mail by its Message-ID, for servers that do not tell the UID.
+func (s *Session) Locate(folder, id string) (validity, uid uint32, err error) {
+	s.step()
+	d, err := s.c.Select(folder, nil).Wait()
+	if err != nil {
+		return 0, 0, err
+	}
+	uid, err = s.find(id)
+	return d.UIDValidity, uid, err
 }

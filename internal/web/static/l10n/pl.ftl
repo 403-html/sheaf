@@ -216,6 +216,8 @@ sweep-note = Tylko w folderze ze spamem. Trafia do kosza przy każdym sprawdzani
 
 ## Pisanie
 draft-saved = Zapisano wersję roboczą
+draft-saving = Zapisywanie…
+draft-saved-at = Zapisano { $time }
 attach = Dołącz pliki
 discard = Odrzuć
 files-big = Pliki są za duże. Limit to 20 MB
@@ -593,6 +595,14 @@ fmt-quote = Cytat
 copy-lost = Obrazy i tabele nie są kopiowane
 copy-wait = Tworzę kopię
 copy-files = Pliki nie są kopiowane
+draft = Wersja robocza
+draft-back = Wróć do pisania
+draft-shrink = Zwiń wersję roboczą
+mover-mail = Przenieś wiadomość
+mover-draft = Przenieś wersję roboczą
+mover-tip = Przeciągnij na inną stronę albo kliknij, aby zamienić miejscami
+cut = Linia między wiadomością a wersją roboczą
+cut-tip = Przeciągnij, aby zmienić rozmiar. Podwójne kliknięcie przywraca domyślny rozmiar i układ.
 split = Szerokość listy
 split-tip = Przeciągnij, aby zmienić szerokość. Podwójne kliknięcie przywraca domyślną.
 

@@ -241,7 +241,8 @@ type Draft struct {
 }
 
 type Sent struct {
-	Note string `json:"note"` // set if the mail left, but no copy was saved
+	Note  string `json:"note"`            // set if the mail left, but no copy was saved
+	Draft int64  `json:"draft,omitempty"` // the saved draft. 0: the server does not tell it
 }
 
 // maxFiles keeps a mail with files below the limit of most servers.
@@ -369,21 +370,30 @@ func (a *App) SaveDraft(d Draft) (*Sent, error) {
 	}
 	a.reader.mu.Lock()
 	var saveErr error
+	var valid, uid uint32
 	err = a.use(ac.ID, func(s *mailbox.Session) error {
 		if err := s.Ping(); err != nil {
 			return err // a new connection, and then one more try
 		}
-		saveErr = s.Save(folder, raw, true)
+		if valid, uid, saveErr = s.Save(folder, raw, true); saveErr == nil && uid == 0 {
+			valid, uid, _ = s.Locate(folder, m.ID)
+		}
 		return nil
 	})
 	a.reader.mu.Unlock()
 	if err = cmp.Or(err, saveErr); err != nil {
 		return nil, fmt.Errorf("Draft not saved: %w", err)
 	}
-	if old != nil && a.drop(old) != nil {
-		return &Sent{Note: "Saved, but the old draft is still there"}, nil
+	res := &Sent{}
+	if uid != 0 {
+		it := &Item{Account: ac.ID, Group: Other, Subject: m.Subject, Date: time.Now().Unix(), Seen: true, msg: &classify.Msg{Account: ac.ID, Folder: folder, UIDValidity: valid, UID: uid}}
+		a.live.add(it)
+		res.Draft = it.ID
 	}
-	return &Sent{}, nil
+	if old != nil && a.drop(old) != nil {
+		res.Note = "Saved, but the old draft is still there"
+	}
+	return res, nil
 }
 
 // DropDraft moves a draft to the trash.
@@ -441,7 +451,7 @@ func (a *App) send(ac store.Account, m *mailbox.Mail) (*Sent, error) {
 		if s.Gmail() {
 			saved = true
 		} else if folder != "" && !saved {
-			saveErr = s.Save(folder, raw, false) // no second try: it could save two copies
+			_, _, saveErr = s.Save(folder, raw, false) // no second try: it could save two copies
 			saved = saveErr == nil
 		}
 		return nil

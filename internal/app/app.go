@@ -606,7 +606,7 @@ func (a *App) ResetBuiltin(name string) error {
 
 // SetPref saves a choice of the page.
 func (a *App) SetPref(name, value string) error {
-	if !slices.Contains([]string{"intro", "sorts", "lang", "look", "order", "folders", "details", "kinds", "split", "file", "recent", "keep", "frame", "update"}, name) && !signPref.MatchString(name) || len(value) > 2000 {
+	if !slices.Contains([]string{"intro", "sorts", "lang", "look", "order", "folders", "details", "kinds", "split", "cut", "place", "file", "recent", "keep", "frame", "update"}, name) && !signPref.MatchString(name) || len(value) > 2000 {
 		return errors.New("Unknown setting")
 	}
 	return a.st.SetPref(name, value)

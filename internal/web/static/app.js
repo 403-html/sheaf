@@ -96,7 +96,7 @@ const light = matchMedia("(prefers-color-scheme: light)");
 function applyLook() {
   const { theme, density, size, reader } = look();
   Object.assign(document.documentElement.dataset, { theme: theme === "system" ? (light.matches ? "light" : "dark") : theme, density, size, reader });
-  setSplit(state?.prefs.split);
+  setSplit(state?.prefs.split); arrange();
 }
 light.addEventListener("change", applyLook);
 // The width of the list in percent. Empty means the default.
@@ -122,12 +122,89 @@ split.addEventListener("keydown", (e) => {
   const step = { ArrowLeft: -24, ArrowRight: 24 }[e.key];
   if (step) { e.preventDefault(); pref("split", keepSplit($("#list").offsetWidth + step)); }
 });
+// The open mail and the draft share the space: next to each other, or one above the other.
+const desk = $("#desk"), cut = $("#cut"), dock = $("#dock"), SIDES = { left: "right", right: "left", above: "below", below: "above" };
+const fits = () => ({ beside: desk.offsetWidth >= 720, stacked: desk.offsetHeight >= 420 });
+// Where the mail goes. Without a choice of the user, the space decides.
+function sideOf() {
+  const { beside, stacked } = fits(), p = state?.prefs.place || (desk.offsetWidth >= 900 ? "left" : "above"), side = p === "left" || p === "right";
+  if (side && !beside) return p === "left" ? "above" : "below";
+  if (!side && !stacked && beside) return p === "above" ? "left" : "right";
+  return p;
+}
+const beside = () => { if (compose) compose.alone = false; };
+// Shows the panels that have something in them. In a narrow window, a small draft is a bar at the bottom.
+function arrange() {
+  const mail = !!(current || maker) && !compose?.alone, small = !!compose?.small, is = { open: mail || compose, mail, small, narrow: !wide() };
+  for (const [k, on] of Object.entries(is)) panes.classList.toggle(k, !!on);
+  $("#read").hidden = !mail; $("#draft").hidden = !compose; dock.hidden = !small;
+  desk.classList.toggle("both", mail && !!compose);
+  desk.dataset.place = sideOf();
+  setCut(state?.prefs.cut);
+  if (small) dock.replaceChildren(icon("drafts"), el("span", { class: "cut" }, compose.subject.trim() || tr("no-subject")), el("span", { class: "dim" }, tr("draft-back")));
+}
+function setCut(v) { v ? desk.style.setProperty("--mail", v + "%") : desk.style.removeProperty("--mail"); cut.setAttribute("aria-valuenow", Math.round(v || 50)); }
+const upright = () => ["left", "right"].includes(desk.dataset.place), mailSize = () => $("#read")[upright() ? "offsetWidth" : "offsetHeight"];
+const keepCut = (px) => { // the same limits as in the CSS
+  const all = desk[upright() ? "offsetWidth" : "offsetHeight"], [least, rest] = upright() ? [340, 340] : [150, 200], v = (Math.max(least, Math.min(all - rest, px)) / all * 100).toFixed(1);
+  setCut(v); return v;
+};
+cut.addEventListener("pointerdown", (e) => {
+  if (e.button) return;
+  e.preventDefault(); cut.setPointerCapture(e.pointerId); cut.classList.add("on");
+  const at = (e) => upright() ? e.clientX : e.clientY, from = at(e), size = mailSize(), way = ["left", "above"].includes(desk.dataset.place) ? 1 : -1; let v;
+  cut.onpointermove = (e) => { v = keepCut(size + (at(e) - from) * way); };
+  cut.onpointerup = cut.onpointercancel = () => { cut.onpointermove = cut.onpointerup = cut.onpointercancel = null; cut.classList.remove("on"); if (v) pref("cut", v); };
+});
+cut.addEventListener("dblclick", () => { pref("cut", ""); pref("place", ""); arrange(); });
+cut.addEventListener("keydown", (e) => {
+  const step = (upright() ? { ArrowLeft: -24, ArrowRight: 24 } : { ArrowUp: -24, ArrowDown: 24 })[e.key];
+  if (step) { e.preventDefault(); pref("cut", keepCut(mailSize() + step * (["left", "above"].includes(desk.dataset.place) ? 1 : -1))); }
+});
+// A handle moves the mail or the draft to another side. The other one takes the space that is left.
+const putAt = (pane, side) => { pref("place", pane === "read" ? side : SIDES[side]); arrange(); };
+const sideNow = (pane) => pane === "read" ? desk.dataset.place : SIDES[desk.dataset.place];
+function mover(pane) {
+  const can = () => { const { beside, stacked } = fits(); return Object.keys(SIDES).filter((s) => s === "left" || s === "right" ? beside : stacked || !beside); };
+  const down = (e) => {
+    if (e.button) return;
+    e.preventDefault(); btn.focus(); btn.setPointerCapture(e.pointerId);
+    let side = "", moved = false;
+    const end = (save) => {
+      btn.onpointermove = btn.onpointerup = btn.onpointercancel = btn.onlostpointercapture = null;
+      document.body.classList.remove("dragging"); $("#" + pane).classList.remove("lifted"); delete desk.dataset.drop;
+      if (save) putAt(pane, moved ? side : SIDES[sideNow(pane)]); // a click swaps the two
+    };
+    btn.onpointermove = (m) => {
+      if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6) return;
+      moved = true;
+      const r = desk.getBoundingClientRect(), x = (m.clientX - r.left) / r.width, y = (m.clientY - r.top) / r.height, near = { left: x, right: 1 - x, above: y, below: 1 - y };
+      side = can().sort((a, b) => near[a] - near[b])[0];
+      document.body.classList.add("dragging"); $("#" + pane).classList.add("lifted"); desk.dataset.drop = side;
+    };
+    btn.onpointerup = () => end(true); btn.onpointercancel = btn.onlostpointercapture = () => end(false);
+    btn.stop = () => { if (!btn.onpointermove) return false; end(false); return true; };
+  };
+  const key = (e) => {
+    if (e.key === "Escape" && btn.stop?.()) { e.preventDefault(); return e.stopPropagation(); }
+    const side = e.key === "Enter" || e.key === " " ? SIDES[sideNow(pane)] : { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "above", ArrowDown: "below" }[e.key];
+    if (!side) return;
+    e.preventDefault(); e.stopPropagation();
+    if (can().includes(side)) putAt(pane, side);
+  };
+  const btn = el("button", { type: "button", class: "grip mover", "aria-label": tr(pane === "read" ? "mover-mail" : "mover-draft"), "data-tip": tr("mover-tip"), onpointerdown: down, onkeydown: key }, icon("grip"));
+  return btn;
+}
+// Each view draws its own top bar, so the handle comes after it.
+for (const pane of ["read", "draft"]) new MutationObserver(() => { const bar = $(`#${pane} > .bar`); if (bar && !bar.querySelector(".mover")) bar.prepend(mover(pane)); }).observe($("#" + pane), { childList: true });
+dock.addEventListener("click", () => { compose.small = false; arrange(); $("#draft form").text.focus(); });
+new ResizeObserver(() => { if (state) arrange(); }).observe(panes);
 async function applyLang() {
   await setLang(state.prefs.lang);
   $("#q").placeholder = tr("search"); $("#q").setAttribute("aria-label", tr("search")); wipe.setAttribute("aria-label", tr("search-clear")); wipe.dataset.tip = tr("search-clear");
-  for (const [id, text] of [["side", "nav-mail"], ["list", "list"], ["read", "mail"], ["split", "split"]]) $("#" + id).setAttribute("aria-label", tr(text));
+  for (const [id, text] of [["side", "nav-mail"], ["list", "list"], ["read", "mail"], ["split", "split"], ["draft", "draft"], ["cut", "cut"]]) $("#" + id).setAttribute("aria-label", tr(text));
   placeHint.step = "";
-  split.dataset.tip = tr("split-tip"); addForm = null; $("#read").dataset.stamp = "";
+  split.dataset.tip = tr("split-tip"); cut.dataset.tip = tr("cut-tip"); addForm = null; $("#read").dataset.stamp = $("#draft").dataset.stamp = "";
 }
 let cameFrom = ""; // the list that opened the group, for the back button
 const parse = () => {
@@ -237,7 +314,7 @@ async function refresh() {
   render();
 }
 async function go() {
-  selected.clear(); chosen.clear(); cursor = -1; maker = null; if (!compose) close();
+  selected.clear(); chosen.clear(); cursor = -1; maker = null; if (compose && !wide()) compose.small = true; if (!compose?.alone) close();
   mails = { items: [], total: 0, wait: showsMails() };
   // The page shows an account at once if there is space for it.
   const at = parse();
@@ -725,7 +802,7 @@ const nameField = (value = "") => { const i = el("input", { class: "field", id: 
 // ---- pattern editor ----
 
 async function make(sender, subject) {
-  if (compose && !await leaveCompose()) return;
+  beside();
   try {
     const p = await api("pattern/preview", { Sender: sender, Subject: subject, Account: account });
     current = null; $("#read").dataset.stamp = "";
@@ -737,7 +814,7 @@ async function make(sender, subject) {
 const sweepBtn = (sender, name, subject) => iconBtn("shape", tr("sweep"), () => sweep(sender, name, subject));
 const draft = (m) => ({ Field: m.field, Sender: m.sender, Name: m.name, Subject: m.subject, Pattern: made(), Account: account });
 async function sweep(sender, name, subject) {
-  if (compose && !await leaveCompose()) return;
+  beside();
   try {
     const at = { spam: true, field: sender.includes("@") ? "sender" : "name", sender, name, subject };
     const p = await api("sweep/preview", { Field: at.field, Sender: sender, Name: name, Subject: subject, Pattern: "**", Account: account });
@@ -869,7 +946,12 @@ function threadView(m) {
     icon(x.mine ? "send" : "read"), el("span", { class: "cut" }, x.mine ? tr("thread-to", { name: x.name }) : x.name || x.addr), el("span", { class: "dim num" }, when(x.date)))));
 }
 async function open(m) {
-  if (compose && !await leaveCompose()) return;
+  // Only another draft needs the editor. All other mail opens next to it.
+  if (compose && m.group === 8 && inDrafts()) {
+    if (compose.draft === m.id) { compose.small = false; arrange(); return $("#draft form").text.focus(); }
+    if (!await leaveCompose()) return;
+  }
+  beside();
   current = m; images = false; cursor = mails.items.findIndex((x) => x.id === m.id);
   if (!m.body) {
     renderRead(); renderList();
@@ -897,13 +979,39 @@ function close() { current = null; renderRead(); }
 const stampOf = (d) => JSON.stringify([d.to, d.cc, d.bcc, d.subject, d.text, d.files.map((f) => f.name + f.size)]);
 const has = (d) => stampOf(d) !== d.start;
 const written = (d) => {
-  const { start, files, copied, lost, noFiles, sign, quoted, sending, ...mail } = d, f = new FormData(), old = (k) => files.map((x) => x[k]).filter((n) => n !== undefined);
+  const { start, files, copied, lost, noFiles, sign, quoted, sending, saving, savedAt, alone, small, ...mail } = d, f = new FormData(), old = (k) => files.map((x) => x[k]).filter((n) => n !== undefined);
   f.append("mail", JSON.stringify({ ...mail, keep: old("keep"), take: old("take") }));
   for (const x of files) if (x.file) f.append("file", x.file, x.name);
   return f;
 };
-const endCompose = () => { compose = null; $("#read").dataset.stamp = ""; };
+const endCompose = () => { compose = null; $("#draft").dataset.stamp = ""; };
 const inDrafts = () => roleIn(folder()) === "drafts";
+// Saves and goes on writing. The next save replaces this draft.
+async function saveDraft() {
+  const d = compose;
+  if (!d || d.sending || d.saving || leaving || !has(d) || blank(d)) return;
+  const files = d.files, stamp = stampOf(d);
+  d.saving = api("draft/save", written(d));
+  showSave();
+  try {
+    const r = await d.saving;
+    if (r.note) toast(srv(r.note), { bad: true });
+    if (compose !== d) return;
+    // Without the new draft, a second save would make a copy.
+    if (!r.draft) { toast(tr("draft-saved")); endCompose(); renderList(); return renderRead(); }
+    d.draft = r.draft; d.start = stamp; d.savedAt = Date.now();
+    files.forEach((f, keep) => { delete f.file; delete f.take; f.keep = keep; });
+  } catch (e) { toast(srv(e.message), { bad: true }); }
+  finally { d.saving = null; showSave(); }
+  if (inDrafts()) await refresh();
+}
+function showSave() {
+  const d = compose, form = $("#draft form.compose");
+  if (!d || !form) return;
+  $("#draft .keep").disabled = !!d.saving || !has(d) || blank(d);
+  $("#draft .writer").disabled = !!(d.replyTo || d.draft || d.saving);
+  $("#draft .saved").textContent = d.saving ? tr("draft-saving") : d.savedAt ? tr("draft-saved-at", { time: new Date(d.savedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) }) : "";
+}
 let leaving = null;
 // The answer is "save", "drop", or "" to go on writing. The account of the mail gets the draft.
 function askSave(d, error) {
@@ -926,16 +1034,19 @@ function leaveCompose() {
     const d = compose;
     if (!d) return true;
     if (d.sending) return false;
+    await d.saving?.catch(() => {});
+    await null; // the save above ends first
+    if (compose !== d) return !compose;
     for (let error = ""; has(d) && !blank(d);) {
       const answer = await askSave(d, error);
       if (!answer) return false;
       if (answer === "drop") break;
-      $("#read form").inert = true;
+      $("#draft form").inert = true;
       try {
         const r = await api("draft/save", written(d));
         toast(srv(r.note) || tr("draft-saved"), { bad: !!r.note });
         break;
-      } catch (e) { error = srv(e.message); $("#read form").inert = false; }
+      } catch (e) { error = srv(e.message); $("#draft form").inert = false; }
     }
     endCompose();
     if (inDrafts()) await refresh();
@@ -944,6 +1055,7 @@ function leaveCompose() {
 }
 async function dropCompose() {
   const d = compose;
+  if (d.saving) return;
   if ((has(d) && !blank(d) || d.draft) && !await ask(tr("discard-ask"), [el("div", {}, tr(d.draft ? "discard-trash" : "leave-gone"))], tr("discard"), () => true, true)) return;
   if (toastBox.className === "bad") toast("");
   try { if (d.draft) { await api("draft/drop", { ID: d.draft }); toast(tr("done-deleted", { n: 1 })); } } catch (e) { return toast(srv(e.message), { bad: true }); }
@@ -953,13 +1065,14 @@ addEventListener("beforeunload", (e) => { if (compose && has(compose)) e.prevent
 async function write(d = {}) {
   if (!state.accounts.length || !await leaveCompose()) return false;
   const again = d.start !== undefined;
-  compose = { account: account || state.accounts[0].id, to: "", cc: "", bcc: "", subject: "", text: "", replyTo: 0, draft: 0, forward: 0, files: [], sign: "", ...d };
+  // The editor takes all the space at first. A mail that opens later goes next to it.
+  compose = { account: account || state.accounts[0].id, to: "", cc: "", bcc: "", subject: "", text: "", replyTo: 0, draft: 0, forward: 0, files: [], sign: "", ...d, alone: true, small: false };
   if (!again && !d.draft && !d.copied) { compose.sign = signOf(compose.account); compose.text = compose.sign + compose.text; }
   if (!again) compose.start = stampOf(compose);
   loadContacts();
-  $("#read").dataset.stamp = "";
+  $("#draft").dataset.stamp = "";
   renderList(); renderRead();
-  const f = $("#read form");
+  const f = $("#draft form");
   if (!d.draft && !d.copied) { f.text.setSelectionRange(0, 0); f.text.scrollTop = 0; }
   (d.replyTo || compose.to ? f.text : f.to).focus();
   return true;
@@ -973,7 +1086,8 @@ function signAgain(d, id) {
   if (at < 0 || next === old || d.copied) return;
   d.text = d.text.slice(0, at) + next + d.text.slice(at + old.length); d.sign = next;
   if (clean) d.start = stampOf(d);
-  const t = $("#read form").text; t.value = d.text; t.setSelectionRange(0, 0);
+  const t = $("#draft form").text; t.value = d.text; t.setSelectionRange(0, 0);
+  showSave();
 }
 const bare = (a) => (a.match(/<([^>]+)>/)?.[1] ?? a).toLowerCase();
 function reply(all) {
@@ -1033,8 +1147,8 @@ async function similar() {
 }
 // The server keeps the mail for some seconds, so the user can still stop it. It also goes out if the page is closed.
 async function send() {
-  const d = compose, btn = $("#read .btn");
-  if (!d || d.sending || leaving) return;
+  const d = compose, btn = $("#draft .send");
+  if (!d || d.sending || d.saving || leaving) return;
   btn.disabled = d.sending = true;
   let r;
   try { r = await api("send", written(d)); } catch (e) { toast(srv(e.message), { bad: true }); btn.disabled = d.sending = false; return; }
@@ -1068,7 +1182,7 @@ function addressInput(d, name, label) {
   const mark = (n) => { at = n; [...box.children].forEach((o, i) => { o.setAttribute("aria-selected", String(i === n)); if (i === n) { input.setAttribute("aria-activedescendant", o.id); o.scrollIntoView({ block: "nearest" }); } }); };
   // A comma in quotes is a part of a name.
   const cut = (v) => { let q = false, i = 0; for (let k = 0; k < v.length; k++) { if (v[k] === '"') q = !q; else if (!q && (v[k] === "," || v[k] === ";")) i = k + 1; } return i; };
-  const pick = (c) => { const i = cut(input.value); input.value = d[name] = input.value.slice(0, i).trimEnd() + (i ? " " : "") + named(c) + ", "; hide(); input.focus(); input.scrollLeft = input.scrollWidth; };
+  const pick = (c) => { const i = cut(input.value); input.value = d[name] = input.value.slice(0, i).trimEnd() + (i ? " " : "") + named(c) + ", "; hide(); showSave(); input.focus(); input.scrollLeft = input.scrollWidth; };
   const show = async () => {
     const mine = ++asked, i = cut(input.value), words = wordsOf(input.value.slice(i));
     if (!words.length || input.selectionStart < i) return hide();
@@ -1102,10 +1216,11 @@ function addFiles(list) {
   d.files = all; renderFiles();
 }
 function renderFiles() {
-  const d = compose, box = $("#read .attached");
+  const d = compose, box = $("#draft .attached");
   box.hidden = !d.files.length;
   box.replaceChildren(...d.files.map((f) => el("span", { class: "file" }, icon("file"), el("span", { class: "cut" }, f.name), el("span", { class: "dim num" }, size(f.size)),
     iconBtn("close", tr("remove-item", { item: f.name }), () => { d.files = d.files.filter((x) => x !== f); renderFiles(); }))));
+  showSave();
 }
 // Formatting in the editor. insertText keeps Ctrl + Z.
 function put(t, from, to, s, a = from + s.length, z = a) {
@@ -1176,13 +1291,13 @@ function composeView() {
   const input = (label, name) => el("label", { class: "to" }, el("span", {}, label), el("input", { name, value: d[name], autocomplete: "off", spellcheck: "false", oninput: (e) => { d[name] = e.target.value; } }));
   const more = d.cc || d.bcc;
   const extra = el("div", { hidden: !more }, addressInput(d, "cc", "Cc"), addressInput(d, "bcc", "Bcc"));
-  const from = select({ label: tr("col-from"), cls: "flat", value: d.account, disabled: !!d.replyTo || !!d.draft, onchange: (id) => signAgain(d, id), options: state.accounts.map((a) => ({ value: a.id, text: a.fromAddr || a.name, mark: avatar(a.name, a.name) })) });
+  const from = select({ label: tr("col-from"), cls: "flat writer", value: d.account, disabled: !!d.replyTo || !!d.draft, onchange: (id) => signAgain(d, id), options: state.accounts.map((a) => ({ value: a.id, text: a.fromAddr || a.name, mark: avatar(a.name, a.name) })) });
   const text = el("textarea", { name: "text", "aria-label": tr("text"), oninput: (e) => { d.text = e.target.value; } });
   text.value = d.text;
   const [format, page] = formatBar(d, text);
   const pickFiles = el("input", { type: "file", multiple: true, hidden: true, onchange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
   const dropped = (e) => e.dataTransfer?.types.includes("Files");
-  const form = el("form", { class: "compose", onsubmit: (e) => { e.preventDefault(); },
+  const form = el("form", { class: "compose", onsubmit: (e) => { e.preventDefault(); }, oninput: showSave,
     ondragover: (e) => { if (dropped(e)) { e.preventDefault(); form.classList.add("drop"); } }, ondragleave: (e) => { if (!form.contains(e.relatedTarget)) form.classList.remove("drop"); },
     ondrop: (e) => { form.classList.remove("drop"); if (dropped(e)) { e.preventDefault(); addFiles(e.dataTransfer.files); } },
     onpaste: (e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } } },
@@ -1191,8 +1306,9 @@ function composeView() {
   queueMicrotask(renderFiles);
   return [el("div", { class: "bar" }, from, el("span", { class: "grow" }),
       parts([iconBtn("clip", tr("attach"), () => pickFiles.click())], [iconBtn("remove", tr("discard"), dropCompose)]),
-      el("button", { type: "button", class: "btn", onclick: send, "data-tip": "Ctrl + Enter" }, tr("send")), iconBtn("close", tr("close"), async () => { if (await leaveCompose()) { renderList(); renderRead(); } })),
-    el("div", { class: "state" }, chip(tr("draft-mark"), "amber"), d.copied && el("span", { class: "copied" }, tr("copy-of", { date: new Date(d.copied * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }) })), d.lost && chip(tr("copy-lost"), "amber"), d.noFiles && chip(tr("copy-files"), "amber")), form];
+      el("button", { type: "button", class: "btn quiet keep", onclick: saveDraft, "aria-label": tr("leave-save"), "data-tip": `${tr("leave-save")}, Ctrl + S` }, icon("drafts"), el("span", {}, tr("leave-save"))),
+      el("button", { type: "button", class: "btn send", onclick: send, "data-tip": "Ctrl + Enter" }, tr("send")), iconBtn("down", tr("draft-shrink"), () => { d.small = true; arrange(); renderList(); }, "shrink"), iconBtn("close", tr("close"), async () => { if (await leaveCompose()) { renderList(); renderRead(); } })),
+    el("div", { class: "state" }, chip(tr("draft-mark"), "amber"), d.copied && el("span", { class: "copied" }, tr("copy-of", { date: new Date(d.copied * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" }) })), d.lost && chip(tr("copy-lost"), "amber"), d.noFiles && chip(tr("copy-files"), "amber"), el("span", { class: "saved", role: "status" })), form];
 }
 
 // ---- unsubscribe ----
@@ -1437,7 +1553,7 @@ $("#side").addEventListener("click", (e) => { const step = hintStep(); if (step 
 function renderList() {
   const { kind, arg } = parse(), list = $("#list"), focus = document.activeElement, held = focus?.closest?.(".grip")?.closest(".unit")?.dataset;
   const top = $("#list .scroll")?.scrollTop ?? 0, place = $("#list .table")?.place?.();
-  $("#panes").className = current || compose || maker ? "open" : "";
+  arrange();
   if (!state.accounts.length && kind !== "settings") list.replaceChildren(...settings("accounts"));
   else if (kind === "settings") list.replaceChildren(...settings(arg));
   else if (kind === "rules") list.replaceChildren(...rules(arg));
@@ -1631,14 +1747,11 @@ function detailsView(m, b, row, box) {
 
 function renderRead() {
   const p = $("#read"), m = current;
-  if (current || compose) maker = null;
-  if (maker) { p.hidden = false; $("#panes").className = "open"; if (p.dataset.stamp !== "maker") { p.dataset.stamp = "maker"; renderMaker(); } return; }
-  p.hidden = !m && !compose;
-  $("#panes").className = m || compose ? "open" : "";
-  if (compose) {
-    if (p.dataset.stamp !== "compose") { p.dataset.stamp = "compose"; p.replaceChildren(...composeView()); }
-    return;
-  }
+  if (current) maker = null;
+  if (compose && $("#draft").dataset.stamp !== "compose") { $("#draft").dataset.stamp = "compose"; $("#draft").replaceChildren(...composeView()); showSave(); }
+  if (!compose) $("#draft").replaceChildren();
+  arrange();
+  if (maker) { if (p.dataset.stamp !== "maker") { p.dataset.stamp = "maker"; renderMaker(); } return; }
   if (!m) return p.replaceChildren();
   const row = rowOf(m.key), unsafe = unsafeMail(m), b = m.body, u = m.unsub ?? b?.unsub;
   const box = m.group === 8 && folder(), role = roleIn(box, m.account);
@@ -1823,7 +1936,7 @@ function rules(arg) {
 const DAYS = [7, 14, 30, 90, 180, 365];
 // One form for new and edited rules. "rule" is a rule for a pattern, with the action in "act".
 async function newRule(start = {}) {
-  if (compose && !await leaveCompose()) return;
+  beside();
   current = null;
   maker = { rule: true, does: "rule", act: "archive", days: 0, account, sender: "", text: "**", field: "sender", value: "", group: "Bank", was: start, ...start };
   $("#read").dataset.stamp = ""; renderRead(); renderList(); countRule();
@@ -2110,7 +2223,8 @@ const accountRow = (a) => el("button", { type: "button", class: "line account", 
 
 // One account in the right panel. 0 is a new account.
 async function openAccount(id, quiet) {
-  if (compose && (quiet || !await leaveCompose())) return;
+  if (compose && quiet) return;
+  beside();
   current = null;
   const m = maker = { box: id, folders: null, bad: "" };
   $("#read").dataset.stamp = ""; renderRead(); renderList();
@@ -2271,12 +2385,15 @@ q.addEventListener("keydown", (e) => {
 });
 addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && compose) { e.preventDefault(); return send(); }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s" && compose) { e.preventDefault(); return document.querySelector("dialog.box") ? null : saveDraft(); }
   if (document.querySelector("dialog.box")) return;
-  if ((e.ctrlKey || e.metaKey) && e.key === "p" && !compose && current?.body && !unsafeMail(current)) { e.preventDefault(); return printMail(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "p" && !compose?.alone && current?.body && !unsafeMail(current)) { e.preventDefault(); return printMail(); }
   if (e.key === "Escape") {
     if (!hintBox.hidden) return hintDone();
-    if (maker) { maker = null; renderRead(); return renderList(); }
-    if (compose) return e.target.closest("form") ? e.target.blur() : leaveCompose().then((ok) => { if (ok) { renderList(); renderRead(); } });
+    if (compose && e.target.closest?.("#draft form")) return e.target.blur();
+    if (maker && !compose?.alone) { maker = null; renderRead(); return renderList(); }
+    if (compose && current && !compose.alone) { close(); return renderList(); }
+    if (compose) return leaveCompose().then((ok) => { if (ok) { renderList(); renderRead(); } });
     if (e.target.id === "q") { e.target.value = ""; query = seek = ""; e.target.blur(); go(); } else if (current) { close(); renderList(); } else if (selected.size || chosen.size) { selected.clear(); chosen.clear(); renderList(); } else if (query) { q.value = ""; search(); }
     return;
   }
@@ -2300,7 +2417,7 @@ addEventListener("keydown", (e) => {
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
 // All shortcuts on one sheet. "?" opens it.
-const KEYS = [["/", "search"], ["j", "key-next"], ["k", "key-prev"], ["o", "key-open"], ["Esc", "close"], ["x", "select"], ["s", "star"], ["u", "key-read"], ["e", "archive"], ["!", "group-spam"], ["#", "delete"], ["c", "write"], ["r", "reply"], ["a", "reply-all"], ["f", "forward"], ["p", "print"], [".", "scan"], ["?", "shortcuts"]];
+const KEYS = [["/", "search"], ["j", "key-next"], ["k", "key-prev"], ["o", "key-open"], ["Esc", "close"], ["x", "select"], ["s", "star"], ["u", "key-read"], ["e", "archive"], ["!", "group-spam"], ["#", "delete"], ["c", "write"], ["r", "reply"], ["a", "reply-all"], ["f", "forward"], ["p", "print"], ["Ctrl + S", "leave-save"], [".", "scan"], ["?", "shortcuts"]];
 function showKeys() {
   if ($("#keys")) return;
   const d = el("dialog", { id: "keys", "aria-label": tr("shortcuts"), onclose: () => d.remove(), onclick: (e) => { if (e.target === d) d.close(); } },

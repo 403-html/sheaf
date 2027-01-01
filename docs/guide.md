@@ -44,6 +44,9 @@ To look around first, run `sheaf demo`. It uses made-up mail and no account.
 - A right click on a group or a mail shows all actions.
 - Click an address in a mail to write to it, find its mail or copy it. Addresses in HTML mails are not clickable yet.
 - Format a mail with the buttons, or with Markdown: `**bold**`, `*italic*`, `[text](link)`, `- list`. The eye shows a preview. Other mail programs get normal HTML. A mail without formatting goes as plain text.
+- Other mail opens next to your draft, so you can copy from it. Drag the dots in the corner to put the mail or the draft on another side. A click on them swaps the two. Drag the line between them to change the size.
+- In a small window, the arrow makes the draft a bar at the bottom. Click the bar to go on.
+- "Save draft" (Ctrl + S) saves the mail and keeps it open. Each save replaces the older copy.
 - When you close a mail with text in it, Sheaf asks if it must save it as a draft. Drafts go to the drafts folder of your mail server. An older copy of a draft goes to the trash.
 - "Send similar" on your own mail opens a copy with the same people and text, but without the files. It is saved as a draft only if you change it.
 - One mail can have 20 MB of files.
