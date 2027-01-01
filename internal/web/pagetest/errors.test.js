@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { beforeEach, test } from "node:test";
+import { beforeEach, test } from "vitest";
 
 import { toast, toastBox } from "../static/base/toast.js";
 import { GROUP } from "../static/base/values.js";
@@ -7,6 +7,7 @@ import { saveDraft } from "../static/compose/compose.js";
 import { start } from "../static/core/load.js";
 import { undo } from "../static/core/run.js";
 import { app, page } from "../static/core/state.js";
+import { renderTop } from "../static/frame/side.js";
 import { open } from "../static/reader/open.js";
 import { server } from "./setup.js";
 
@@ -14,7 +15,6 @@ const offline = () => {
   throw new Error("no connection");
 };
 beforeEach(() => {
-  for (const path of Object.keys(server)) delete server[path];
   Object.assign(app, { state: { accounts: [], prefs: {}, rows: [], builtins: [], batches: [] }, compose: null });
   for (const name of ["refresh", "render", "renderTop", "renderList", "renderRead"]) page[name] = () => {};
 });
@@ -40,12 +40,11 @@ test("an undo that fails shows the first reason, also if the page cannot load ag
 
 test("the page tries again until the first load works", async () => {
   let tries = 0;
-  let bars = 0;
-  page.renderTop = () => bars++;
+  Object.assign(page, { renderTop });
+  document.querySelector("#scan").replaceChildren();
   page.refresh = async () => {
-    assert.equal(bars, tries); // without the top bar, nobody can see the message
     if (++tries < 3) throw new Error("not ready");
-    assert.match(toastBox.textContent, /not ready/);
+    assert.match(document.querySelector("#scan #toast").textContent, /not ready/);
     assert.equal(toastBox.className, "bad");
   };
   await start(0);
@@ -85,7 +84,7 @@ const bodyOf = (text) => ({ text, to: ["a@b.example"], cc: [], bcc: [], files: [
 
 test("a saved draft opens in the editor", async (context) => {
   location.hash = "#drafts";
-  context.after(() => (location.hash = ""));
+  context.onTestFinished(() => (location.hash = ""));
   const written = [];
   page.write = async (draft) => written.push(draft);
   server["mail/8"] = offline;
@@ -101,7 +100,7 @@ test("a saved draft opens in the editor", async (context) => {
 
 test("a draft opens after its text did not come the first time", async (context) => {
   location.hash = "#drafts";
-  context.after(() => (location.hash = ""));
+  context.onTestFinished(() => (location.hash = ""));
   let count = 0;
   page.write = async () => count++;
   server["mail/8"] = () => ({ ...bodyOf("Hi"), html: "<b>Hi</b>" });

@@ -7,8 +7,9 @@ const HASH_STEP = 31; // a prime number spreads the colors
 export function el(tag, props = {}, ...kids) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
+    if (value === false || value == null) continue;
     if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
+    else node.setAttribute(key, value === true ? "" : value);
   }
   node.append(...kids.flat(Infinity).filter((kid) => kid != null && kid !== false && kid !== ""));
   return node;

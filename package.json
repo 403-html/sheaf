@@ -7,15 +7,17 @@
     "format:check": "prettier --check .",
     "lint": "node tools/lint.mjs",
     "lint:text": "markdownlint-cli2",
-    "test": "node --test --import ./internal/web/pagetest/setup.js \"internal/web/pagetest/*.test.js\""
+    "test": "vitest run"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@stryker-mutator/core": "10.3.0",
-    "@stryker-mutator/tap-runner": "10.3.0",
+    "@stryker-mutator/vitest-runner": "10.3.0",
     "eslint": "10.17.0",
     "globals": "17.15.1",
+    "happy-dom": "21.0.4",
     "markdownlint-cli2": "0.25.0",
-    "prettier": "3.10.3"
+    "prettier": "3.10.3",
+    "vitest": "5.1.2"
   }
 }

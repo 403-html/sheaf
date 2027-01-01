@@ -44,7 +44,7 @@ jobs:
         with:
           path: build/tools
           key: lint-${{ hashFiles('tools/lint.mjs', 'go.mod') }}
-      - if: matrix.part == 'lint'
+      - if: matrix.part != 'vet'
         run: npm ci
       - run: tools/check ${{ matrix.part }}
   # Small mistakes in the changed lines, which the tests must find. A new commit stops the old run.

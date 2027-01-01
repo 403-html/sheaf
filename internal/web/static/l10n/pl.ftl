@@ -181,7 +181,7 @@ done-inbox = { NUM($n) } w skrzynce
 none-archived = Nic nie zarchiwizowano. Wiadomości z gwiazdką i podejrzane zostają.
 none-deleted = Nic nie usunięto. Wiadomości z gwiazdką zostają.
 none-spam = Nic nie przeniesiono. Wiadomości z gwiazdką zostają.
-offline = Aplikacja nie działa. Uruchom ją ponownie i otwórz nowy link.
+offline = Aplikacja nie działa. Uruchom ją ponownie.
 none-held = { $n ->
     [one] Nic nie zarchiwizowano. { NUM($n) } wiadomość jest w folderze, który zachowuje pocztę.
     [few] Nic nie zarchiwizowano. { NUM($n) } wiadomości są w folderach, które zachowują pocztę.

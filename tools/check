@@ -3,8 +3,8 @@
 cd "$(dirname "$0")/.." || exit 1
 bad=$(gofmt -l ./*.go internal tools)
 [ -z "$bad" ] || { echo "Run gofmt on: $bad" >&2; exit 1; }
+[ "$1" = vet ] || [ -x node_modules/.bin/vitest ] || { echo "Run npm ci first. It gets the tools for development." >&2; exit 1; }
 if [ -z "$1" ] || [ "$1" = lint ]; then
-  [ -x node_modules/.bin/prettier ] || { echo "Run npm ci first. It gets the tools for development." >&2; exit 1; }
   node_modules/.bin/prettier --check --log-level warn . || { echo "Run npm run format" >&2; exit 1; }
   node_modules/.bin/markdownlint-cli2 > /dev/null || exit 1 # the problems go to stderr
   node tools/lint.mjs & all="$all $!"
@@ -12,7 +12,7 @@ fi
 for file in $(git ls-files -co --exclude-standard "internal/web/static/*.js"); do [ ! -f "$file" ] || node --input-type=module --check < "$file" || exit 1; done
 [ "${1:-vet}" != vet ] || for system in linux windows darwin; do GOOS=$system CGO_ENABLED=0 go vet ./... & all="$all $!"; done
 [ "${1:-vet}" != vet ] || for system in linux windows darwin; do GOOS=$system CGO_ENABLED=0 go vet -tags desktop,production,purego . & all="$all $!"; done
-[ "${1:-test}" != test ] || { node --test --test-reporter=dot --import ./internal/web/pagetest/setup.js "internal/web/pagetest/*.test.js" & all="$all $!"; }
+[ "${1:-test}" != test ] || { node_modules/.bin/vitest run --reporter=dot & all="$all $!"; }
 [ "${1:-test}" != test ] || go test ./... || bad=1
 for one in $all; do wait "$one" || bad=1; done
 exit ${bad:-0}
