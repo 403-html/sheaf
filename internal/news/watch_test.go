@@ -150,3 +150,38 @@ func TestBadVisits(t *testing.T) {
 		t.Error("a bad name")
 	}
 }
+
+// The page asks again after some time, also without news.
+func TestNewsWaitEnds(t *testing.T) {
+	old := newsWait
+	newsWait = 20 * time.Millisecond
+	t.Cleanup(func() { newsWait = old })
+	watcher, _ := setup(t, secrets{})
+	first, err := watcher.News(context.Background(), -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := watcher.News(context.Background(), first); err != nil || got != first {
+		t.Error(got, err)
+	}
+}
+
+// After a long watch, the next one starts soon, and the page looks for mail of the pause.
+func TestLongWatchBreaks(t *testing.T) {
+	oldLong, oldPause := longWatch, watchPause
+	longWatch, watchPause = 0, []time.Duration{time.Millisecond, time.Hour}
+	t.Cleanup(func() { longWatch, watchPause = oldLong, oldPause })
+	tries := 0
+	watcher, _ := setup(t, &counter{noSecrets{}, &tries})
+	accounts, err := watcher.Store.Accounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	watcher.watch.news = make(chan struct{})
+	ctx, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer stop()
+	watcher.watchOne(ctx, accounts[0], 0)
+	if tries < 3 || watcher.watch.n < 3 {
+		t.Error(tries, watcher.watch.n)
+	}
+}

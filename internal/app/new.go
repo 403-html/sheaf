@@ -39,7 +39,7 @@ func New(storage *store.Store, secrets core.Secrets, insecure bool) *App {
 		Moves:    &moves.Moves{Core: shared},
 		Rules:    &rules.Rules{Core: shared},
 		Composer: compose.New(shared),
-		Finder:   &search.Finder{Core: shared},
+		Finder:   search.New(shared),
 		Shelver:  &shelves.Shelver{Core: shared},
 		Guard:    &sites.Guard{Core: shared},
 		Watcher:  &news.Watcher{Core: shared},

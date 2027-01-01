@@ -24,6 +24,16 @@ Before the first page test: `cd e2e && npm install && npx playwright install chr
 
 There is no layout: a test that needs a size or a position, or a whole journey of the user, goes to `e2e`.
 
+## Coverage
+
+`tools/coverage` runs the Go tests and fails if a line has no test. The page tests of `e2e` do not count. `tools/check` and GitHub run it too. A branch that only hands on an error needs no test. If a line cannot have one, say why, on the line or above it:
+
+```go
+if err != nil { // uncovered: the same read worked a moment ago
+```
+
+Such a comment above a function counts for the whole function. A reason that is not needed is a mistake too.
+
 ## Mutation tests
 
 `tools/mutants.mjs` puts small mistakes in the lines that you changed since `origin/main`, and runs the tests. If all tests pass with a mistake, they do not check that line well. GitHub runs it for each commit of a pull request. A new commit stops the old run.

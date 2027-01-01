@@ -144,6 +144,11 @@ func (s signer) isPaper(r *http.Request) bool {
 	return r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/print") && err == nil && time.Now().Unix() <= until && s.ok("print", r.URL.Path+"?"+values.Encode(), key)
 }
 
+const (
+	maxName   = 150  // bytes of a file name
+	maxCopies = 1000 // files with the same name
+)
+
 // saveFile writes an attachment with a safe name. It never writes over another file.
 func saveFile(dir string, file mailbox.File) (string, error) {
 	name := strings.Map(func(char rune) rune {
@@ -153,12 +158,12 @@ func saveFile(dir string, file mailbox.File) (string, error) {
 		return char
 	}, file.Name)
 	name = strings.Trim(name, ". ")
-	for len(name) > 150 {
-		name = strings.ToValidUTF8(name[len(name)-150:], "")
+	for len(name) > maxName {
+		name = strings.ToValidUTF8(name[len(name)-maxName:], "")
 	}
 	name = cmp.Or(name, "file")
 	ext := filepath.Ext(name)
-	for count := 1; count < 1000; count++ {
+	for count := 1; count < maxCopies; count++ {
 		try := name
 		if count > 1 {
 			try = fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), count, ext)

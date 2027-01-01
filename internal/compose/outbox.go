@@ -90,14 +90,12 @@ func (c *Composer) Queue(draft Draft) (*Queued, error) {
 		defer close(entry.done)
 		select {
 		case <-entry.stop:
-			box.forget(id)
-			return
 		case <-entry.now:
 		case <-time.After(wait):
-			if !box.start(entry) {
-				box.forget(id)
-				return
-			}
+		}
+		if !box.start(entry) {
+			box.forget(id)
+			return
 		}
 		res, err := c.deliver(account, mail, old)
 		box.finish(id, entry, res, err)

@@ -97,10 +97,7 @@ func ParseBody(raw []byte) *Body {
 	images := map[string]string{}
 	replyInfo(body, entity)
 	body.Origin = originOf(entity.Header)
-	_ = entity.Walk(func(_ []int, part *message.Entity, err error) error { // a broken part ends the walk, and the others stay
-		if part == nil {
-			return err
-		}
+	_ = entity.Walk(func(_ []int, part *message.Entity, _ error) error { // a broken part ends the walk, and the others stay
 		body.add(part, images)
 		return nil
 	})

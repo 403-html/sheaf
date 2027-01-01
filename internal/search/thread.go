@@ -6,7 +6,6 @@ import (
 	"errors"
 	"regexp"
 	"slices"
-	"time"
 
 	"github.com/403-html/sheaf/internal/classify"
 	"github.com/403-html/sheaf/internal/core"
@@ -21,8 +20,6 @@ const (
 
 // A strange sender can write any id. A short one would match other mail.
 var mailID = regexp.MustCompile(`[^\s<>"\\\\]{4,200}@[^\s<>"\\\\]{2,200}`)
-
-const threadTime = 25 * time.Second // for one folder
 
 // related stops when the user opens another mail, or when the server is too slow.
 func (f *Finder) related(ctx context.Context, acct int64, folder string, ids []string, msgs *[]*classify.Msg) error {
@@ -39,7 +36,7 @@ func (f *Finder) threadUse(ctx context.Context, acct int64, work func(*mailbox.S
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	slow, cancel := context.WithTimeout(ctx, threadTime)
+	slow, cancel := context.WithTimeout(ctx, f.FolderTime)
 	defer cancel()
 	err := f.UseOf(&f.Threads, acct, func(session *mailbox.Session) (err error) {
 		if slow.Err() != nil {

@@ -34,7 +34,7 @@ func list(expr *regexp.Regexp) []string {
 		return nil
 	}
 	tree, err := syntax.Parse(expr.String(), syntax.Perl)
-	if err != nil {
+	if err != nil { // uncovered: the expression was compiled before
 		return nil
 	}
 	out := []string{}

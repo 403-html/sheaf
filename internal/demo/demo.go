@@ -35,6 +35,9 @@ type Server struct {
 	users  map[string]*imapmemserver.User
 	n      int
 	opened atomic.Int64
+	check  atomic.Pointer[Check]
+	// tellsUID is true with UIDPLUS.
+	tellsUID bool
 }
 
 // Logins counts the connections until now.
@@ -50,11 +53,11 @@ func Start(caps ...imap.Cap) (*Server, error) {
 	for _, capability := range caps {
 		set[capability] = struct{}{}
 	}
-	server := &Server{Port: listener.Addr().(*net.TCPAddr).Port, ln: listener, mem: imapmemserver.New(), users: map[string]*imapmemserver.User{}}
+	server := &Server{Port: listener.Addr().(*net.TCPAddr).Port, ln: listener, mem: imapmemserver.New(), tellsUID: set.Has(imap.CapUIDPlus), users: map[string]*imapmemserver.User{}}
 	srv := imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
 			server.opened.Add(1)
-			return server.mem.NewSession(), nil, nil
+			return session{server.mem.NewSession().(imapserver.SessionIMAP4rev2), server}, nil, nil
 		},
 		Caps: set, InsecureAuth: true, Logger: log.New(io.Discard, "", 0),
 	})

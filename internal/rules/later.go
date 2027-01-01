@@ -129,7 +129,7 @@ func (r *Rules) TimedSteps(timed []Timed) ([]*core.Result, []error) {
 		errs[i] = r.saveTimed(one, rows)
 	}
 	rows, _, rules, err := r.Rows()
-	if err != nil {
+	if err != nil { // uncovered: the same read worked a moment ago
 		return fail(err)
 	}
 	var res *core.Result
@@ -139,7 +139,7 @@ func (r *Rules) TimedSteps(timed []Timed) ([]*core.Result, []error) {
 			continue
 		}
 		id := savedID(rules, one.rule())
-		if id == 0 {
+		if id == 0 { // uncovered: the rule was saved above
 			errs[i] = core.ErrStale
 			continue
 		}

@@ -2,6 +2,7 @@ package discover
 
 import (
 	"context"
+	"net"
 	"testing"
 )
 
@@ -29,7 +30,7 @@ func TestGuessSMTP(t *testing.T) {
 
 // The settings of a mail server must not come over an open connection.
 func TestSettingsNeedHTTPS(t *testing.T) {
-	if _, err := netLookup().get(context.Background(), "http://own.example/config.xml"); err == nil || err.Error() != "https only" {
+	if _, err := netLookup(PublicClient(false), net.DefaultResolver).get(context.Background(), "http://own.example/config.xml"); err == nil || err.Error() != "https only" {
 		t.Error(err)
 	}
 }

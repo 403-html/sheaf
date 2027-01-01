@@ -128,14 +128,17 @@ func (k *Keeper) Get(ctx context.Context) error {
 	return nil
 }
 
+// installed is what an update replaces. On macOS this is the whole folder of the app.
+func installed(system, program string) string {
+	if i := strings.Index(program, ".app/"); system == "darwin" && i > 0 {
+		return program[:i+len(".app")]
+	}
+	return program
+}
+
 // ByHand reports whether this user cannot write a new program next to the old one, for example after a .deb.
 func ByHand(program string) bool {
-	if runtime.GOOS == "darwin" {
-		if i := strings.Index(program, ".app/"); i > 0 {
-			program = program[:i+4]
-		}
-	}
-	file, err := os.CreateTemp(filepath.Dir(program), ".sheaf-try-*")
+	file, err := os.CreateTemp(filepath.Dir(installed(runtime.GOOS, program)), ".sheaf-try-*")
 	if err != nil {
 		return true
 	}

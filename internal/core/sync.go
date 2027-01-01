@@ -77,21 +77,22 @@ func (c *Core) saveFolders(account store.Account, session *mailbox.Session, spam
 	}
 	list := []store.Folder{}
 	for _, role := range roles {
-		folder := store.Folder{Name: role.Name, Role: role.Role, Local: slices.Contains(filed, role.Name)}
-		if folder.Role == mailbox.RoleSpam {
-			folder.Role = ""
-		}
-		if folder.Name == account.Archive {
-			folder.Role = mailbox.RoleArchive
-		}
-		for _, file := range spam {
-			if file == folder.Name {
-				folder.Role = mailbox.RoleSpam
-			}
-		}
-		list = append(list, folder)
+		list = append(list, store.Folder{Name: role.Name, Role: purpose(role, account.Archive, spam), Local: slices.Contains(filed, role.Name)})
 	}
 	return c.Store.SaveFolderList(account.ID, list)
+}
+
+// purpose is the role of a folder. For spam and the archive, the choice of the user counts, not the server.
+func purpose(folder mailbox.Role, archive string, spam []string) string {
+	switch {
+	case slices.Contains(spam, folder.Name):
+		return mailbox.RoleSpam
+	case folder.Name == archive:
+		return mailbox.RoleArchive
+	case folder.Role == mailbox.RoleSpam:
+		return ""
+	}
+	return folder.Role
 }
 
 // findSpamLinks reads the newest spam mail of each sender that has no

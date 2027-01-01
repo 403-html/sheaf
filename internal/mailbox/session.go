@@ -19,14 +19,15 @@ var GmailCap imap.Cap = "X-GM-EXT-1"
 // Gmail reports whether the server has the Gmail search extension.
 func (s *Session) Gmail() bool { return s.c.Caps().Has(GmailCap) }
 
-const (
-	aliveTime = 5 * time.Second
+// The longest waits for an answer. Tests change them.
+var (
+	stepTimeout = 3 * time.Minute
+	aliveTime   = 5 * time.Second
+	byeTime     = time.Second
 )
 
-const (
-	stepTimeout = 3 * time.Minute
-	Chunk       = 200
-)
+// Chunk is the number of mails in one command.
+const Chunk = 200
 
 // How a connection is made safe.
 const (
@@ -114,10 +115,7 @@ func dialStartTLS(host, addr string, opt *imapclient.Options) (*imapclient.Clien
 	}
 	late := time.AfterFunc(helloTime, func() { conn.Close() })
 	defer late.Stop()
-	safe := imapclient.Options{}
-	if opt != nil {
-		safe = *opt
-	}
+	safe := *opt
 	safe.TLSConfig = &tls.Config{ServerName: host}
 	return imapclient.NewStartTLS(conn, &safe)
 }
@@ -138,7 +136,7 @@ func (s *Session) Alive() bool {
 // Close says LOGOUT first. Else some servers count the connection as open for a while.
 func (s *Session) Close() {
 	s.timer.Stop()
-	late := time.AfterFunc(time.Second, func() { s.c.Close() })
+	late := time.AfterFunc(byeTime, func() { s.c.Close() })
 	defer late.Stop()
 	if s.c.State() != imap.ConnStateLogout {
 		_ = s.c.Logout().Wait() // the connection closes next in any case
@@ -161,7 +159,7 @@ func (s *Session) Ping() error { s.step(); return s.c.Noop().Wait() }
 
 func (s *Session) options(onMail func()) *imapclient.Options {
 	if onMail == nil {
-		return nil
+		return &imapclient.Options{}
 	}
 	return &imapclient.Options{UnilateralDataHandler: &imapclient.UnilateralDataHandler{
 		Mailbox: func(change *imapclient.UnilateralDataMailbox) {

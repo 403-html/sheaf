@@ -32,9 +32,7 @@ func (a *App) AddAccount(account store.Account, password string) (note string, e
 	if err := a.checkNew(account); err != nil {
 		return "", err
 	}
-	if account.Host == gmailHost {
-		password = strings.ReplaceAll(password, " ", "") // Google shows the app password with spaces
-	}
+	password = typedPassword(account.Host, password)
 	fillSending(&account)
 	session, err := a.firstLogin(&account, password)
 	if err != nil {
@@ -62,6 +60,14 @@ func (a *App) AddAccount(account store.Account, password string) (note string, e
 		note = "Reading works. Sending does not: " + err.Error()
 	}
 	return note, nil
+}
+
+// typedPassword takes the spaces out of an app password, because Google shows it with spaces.
+func typedPassword(host, password string) string {
+	if host == gmailHost {
+		return strings.ReplaceAll(password, " ", "")
+	}
+	return password
 }
 
 func checkAccount(account store.Account, password string) error {

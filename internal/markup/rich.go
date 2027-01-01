@@ -247,7 +247,7 @@ func Source(plain, htm string) (text string, lost bool) {
 		return plain, false
 	}
 	doc, err := xhtml.Parse(strings.NewReader(htm))
-	if err != nil {
+	if err != nil { // uncovered: a text in memory always has a tree
 		return plain, true
 	}
 	source := reader{}

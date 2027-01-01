@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,21 +19,22 @@ import (
 	"github.com/403-html/sheaf/internal/update"
 )
 
+// uncovered: a test cannot end its own process
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "sign:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+func run(args []string, out io.Writer) error {
 	text := base64.StdEncoding
 	if len(args) == 1 && args[0] == "key" {
 		pub, key, err := ed25519.GenerateKey(nil)
 		if err != nil {
 			return err
 		}
-		fmt.Print(text.EncodeToString(key.Seed()))
+		fmt.Fprint(out, text.EncodeToString(key.Seed()))
 		fmt.Fprintln(os.Stderr, "Public key:", text.EncodeToString(pub))
 		return nil
 	}
@@ -62,18 +64,18 @@ func run(args []string) error {
 		sum := sha256.Sum256(data)
 		list.Files[system] = update.File{Name: name, Size: int64(len(data)), Sum: hex.EncodeToString(sum[:])}
 	}
-	out, err := update.Sign(list, key)
+	signed, err := update.Sign(list, key)
 	if err != nil {
 		return err
 	}
 	// A wrong private key must stop the release, because no installed program would take it.
 	if want := os.Getenv("PUBLIC"); want == "" {
-		_, err = update.Read(out, update.PubKey)
+		_, err = update.Read(signed, update.PubKey)
 	} else {
-		_, err = update.Read(out, want)
+		_, err = update.Read(signed, want)
 	}
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, update.ListName), out, 0o644)
+	return os.WriteFile(filepath.Join(dir, update.ListName), signed, 0o644)
 }

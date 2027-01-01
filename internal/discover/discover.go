@@ -52,7 +52,7 @@ var HostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 
 // Discover finds the servers for an address. Only the domain leaves this computer.
 func Discover(ctx context.Context, address string) (*Setup, error) {
-	return netLookup().discover(ctx, address)
+	return netLookup(PublicClient(false), net.DefaultResolver).discover(ctx, address)
 }
 
 func (l *lookup) discover(ctx context.Context, address string) (*Setup, error) {
@@ -202,8 +202,14 @@ func (l *lookup) guess(ctx context.Context, address, domain string) *Setup {
 	return nil
 }
 
-func netLookup() *lookup {
-	client := PublicClient(false)
+// names is the part of net.Resolver that a lookup needs.
+type names interface {
+	LookupSRV(ctx context.Context, service, proto, name string) (string, []*net.SRV, error)
+	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
+	LookupHost(ctx context.Context, name string) ([]string, error)
+}
+
+func netLookup(client *http.Client, names names) *lookup {
 	client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
 		if r.URL.Scheme != "https" || len(via) > 4 {
 			return errors.New("redirect refused")
@@ -231,7 +237,7 @@ func netLookup() *lookup {
 			return io.ReadAll(io.LimitReader(res.Body, maxSetup))
 		},
 		srv: func(ctx context.Context, service, domain string) (string, int) {
-			_, servers, err := net.DefaultResolver.LookupSRV(ctx, service, "tcp", domain)
+			_, servers, err := names.LookupSRV(ctx, service, "tcp", domain)
 			if err != nil || len(servers) == 0 {
 				return "", 0
 			}
@@ -242,14 +248,14 @@ func netLookup() *lookup {
 			return host, int(servers[0].Port)
 		},
 		mx: func(ctx context.Context, domain string) string {
-			servers, err := net.DefaultResolver.LookupMX(ctx, domain)
+			servers, err := names.LookupMX(ctx, domain)
 			if err != nil || len(servers) == 0 {
 				return ""
 			}
 			return strings.ToLower(strings.TrimSuffix(servers[0].Host, "."))
 		},
 		host: func(ctx context.Context, name string) bool {
-			addresses, err := net.DefaultResolver.LookupHost(ctx, name)
+			addresses, err := names.LookupHost(ctx, name)
 			return err == nil && len(addresses) > 0
 		},
 	}
