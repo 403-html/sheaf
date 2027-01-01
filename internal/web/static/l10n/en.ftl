@@ -44,6 +44,7 @@ show-more = Show more
 shown = { NUM($n) } of { NUM($total) }
 loading = Loading
 nav-mail = Mail
+nav-tools = Tools
 list = List
 mail = Mail
 close = Close

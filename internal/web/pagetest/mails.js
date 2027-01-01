@@ -22,6 +22,10 @@ export const usual = (state) => ({
   prefs: {},
   builtins: [],
   rows: [],
+  rules: [],
+  sweeps: [],
+  marks: [],
+  left: [],
   batches: [],
   fresh: {},
   unsubs: 0,
@@ -42,6 +46,31 @@ export const mail = (id, more) => ({
   date: id,
   seen: true,
   folder: "",
+  ...more,
+});
+// A rule that Sheaf brings.
+export const builtin = (name, more) => ({
+  name,
+  off: false,
+  auto: false,
+  also: [],
+  except: [],
+  terms: {},
+  ...more,
+});
+// The content of an open mail.
+export const content = (more) => ({
+  to: [],
+  cc: [],
+  bcc: [],
+  replyTo: [],
+  away: [],
+  bad: [],
+  odd: [],
+  files: [],
+  text: "",
+  html: "",
+  origin: { list: "", sentBy: "", signedBy: [], checks: [], checkedBy: "", messageId: "" },
   ...more,
 });
 // Opens a page of the app, without the event for it.

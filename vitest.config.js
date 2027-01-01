@@ -4,5 +4,6 @@ export default {
     include: ["internal/web/pagetest/*.test.js"],
     setupFiles: ["internal/web/pagetest/setup.js"],
     restoreMocks: true,
+    onConsoleLog: (text) => !text.includes("Iframe page loading is disabled"), // frames stay empty here
   },
 };
