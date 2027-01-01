@@ -173,7 +173,7 @@ done-inbox = { NUM($n) } moved to inbox
 none-archived = Nothing archived. Starred and suspicious mail stays.
 none-deleted = Nothing deleted. Starred mail stays.
 none-spam = Nothing moved. Starred mail stays.
-offline = The app is not running. Start it again and open its new link.
+offline = The app is not running. Start it again.
 none-held = { $n ->
     [one] Nothing archived. { NUM($n) } mail is in a folder that keeps its mail.
    *[other] Nothing archived. { NUM($n) } mails are in folders that keep their mail.
