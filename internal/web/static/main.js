@@ -16,7 +16,7 @@ import { placeHint } from "./frame/hints.js";
 import { applyLang } from "./frame/language.js";
 import { address, mailMenu, rowMenu } from "./frame/menus.js";
 import { renderSide, renderTop } from "./frame/side.js";
-import { getNew, renderMe, restart } from "./frame/status.js";
+import { askRestart, getNew, renderMe, restart } from "./frame/status.js";
 import { showKeys } from "./keys.js";
 import { render, renderList } from "./list/list.js";
 import { bulk } from "./list/tables.js";
@@ -70,6 +70,7 @@ Object.assign(page, {
   settings,
   showKeys,
   restart,
+  askRestart,
   getNew,
   placeHint,
   address,
