@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net"
 	"net/mail"
@@ -46,7 +45,7 @@ type Session struct {
 	watching atomic.Bool
 }
 
-var decoder = &mime.WordDecoder{CharsetReader: func(label string, source io.Reader) (io.Reader, error) { return charset.NewReaderLabel(label, source) }}
+var decoder = &mime.WordDecoder{CharsetReader: charset.NewReaderLabel}
 
 // ErrLogin means that the server refused the user or the password.
 var ErrLogin = errors.New("login failed")
@@ -120,7 +119,7 @@ func (s *Session) Close() {
 	late := time.AfterFunc(time.Second, func() { s.c.Close() })
 	defer late.Stop()
 	if s.c.State() != imap.ConnStateLogout {
-		s.c.Logout().Wait()
+		_ = s.c.Logout().Wait() // the connection closes next in any case
 	}
 	s.c.Close()
 }

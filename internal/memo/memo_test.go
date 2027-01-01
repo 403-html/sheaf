@@ -9,7 +9,8 @@ import (
 func TestOf(t *testing.T) {
 	count := 0
 	work := Of(func(text string) int { count++; return len(text) })
-	if work("abc") != 3 || work("abc") != 3 || work("") != 0 || count != 2 {
+	first, again := work("abc"), work("abc")
+	if first != 3 || again != 3 || work("") != 0 || count != 2 {
 		t.Error(count)
 	}
 	for i := range most + 10 {

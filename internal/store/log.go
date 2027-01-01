@@ -77,7 +77,7 @@ func (s *Store) CleanLog(acct, until int64) (LogInfo, error) {
 		return nil
 	})
 	if err == nil {
-		s.db.Exec(`VACUUM`) // gives the space back; without it the space is only reused
+		_, _ = s.db.Exec(`VACUUM`) // gives the space back; without it the space is only reused
 	}
 	return i, err
 }

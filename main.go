@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -96,7 +97,7 @@ func run() error {
 		if dir, err = os.MkdirTemp("", "sheaf-demo-"); err != nil {
 			return err
 		}
-		defer os.RemoveAll(dir)
+		defer func() { _ = os.RemoveAll(dir) }() // the system cleans its temporary folder too
 	}
 	storage, err := store.Open(filepath.Join(dir, "sheaf.db"))
 	if err != nil {
@@ -164,7 +165,11 @@ func run() error {
 	fmt.Println("Open", srv.URL)
 	fmt.Println("Press Ctrl+C to stop.")
 	if show != nil {
-		go srv.Serve()
+		go func() {
+			if err := srv.Serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Print("server: ", err)
+			}
+		}()
 		defer srv.Close()
 		return show(srv.URL)
 	}
@@ -259,6 +264,6 @@ func openBrowser(url string) {
 	}
 	command := exec.Command(name, args...)
 	if command.Start() == nil {
-		go command.Wait()
+		go func() { _ = command.Wait() }() // only frees the process
 	}
 }

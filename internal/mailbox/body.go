@@ -92,7 +92,7 @@ func ParseBody(raw []byte) *Body {
 	inline := map[string]string{}
 	replyInfo(body, entity)
 	body.Origin = originOf(entity.Header)
-	entity.Walk(func(path []int, part *message.Entity, err error) error {
+	_ = entity.Walk(func(_ []int, part *message.Entity, err error) error {
 		if part == nil {
 			return err
 		}

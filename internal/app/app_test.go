@@ -525,7 +525,7 @@ func TestScanJoin(t *testing.T) {
 		t.Fatal(result)
 	}
 	env.a.op.Lock()
-	if _, err := env.a.Scan(); err != ErrBusy {
+	if _, err := env.a.Scan(); !errors.Is(err, ErrBusy) {
 		t.Fatal(err)
 	}
 	env.a.op.Unlock()

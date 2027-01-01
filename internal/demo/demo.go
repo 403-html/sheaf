@@ -58,7 +58,7 @@ func Start(caps ...imap.Cap) (*Server, error) {
 		},
 		Caps: set, InsecureAuth: true, Logger: log.New(io.Discard, "", 0),
 	})
-	go srv.Serve(listener)
+	go func() { _ = srv.Serve(listener) }() // it ends with Close
 	return server, nil
 }
 

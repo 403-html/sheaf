@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"sort"
@@ -1130,10 +1131,6 @@ func movable(msg *classify.Msg, keepStarred bool) bool {
 	return !(msg.Flagged && keepStarred) && msg.MessageID != ""
 }
 
-func (a *App) archive(account store.Account, jobs []job, automatic bool) (int, error) {
-	return a.move(account, jobs, automatic, store.ToArchive)
-}
-
 // move takes inbox mails to the archive, trash or spam, and logs them for undo.
 func (a *App) move(account store.Account, jobs []job, automatic bool, to int) (int, error) {
 	return a.moveTo(account, jobs, automatic, to, "")
@@ -1173,7 +1170,11 @@ func (a *App) moveTo(account store.Account, jobs []job, automatic bool, to int, 
 		return 0, err
 	}
 	a.rev.Add(1)
-	defer a.st.DropEmpty(account.ID)
+	defer func() {
+		if err := a.st.DropEmpty(account.ID); err != nil {
+			log.Print("undo log: ", err) // an empty entry stays, and the mails are safe
+		}
+	}()
 	var sources []string
 	for _, job := range jobs {
 		for _, msg := range job.msgs {
@@ -1439,11 +1440,13 @@ func (a *App) rowJobs(res *Result, row *Row, accounts []store.Account, account i
 		}
 		extra := job{title: title}
 		for _, msg := range row.msgs {
-			if msg.Account == owner.ID && held[msg.Folder] {
+			switch {
+			case msg.Account != owner.ID:
+			case held[msg.Folder]:
 				res.Held++
-			} else if msg.Account == owner.ID && stay[msg] {
+			case stay[msg]:
 				res.Locked++
-			} else if msg.Account == owner.ID {
+			default:
 				extra.msgs = append(extra.msgs, msg)
 			}
 		}

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -100,7 +101,7 @@ func TestThreadAlone(t *testing.T) {
 	env.a.reader.mu.Unlock()
 	cancel()
 	env.a.threads.mu.Unlock()
-	if err := <-got; err != context.Canceled {
+	if err := <-got; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

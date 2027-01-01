@@ -111,7 +111,7 @@ func TestOtherFolder(t *testing.T) {
 func TestUnsubscribe(t *testing.T) {
 	env, smtp := sendSetup(t)
 	posts := 0
-	web := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	web := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		if r.Method == "POST" && string(data) == "List-Unsubscribe=One-Click" {
 			posts++

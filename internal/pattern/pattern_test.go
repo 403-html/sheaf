@@ -44,7 +44,7 @@ func TestSignalWordsNeverMerge(t *testing.T) {
 }
 
 func TestMergeLimit(t *testing.T) {
-	parse := func(text string) []string { return strings.Fields(text) }
+	parse := strings.Fields
 	first, ok := Merge(parse("status of web is green"), parse("status of api is green"))
 	if !ok || strings.Join(first, " ") != "status of ? is green" {
 		t.Fatal(first, ok)

@@ -158,7 +158,11 @@ func dialSMTP(cfg Config, size int) (*smtp.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot connect to %s: %w", addr, err)
 	}
-	conn.SetDeadline(time.Now().Add(2*time.Minute + time.Duration(size/50_000)*time.Second)) // a slow line needs time for files
+	// A slow line needs time for files.
+	if err := conn.SetDeadline(time.Now().Add(2*time.Minute + time.Duration(size/50_000)*time.Second)); err != nil {
+		conn.Close()
+		return nil, err
+	}
 	client, err := smtp.NewClient(conn, cfg.Host)
 	if err != nil {
 		conn.Close()
@@ -176,7 +180,7 @@ func dialSMTP(cfg Config, size int) (*smtp.Client, error) {
 		return nil, fmt.Errorf("unknown connection security %q", cfg.Security)
 	}
 	if ok, methods := client.Extension("AUTH"); ok {
-		var auth smtp.Auth = smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
+		auth := smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
 		if list := strings.Fields(strings.ToUpper(methods)); !slices.Contains(list, "PLAIN") && slices.Contains(list, "LOGIN") {
 			auth = &loginAuth{cfg.Username, cfg.Password}
 		}
@@ -227,7 +231,7 @@ func Send(cfg Config, mail *Mail, raw []byte) error {
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	client.Quit() // the server already accepted the mail
+	_ = client.Quit() // the server already accepted the mail
 	return nil
 }
 

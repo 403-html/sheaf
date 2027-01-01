@@ -240,7 +240,7 @@ const (
 // wrote is the list of people that the user sent mail to, newest first.
 func (a *App) wrote() (contacts []Contact) {
 	if prefs, err := a.st.Prefs(); err == nil {
-		json.Unmarshal([]byte(prefs[wrotePref]), &contacts)
+		_ = json.Unmarshal([]byte(prefs[wrotePref]), &contacts) // a broken list only means fewer suggestions
 	}
 	return
 }
@@ -250,7 +250,7 @@ func (a *App) remember(contacts []Contact) {
 	defer a.out.mu.Unlock()
 	contacts = unique(append(contacts, a.wrote()...))
 	if data, err := json.Marshal(contacts[:min(len(contacts), maxWrote)]); err == nil {
-		a.st.SetPref(wrotePref, string(data))
+		_ = a.st.SetPref(wrotePref, string(data)) // the mail is out, and only a suggestion is missing
 	}
 }
 

@@ -26,7 +26,7 @@ type Bundle struct {
 	Deletes  []BundleSweep               `json:"deletes"` // rules that empty the spam folder
 }
 
-// Only is a mark of the account that a rule belongs to. It does not show the address.
+// BundleRule has a mark in Only for the account that it belongs to. It does not show the address.
 type BundleRule struct {
 	Sender  string `json:"sender"`
 	Pattern string `json:"pattern"`
@@ -283,11 +283,12 @@ func (a *App) planGroups(add bool, bundle Bundle, policy classify.Policy, view *
 				}
 			}
 		}
-		if isNew {
+		switch {
+		case isNew:
 			view.Groups = append(view.Groups, fresh.Title)
-		} else if fresh.Off != old.Off || fresh.Auto != old.Auto || fresh.Title != old.Title || fresh.Icon != old.Icon || !slices.Equal(fresh.Also, union(old.Also, nil)) || !slices.Equal(fresh.Except, union(old.Except, nil)) {
+		case fresh.Off != old.Off || fresh.Auto != old.Auto || fresh.Title != old.Title || fresh.Icon != old.Icon || !slices.Equal(fresh.Also, union(old.Also, nil)) || !slices.Equal(fresh.Except, union(old.Except, nil)):
 			view.Changed++
-		} else {
+		default:
 			continue
 		}
 		policy[to] = fresh

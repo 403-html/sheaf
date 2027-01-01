@@ -73,7 +73,7 @@ func (s *Session) CreateFolder(parent, leaf string) (string, error) {
 	if err != nil {
 		return "", refused(err)
 	}
-	s.c.Subscribe(name).Wait() // other mail apps show only subscribed folders
+	_ = s.c.Subscribe(name).Wait() // only for other mail apps, which show subscribed folders
 	return name, nil
 }
 
@@ -85,7 +85,7 @@ func (s *Session) Recreate(name string) error {
 	if err := s.c.Create(name, nil).Wait(); err != nil {
 		return refused(err)
 	}
-	s.c.Subscribe(name).Wait()
+	_ = s.c.Subscribe(name).Wait() // only for other mail apps
 	return nil
 }
 
@@ -138,6 +138,6 @@ func (s *Session) RemoveFolder(name string) error {
 		}
 		return refused(err)
 	}
-	s.c.Unsubscribe(name).Wait()
+	_ = s.c.Unsubscribe(name).Wait() // only for other mail apps
 	return nil
 }

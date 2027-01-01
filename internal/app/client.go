@@ -190,11 +190,10 @@ func sorted(items []*Item, filter Filter) []*Item {
 		keys[item] = collator.KeyFromString(&buf, text(item))
 	}
 	slices.SortStableFunc(items, func(item, next *Item) int {
-		if order := bytes.Compare(keys[item], keys[next]); filter.Asc {
-			return order
-		} else {
-			return -order
+		if filter.Asc {
+			return bytes.Compare(keys[item], keys[next])
 		}
+		return bytes.Compare(keys[next], keys[item])
 	})
 	return items
 }

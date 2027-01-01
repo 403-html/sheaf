@@ -143,9 +143,9 @@ func newWindow(storage *store.Store, desk *web.Desk, dir string, demo, hidden bo
 		tray.SetTooltip(appTitle)
 	}
 	return func(url string) error {
-		page = url[:strings.Index(url, "?")]
+		page, _, _ = strings.Cut(url, "?")
 		wide, high, full := 1400, 900, ""
-		fmt.Sscanf(prefs()["frame"], "%dx%d%s", &wide, &high, &full)
+		_, _ = fmt.Sscanf(prefs()["frame"], "%dx%d%s", &wide, &high, &full)
 		start := url + "&window"
 		if given != "" {
 			start += transferPage

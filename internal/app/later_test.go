@@ -13,9 +13,9 @@ import (
 	"github.com/403-html/sheaf/internal/store"
 )
 
-func (e *env) old(user, from, subj string, days int) {
+func (e *env) old(from, subj string, days int) {
 	e.t.Helper()
-	if err := e.srv.Deliver(user, demo.Mail{From: from, Subject: subj, At: time.Now().AddDate(0, 0, -days)}); err != nil {
+	if err := e.srv.Deliver("private", demo.Mail{From: from, Subject: subj, At: time.Now().AddDate(0, 0, -days)}); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -24,9 +24,9 @@ func (e *env) old(user, from, subj string, days int) {
 func TestRuleByAge(t *testing.T) {
 	env := setup(t, imap.CapMove)
 	for i, days := range []int{40, 35, 31, 20, 5, 1} {
-		env.old("private", "news@shop.example", "Weekly newsletter issue "+string(rune('1'+i))+"0", days)
-		env.old("private", "digest@paper.example", "Monthly digest number "+string(rune('1'+i))+"0", days)
-		env.old("private", "anna@friend.example", "Weekly newsletter chat", days)
+		env.old("news@shop.example", "Weekly newsletter issue "+string(rune('1'+i))+"0", days)
+		env.old("digest@paper.example", "Monthly digest number "+string(rune('1'+i))+"0", days)
+		env.old("anna@friend.example", "Weekly newsletter chat", days)
 	}
 	env.scan()
 	state, _ := env.row(Patterned)
@@ -67,7 +67,7 @@ func TestRuleByAge(t *testing.T) {
 		t.Fatal(res, err)
 	}
 	// Old mail that comes later moves at the scan.
-	env.old("private", "news@shop.example", "Weekly newsletter issue 80", 45)
+	env.old("news@shop.example", "Weekly newsletter issue 80", 45)
 	if result := env.scan(); result.Archived != 1 {
 		t.Fatal(result)
 	}

@@ -126,7 +126,7 @@ func (a *App) from(sender string) ([]*classify.Msg, error) {
 	return msgs, nil
 }
 
-// Draft pattern: the words of a subject, and the mails that a pattern finds.
+// Preview has the words of a subject, and the mails that a pattern finds.
 type Preview struct {
 	Words    []string       `json:"words"`
 	Holes    []pattern.Hole `json:"holes"`

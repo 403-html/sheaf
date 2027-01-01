@@ -206,7 +206,7 @@ func routes(engine *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux 
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": body.Files[count].Name}))
 		w.Write(body.Files[count].Data)
 	})
-	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, _ *http.Request) {
 		data, err := engine.Export()
 		if err != nil {
 			reply(w, nil, err)
@@ -293,7 +293,7 @@ func routes(engine *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux 
 	}) (any, error) {
 		return engine.Place(request.Role, request.Account, request.Query, request.From)
 	})
-	mux.HandleFunc("GET /api/unsubs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/unsubs", func(w http.ResponseWriter, _ *http.Request) {
 		leaves, err := engine.Unsubscribable()
 		reply(w, leaves, err)
 	})
@@ -310,7 +310,7 @@ func routes(engine *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux 
 		sent, err := engine.WaitSend(r.Context(), id)
 		reply(w, sent, err)
 	})
-	mux.HandleFunc("GET /api/contacts", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/contacts", func(w http.ResponseWriter, _ *http.Request) {
 		contacts, err := engine.Contacts()
 		reply(w, contacts, err)
 	})
@@ -372,9 +372,9 @@ func routes(engine *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux 
 	post(mux, "rule/edit", func(edit app.RuleEdit) (any, error) { return engine.EditRule(edit) })
 	post(mux, "rule/swap", func(swap app.Swap) (any, error) { return engine.SwapRule(swap) })
 	post(mux, "rule/all", func(request struct{ ID int64 }) (any, error) { return true, engine.WidenRule(request.ID) })
-	mux.HandleFunc("GET /api/queued", func(w http.ResponseWriter, r *http.Request) { reply(w, engine.Queued(), nil) })
-	mux.HandleFunc("GET /api/progress", func(w http.ResponseWriter, r *http.Request) { reply(w, engine.Progress(), nil) })
-	mux.HandleFunc("POST /api/scan", func(w http.ResponseWriter, r *http.Request) { res, err := engine.Scan(); reply(w, res, err) })
+	mux.HandleFunc("GET /api/queued", func(w http.ResponseWriter, _ *http.Request) { reply(w, engine.Queued(), nil) })
+	mux.HandleFunc("GET /api/progress", func(w http.ResponseWriter, _ *http.Request) { reply(w, engine.Progress(), nil) })
+	mux.HandleFunc("POST /api/scan", func(w http.ResponseWriter, _ *http.Request) { res, err := engine.Scan(); reply(w, res, err) })
 	post(mux, "decide", func(request app.Request) (any, error) { return engine.Decide(request) })
 	post(mux, "log/count", func(request app.OldLog) (any, error) { return engine.CountLog(request) })
 	post(mux, "log/clean", func(request app.OldLog) (any, error) { return engine.CleanLog(request) })
@@ -431,7 +431,7 @@ func routes(engine *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux 
 		return true, engine.Visit(request.Places, request.Newest)
 	})
 	post(mux, "group/save", func(edit app.GroupEdit) (any, error) { return engine.SaveGroup(edit) })
-	mux.HandleFunc("GET /api/shelve", func(w http.ResponseWriter, r *http.Request) { shelves, err := engine.Shelves(); reply(w, shelves, err) })
+	mux.HandleFunc("GET /api/shelve", func(w http.ResponseWriter, _ *http.Request) { shelves, err := engine.Shelves(); reply(w, shelves, err) })
 	post(mux, "shelve", func(request struct {
 		Groups []app.Shelving
 		Tidy   bool
@@ -547,7 +547,7 @@ func written[T any](mux *http.ServeMux, path string, work func(app.Draft) (T, er
 			reply(w, nil, errors.New("The files are too big. The limit is 20 MB"))
 			return
 		}
-		if err != io.EOF {
+		if !errors.Is(err, io.EOF) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
@@ -576,7 +576,7 @@ func reply(w http.ResponseWriter, value any, err error) {
 	encode(w, value)
 }
 
-func encode(writer io.Writer, value any) { json.NewEncoder(writer).Encode(value) }
+func encode(writer io.Writer, value any) { _ = json.NewEncoder(writer).Encode(value) } // the page can be closed
 
 func decode(w http.ResponseWriter, r *http.Request, limit int64, value any) bool {
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(value)

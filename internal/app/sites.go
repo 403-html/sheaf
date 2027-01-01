@@ -224,7 +224,7 @@ func (s *sites) fresh(index int) {
 	case errors.Is(err, errSame):
 		s.put(index, loaded{now.set, started, "", etag})
 		if file != "" {
-			os.Chtimes(file, started, started)
+			_ = os.Chtimes(file, started, started) // else the next start asks again
 		}
 	case err != nil: // the old list still helps
 		now.last = err.Error()
@@ -232,7 +232,7 @@ func (s *sites) fresh(index int) {
 	default:
 		s.put(index, loaded{parseSites(text), started, "", etag})
 		if file != "" && os.WriteFile(file+".new", text, 0o600) == nil {
-			os.Rename(file+".new", file)
+			_ = os.Rename(file+".new", file) // else the next start loads it again
 		}
 	}
 }
