@@ -1,6 +1,8 @@
 // The right click: where the menu opens, and how it closes. The fast tests check what is in it.
 import { chromium } from "playwright";
 
+import { ready } from "./lib/ready.mjs";
+
 const [folder, url] = process.argv.slice(2);
 const WIDTH = 1300;
 const HEIGHT = 800;
@@ -15,7 +17,7 @@ page.on("pageerror", (error) => ok("page error " + error.message, false));
 const menu = page.locator("#menu");
 const row = page.locator(".row.group").first();
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.locator("#hint button").click();
 await row.click({ button: "right", position: { x: 300, y: 20 } });
 await menu.waitFor();

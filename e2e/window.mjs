@@ -1,5 +1,7 @@
 // The page as it runs in the window of the program: links, files and printing go through the program.
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 import files from "fs";
 const [folder, url] = process.argv.slice(2);
 const own = folder + "/window.d";
@@ -43,7 +45,7 @@ const read = async (query, group) => {
   await page.waitForTimeout(700);
 };
 await page.goto(url + "&window");
-await page.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
+await ready(page);
 await post("pref", { Name: "intro", Value: "2" });
 await page.reload();
 await page.locator("#list .row").first().waitFor();

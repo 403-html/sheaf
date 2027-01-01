@@ -1,5 +1,7 @@
 // Export and import of settings, groups and rules in a .sheaf file.
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 import files from "fs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
@@ -38,7 +40,7 @@ const give = async (option) => {
   });
 };
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
+await ready(page);
 await post("pref", { Name: "intro", Value: "2" });
 await post("group/save", { Title: "Parcels", Icon: "g-package" });
 await page.reload();

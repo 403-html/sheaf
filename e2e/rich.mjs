@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
@@ -27,7 +29,7 @@ const sel = (first, width) =>
     [first, width],
   );
 await page.goto(url);
-await toast("new");
+await ready(page);
 await page.locator("#hint button").click();
 await page.locator("#new").getByRole("button", { name: "Write" }).click();
 await part.waitFor();

@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+
+import { ready } from "./lib/ready.mjs";
 const [folder, url] = process.argv.slice(2);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1300, height: 420 } });
@@ -28,7 +30,7 @@ const inView = async (name) =>
     );
   }, name);
 await page.goto(url);
-await page.locator("#toast", { hasText: "new" }).waitFor();
+await ready(page);
 await page.evaluate(() =>
   fetch("/api/pref", {
     method: "POST",
