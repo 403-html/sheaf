@@ -602,6 +602,14 @@ fmt-quote = Quote
 copy-lost = Pictures and tables are not copied
 copy-wait = Making a copy
 copy-files = Files are not copied
+draft = Draft
+draft-back = Back to the draft
+draft-shrink = Make the draft small
+mover-mail = Move the mail
+mover-draft = Move the draft
+mover-tip = Drag to another side, or click to swap
+cut = Line between the mail and the draft
+cut-tip = Drag to change the size. Double click resets the size and the places.
 split = Width of the list
 split-tip = Drag to change the width. Double click resets it.
 

@@ -24,7 +24,12 @@
     <main id="panes">
       <section id="list" class="pane card" aria-label="List"></section>
       <div id="split" role="separator" aria-orientation="vertical" tabindex="0"></div>
-      <section id="read" class="pane card" aria-label="Mail" hidden></section>
+      <div id="desk">
+        <section id="read" class="pane card" aria-label="Mail" hidden></section>
+        <div id="cut" role="separator" tabindex="0"></div>
+        <section id="draft" class="pane card" aria-label="Draft" hidden></section>
+      </div>
+      <button id="dock" type="button" class="card" hidden></button>
     </main>
   </div>
 </div>
