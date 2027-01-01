@@ -1,0 +1,95 @@
+import { sleep } from "../base/format.js";
+import { srv, tr } from "../base/l10n.js";
+import { avatar, el, icon, select, toast } from "../base/ui.js";
+import { api } from "../core/api.js";
+import { accName } from "../core/groups.js";
+import { go } from "../core/load.js";
+import { drain, queuing } from "../core/queue.js";
+import { parse } from "../core/route.js";
+import { $, app, page } from "../core/state.js";
+import { info, tellFresh, tellNew } from "../core/tell.js";
+
+// A scan can replace the state during the wait, so the answer goes into the newest one.
+const renew = async (Do) => {
+  const u = await api("window/update", { Do });
+  app.state.window.update = u;
+  tellNew();
+  return u;
+};
+export async function getNew() {
+  const u = app.state.window.update;
+  if (!u.byHand) {
+    app.state.window.update = { ...u, step: "loading" };
+    tellNew();
+  }
+  try {
+    const now = await renew("get");
+    if (now.step === "ready")
+      toast(tr("update-ready", { version: now.version }), { stay: true, act: [tr("restart"), restart] });
+  } catch (e) {
+    app.state.window.update = u;
+    tellNew();
+    toast(srv(e.message), { bad: true });
+  }
+}
+// Nothing gets lost: an open mail asks first, and moves in the queue go out before the restart.
+export async function restart() {
+  if (app.compose && !(await page.leaveCompose())) return;
+  toast(tr("update-restart"), { stay: true });
+  if (app.queue.length) await drain();
+  while (queuing() || app.busy || app.scanning) await sleep(200);
+  try {
+    await renew("restart");
+  } catch (e) {
+    toast(srv(e.message), { bad: true });
+  }
+}
+export function renderMe(size) {
+  const face = (id) => (id ? avatar(accName(id), accName(id)) : el("span", { class: "av c-violet" }, icon("inbox")));
+  const pick = select({
+    label: tr("account"),
+    cls: "who",
+    value: app.account,
+    mark: face(app.account),
+    onchange: (id) => {
+      app.account = id;
+      go();
+    },
+    options: [
+      ...[0, ...app.state.accounts.map((a) => a.id)].map((id) => ({
+        value: id,
+        text: accName(id),
+        side: size(id),
+        mark: face(id),
+      })),
+      {
+        value: "add",
+        text: tr("add-account"),
+        line: true,
+        mark: el("span", { class: "av c-grey" }, icon("plus")),
+        action: () => {
+          location.hash = "settings%2Faccounts";
+        },
+      },
+    ],
+  });
+  info.textContent = app.account
+    ? (app.state.accounts.find((a) => a.id === app.account)?.username ?? "")
+    : app.state.accounts.map((a) => a.name).join(", ");
+  pick.querySelector(".name").after(info);
+  tellFresh();
+  $("#me").replaceChildren(...[pick, tool("settings/accounts", "accounts", "settings")].filter(Boolean));
+}
+export const tool = (to, mark, tip, text) =>
+  el(
+    "a",
+    {
+      class: text ? "tool" : "ib",
+      href: "#" + encodeURIComponent(to),
+      "aria-label": tr(tip),
+      "data-tip": text ? null : tr(tip),
+      "aria-current": parse().h.split("/")[0] === to.split("/")[0] ? "page" : null,
+    },
+    icon(mark),
+    text && el("span", {}, tr(tip)),
+  );

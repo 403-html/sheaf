@@ -46,6 +46,6 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - Classify by sender, subject and other header lines. Do not read the text of the mail for it.
 - Mail HTML is untrusted: keep it in the sandbox, without scripts. Use `textContent`, not `innerHTML`, for text of a mail.
 - The page has a strict content policy: no inline styles and no inline scripts.
-- Use the parts in `ui.js` and the values in `tokens.css` before you write new ones. Less is better: no tags, no extra labels.
+- Use the parts in `base/ui.js` and the values in `tokens.css` before you write new ones. Less is better: no tags, no extra labels.
 - The settings folder, the database and the keyring entry have the name `sheaf`. Do not change it: a new name would lose the accounts of people.
 - The code must build for Linux, Windows and macOS without a C compiler. Ask before you add a dependency.

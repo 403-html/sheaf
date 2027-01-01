@@ -11,7 +11,7 @@ import (
 
 // The page and the server send the group as a number, so both must use the same ones.
 func TestGroupsAreTheSame(t *testing.T) {
-	text, err := os.ReadFile("static/values.js")
+	text, err := os.ReadFile("static/base/values.js")
 	if err != nil {
 		t.Fatal(err)
 	}

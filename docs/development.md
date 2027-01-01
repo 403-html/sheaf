@@ -36,21 +36,37 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 
 ## Where to look
 
-| Folder                          | Content                                                                                       |
-| ------------------------------- | --------------------------------------------------------------------------------------------- |
-| `internal/pattern`              | Subject patterns and grouping                                                                 |
-| `internal/classify`             | Suspicious, protected, automated                                                              |
-| `internal/mailbox`              | IMAP connector                                                                                |
-| `internal/store`                | SQLite: headers, rules, undo log                                                              |
-| `internal/app`                  | Scan, decisions, undo                                                                         |
-| `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/ui.js`, and `/design.html` in the app |
-| `internal/update`, `updates.go` | New versions: signature, check, download                                                      |
-| `internal/demo`                 | Made-up mail on a local IMAP server                                                           |
-| `window.go`                     | The window, the tray icon and the start with the computer                                     |
-| `desktop`                       | Icon, menu entry and file type for Linux                                                      |
-| `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                          |
+| Folder                          | Content                                                                                            |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `internal/pattern`              | Subject patterns and grouping                                                                      |
+| `internal/classify`             | Suspicious, protected, automated                                                                   |
+| `internal/mailbox`              | IMAP connector                                                                                     |
+| `internal/store`                | SQLite: headers, rules, undo log                                                                   |
+| `internal/app`                  | Scan, decisions, undo                                                                              |
+| `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/base/ui.js`, and `/design.html` in the app |
+| `internal/update`, `updates.go` | New versions: signature, check, download                                                           |
+| `internal/demo`                 | Made-up mail on a local IMAP server                                                                |
+| `window.go`                     | The window, the tray icon and the start with the computer                                          |
+| `desktop`                       | Icon, menu entry and file type for Linux                                                           |
+| `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                               |
 
 After a change in `go.mod`, run `tools/licenses`. It collects the licenses of the libraries again.
+
+## The page
+
+The code of the page is in `internal/web/static`. Each folder uses only the folders below it.
+
+```text
+main.js      starts the page and connects the parts
+   |
+list  reader  compose  rules  settings  search  frame      one folder for each feature
+   |
+core         state, queue, groups, calls to the server
+   |
+base         texts, formats, and the parts of the design system
+```
+
+A feature does not import another feature. It asks through `page` in `core/state.js`, for example `page.open(id)`, and `main.js` fills that object. What all parts know is in `app`, in the same file.
 
 ## Languages
 

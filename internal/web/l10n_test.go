@@ -52,8 +52,8 @@ func TestLanguagesMatch(t *testing.T) {
 		}
 	}
 	// The page uses only texts that exist.
-	for _, f := range []string{"app.js", "ui.js", "help.js"} {
-		b, _ := os.ReadFile("static/" + f)
+	for _, f := range pageFiles(t) {
+		b, _ := os.ReadFile(f)
 		for _, m := range regexp.MustCompile(`\btr\("([\w-]+)"[,)]`).FindAllStringSubmatch(string(b), -1) {
 			if _, ok := en[m[1]]; !ok {
 				t.Error(f, "uses an unknown text:", m[1])
@@ -100,4 +100,18 @@ func TestServerTextsKnown(t *testing.T) {
 	if n < 80 {
 		t.Error("the search found only", n, "messages")
 	}
+}
+
+// pageFiles lists the code of the page, without the Fluent library.
+func pageFiles(t *testing.T) []string {
+	t.Helper()
+	top, _ := filepath.Glob("static/*.js")
+	parts, _ := filepath.Glob("static/*/*.js")
+	files := slices.DeleteFunc(append(top, parts...), func(name string) bool {
+		return strings.HasPrefix(filepath.ToSlash(name), "static/fluent/")
+	})
+	if len(files) < 2 {
+		t.Fatal("found no page code")
+	}
+	return files
 }

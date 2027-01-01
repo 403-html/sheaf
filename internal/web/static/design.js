@@ -15,7 +15,7 @@ import {
   pattern,
   twoLines,
   toast,
-} from "./ui.js";
+} from "./base/ui.js";
 const sec = (t, ...k) => el("section", {}, el("h2", {}, t), el("div", { class: "set" }, k));
 const css = getComputedStyle(document.documentElement);
 const swatch = (n) => {

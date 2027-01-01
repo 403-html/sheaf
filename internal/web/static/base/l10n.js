@@ -1,6 +1,6 @@
 // Texts come from l10n/<language>.ftl, in the Fluent format of Mozilla.
 // A new language needs one new file and one line in LANGS.
-import { FluentBundle, FluentResource } from "./fluent/index.js";
+import { FluentBundle, FluentResource } from "../fluent/index.js";
 
 export const LANGS = { en: "English", pl: "Polski" };
 const DATES = { en: "en-GB", pl: "pl-PL" };
