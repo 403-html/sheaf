@@ -35,8 +35,12 @@ type waiting struct {
 	now, stop chan struct{}
 	done      chan struct{}
 	watched   bool // a page waits for the result
+	finished  bool // the result is there
+	kept      bool // the text is safe, so it must not be saved two times
 	res       *Sent
 	err       error
+	keep      func()       // saves the text on the server or on this computer
+	store     func() error // saves it on this computer, without a server
 }
 
 type outbox struct {
@@ -76,6 +80,11 @@ func (c *Composer) Queue(draft Draft) (*Queued, error) {
 		box.forget(id)
 		return nil, err
 	}
+	same := *mail // the sending changes its own one
+	box.mu.Lock()
+	entry.keep = func() { c.keep(draft, mail) }
+	entry.store = func() error { return c.store(draft.Account, &same) }
+	box.mu.Unlock()
 	wait := c.Wait
 	go func() {
 		defer close(entry.done)
@@ -90,18 +99,44 @@ func (c *Composer) Queue(draft Draft) (*Queued, error) {
 				return
 			}
 		}
-		entry.res, entry.err = c.deliver(account, mail, old)
-		box.mu.Lock()
-		watched := entry.watched
-		box.mu.Unlock()
-		if !watched {
-			box.forget(id)
-			if entry.err != nil {
-				c.keep(draft, mail)
-			}
-		}
+		res, err := c.deliver(account, mail, old)
+		box.finish(id, entry, res, err)
 	}()
 	return &Queued{id, wait.Milliseconds()}, nil
+}
+
+// finish saves the result. If no page waits for it, a mail that did not go out is kept.
+func (o *outbox) finish(id int64, entry *waiting, res *Sent, err error) {
+	o.mu.Lock()
+	entry.res, entry.err, entry.finished = res, err, true
+	isAlone := !entry.watched
+	o.mu.Unlock()
+	if isAlone {
+		o.end(id, entry)
+	}
+}
+
+// leave is for a page that closed before it got the result. The last one of leave and finish keeps the mail.
+func (o *outbox) leave(id int64, entry *waiting) {
+	o.mu.Lock()
+	entry.watched = false
+	isOver := entry.finished
+	o.mu.Unlock()
+	if isOver {
+		o.end(id, entry)
+	}
+}
+
+// end removes the mail from the list. One that did not go out is kept, but only one time.
+func (o *outbox) end(id int64, entry *waiting) {
+	o.mu.Lock()
+	delete(o.all, id)
+	isLost := entry.err != nil && !entry.kept
+	entry.kept = entry.kept || isLost
+	o.mu.Unlock()
+	if isLost {
+		entry.keep()
+	}
 }
 
 // keep saves a mail that did not go out and that no page waits for, so its text is not lost.
@@ -110,13 +145,18 @@ func (c *Composer) keep(draft Draft, mail *mailbox.Mail) {
 	if err == nil {
 		return
 	}
-	raw, buildErr := mail.Build(true)
-	if buildErr == nil {
-		buildErr = c.Store.AddUnsaved(draft.Account, raw)
+	if storeErr := c.store(draft.Account, mail); storeErr != nil {
+		log.Print("outbox: ", errors.Join(err, storeErr))
 	}
-	if buildErr != nil {
-		log.Print("outbox: ", errors.Join(err, buildErr))
+}
+
+// store writes the mail on this computer. The next good check puts it in the drafts folder.
+func (c *Composer) store(account int64, mail *mailbox.Mail) error {
+	raw, err := mail.Build(true)
+	if err != nil {
+		return err
 	}
+	return c.Store.AddUnsaved(account, raw)
 }
 
 // SaveKept moves the kept mails to the drafts folder, now that the server answers.
@@ -194,22 +234,27 @@ func (c *Composer) WaitSend(ctx context.Context, id int64) (*Sent, error) {
 	}
 	select {
 	case <-waiting.done:
+		if ctx.Err() != nil { // the page closed at the same moment
+			box.leave(id, waiting)
+			return nil, ctx.Err()
+		}
 		box.forget(id)
 		if waiting.res == nil && waiting.err == nil {
 			return &Sent{}, nil // stopped
 		}
 		return waiting.res, waiting.err
 	case <-ctx.Done():
-		box.mu.Lock()
-		waiting.watched = false
-		box.mu.Unlock()
+		box.leave(id, waiting)
 		return nil, ctx.Err()
 	}
 }
 
 // Flush sends the waiting mails at once. Call it before the program ends.
+// If a server hangs, the mail stays on this computer. At worst, a sent mail is also in the drafts.
 func (c *Composer) Flush() {
-	box, end := &c.out, time.After(flushTime)
+	box := &c.out
+	late, stop := context.WithTimeout(context.Background(), c.MaxFlush)
+	defer stop()
 	box.mu.Lock()
 	var all []*waiting
 	for _, waiting := range box.all {
@@ -222,10 +267,23 @@ func (c *Composer) Flush() {
 	for _, waiting := range all {
 		select {
 		case <-waiting.done:
-		case <-end:
-			return
+		case <-late.Done():
+			if err := box.save(waiting); err != nil {
+				log.Print("outbox: ", err)
+			}
 		}
 	}
+}
+
+// save puts a mail without a result on this computer.
+func (o *outbox) save(entry *waiting) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if entry.finished || entry.kept || entry.store == nil {
+		return nil
+	}
+	entry.kept = true
+	return entry.store()
 }
 
 // Contact is a suggestion for the "To" field.

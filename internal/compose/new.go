@@ -10,8 +10,9 @@ import (
 // Composer has the mails that wait for their sending.
 type Composer struct {
 	*core.Core
-	Wait time.Duration // the user can stop a mail for this long
-	out  outbox
+	Wait     time.Duration // the user can stop a mail for this long
+	MaxFlush time.Duration // the end of the program waits this long for the mail servers
+	out      outbox
 }
 
 func New(shared *core.Core) *Composer {
@@ -19,5 +20,5 @@ func New(shared *core.Core) *Composer {
 	if shared.Insecure {
 		wait = demoWait
 	}
-	return &Composer{Core: shared, Wait: wait}
+	return &Composer{Core: shared, Wait: wait, MaxFlush: flushTime}
 }
