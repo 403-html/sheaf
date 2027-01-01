@@ -18,6 +18,8 @@ func TestRich(t *testing.T) {
 		"1. a\n2. b":                     `<ol start="1"><li>a</li><li>b</li></ol>`,
 		"# Ż <b>":                        "<h1>Ż &lt;b&gt;</h1>",
 		"`a*b*c`":                        "<p><code>a*b*c</code></p>",
+		"*a * b*":                        "<p><em>a * b</em></p>",
+		`**a\** b**`:                     "<p><strong>a** b</strong></p>",
 		`\*no\*`:                         "<p>*no*</p>",
 		"zażółć **gęślą** jaźń":          "<p>zażółć <strong>gęślą</strong> jaźń</p>",
 	} {
@@ -42,11 +44,26 @@ func TestSource(t *testing.T) {
 		`<span style="font-weight: 700">x</span> <a href="mailto:a@b.c">a@b.c</a>`:                "**x** a@b.c",
 		`<style>p{}</style><h2><b>T</b></h2>2 *x* 3`:                                              "## T\n\n2 \\*x\\* 3",
 		`<b style="font-weight:normal">doc</b>`:                                                   "doc",
-		`<p><b>a<br>b</b></p>`:                                                                    "**a**\n**b**",
+		`<p>a <em>b</em> <i>c</i> <i>d <em>e</em></i></p>`:                                        "a *b* *c* *d e*",
+		`<p>a<!-- note --></p><p style="display:none">no</p>`:                                     "a",
+		`<p><b> </b>a</p><h3></h3><blockquote> </blockquote><p>b</p>`:                             "a\n\nb",
+		"<pre>a\n\x01b   c</pre>":                                                                 "a\nb   c",
+		`<a href="https://x.y/(a)">b</a>`:                                                         "[b](https://x.y/%28a%29)",
+		`<a href="https://x.y/">https://x.y</a>`:                                                  "https://x.y",
+		`<a href="javascript:x">b</a>`:                                                            "b",
+		`<section>a</section><address>b</address>`:                                                "a\nb",
+		`<h6>T</h6>`:           "### T",
+		`<p><b>a<br>b</b></p>`: "**a**\n**b**",
 	} {
 		if got, lost := Source("old", text); got != want || lost {
 			t.Errorf("%s\n got %q\nwant %q", text, got, want)
 		}
+	}
+	if text, lost := Source("**Hi**\r\n", ""); text != "**Hi**\r\n" || lost {
+		t.Error("a mail without HTML keeps its text:", text, lost)
+	}
+	if text, lost := Source("**Hi**\r\n", "<p><strong>Hi</strong></p>\r\n"); text != "**Hi**\r\n" || lost {
+		t.Error("the own mail keeps its text:", text, lost)
 	}
 	if text, lost := Source("", `<table><tr><td>a</td><td>b</td></tr></table><img src=x>`); text != "a b" || !lost {
 		t.Errorf("%q %v", text, lost)
