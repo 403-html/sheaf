@@ -29,4 +29,15 @@ for (const word of [1400, 420]) {
     if (word === 1400) await page.locator("#list").screenshot({ path: folder + "/tabs.png", clip: undefined });
   }
 }
+await page.evaluate(() => {
+  location.hash = "inbox";
+});
+const left = async (selector) => (await page.locator(selector).first().boundingBox())?.x;
+for (const width of [1400, 420]) {
+  await page.setViewportSize({ width, height: 860 });
+  await page.locator("#list .row .tick").first().waitFor();
+  const [head, row] = [await left("#list .th .tick"), await left("#list .row .tick")];
+  const isAbove = Math.abs(head - row) < 1;
+  console.log(isAbove ? "ok  " : "FAIL", width, "the box for all mails is above the other boxes", head, row);
+}
 await browser.close();

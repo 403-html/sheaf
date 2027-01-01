@@ -36,15 +36,17 @@ function pour(more) {
     return;
   const have = new Set(app.mails.items.map((mail) => mail.id));
   const extra = app.inside.items.filter((mail) => !have.has(mail.id) && !gone(mail));
+  const isFirst = app.mails.near && !more; // exact text is better than a similar subject
   app.mails = {
     ...app.mails,
     poured: true,
     total: app.mails.total + extra.length,
-    items: app.mails.near && !more ? [...extra, ...app.mails.items] : [...app.mails.items, ...extra],
+    items: isFirst ? [...extra, ...app.mails.items] : [...app.mails.items, ...extra],
     keys: { ...app.mails.keys },
   };
-  for (const mail of extra)
-    app.mails.keys[mail.key] ??= (app.mails.near ? 0 : AFTER_ALL) + app.mails.items.indexOf(mail);
+  extra.forEach((mail, i) => {
+    app.mails.keys[mail.key] ??= (isFirst ? -extra.length : AFTER_ALL) + i;
+  });
 }
 async function look4text(query) {
   const key = insideAt();
