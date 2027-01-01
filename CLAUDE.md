@@ -7,7 +7,7 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - Run with made-up mail: `go run . demo`
 - Once after you clone: `npm ci` (tools for development only, nothing of it goes into the app)
 - Format the page code and Markdown: `npm run format` (Prettier). `npm run lint:text` checks the Markdown. Go has `gofmt`.
-- Check before each commit: `tools/check` (format, vet for Linux, Windows and macOS, tests)
+- Check before each commit: `tools/check` (format, lint, vet for Linux, Windows and macOS, tests). `npm run lint` runs only the lint.
 - The real program: `tools/desktop` builds it, `tools/install` puts it in the app menu. A plain `go build` has no window and is only for tests.
 - Page tests: `go build -o sheaf . && e2e/run`, or `e2e/run <name>` for one. Results are in `e2e/out/`.
 - Downloads for each system: `tools/package`, and the "build" workflow. A tag `v1.2.3` makes a release. Tag only when the user asks for it.
@@ -38,6 +38,18 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - Never clean the undo log of the user.
 - Passwords go only in the system keyring. The user types them. Never ask for one.
 - Sheaf connects only to the mail servers of the user. The one other connection that is on at the start is the check for a new version at GitHub, without any data. All others are off until the user switches them on, and `docs/privacy.md` names it.
+
+## Code
+
+- `tools/lint.mjs` checks the rules in `.golangci.yml` and `eslint.config.js`.
+- A name says what the thing is or does: `selectedMail`, not `m`. Only `i`, `id`, `ok`, `to`, `el`, `tr` and the receivers in Go are shorter than 3 characters.
+- No magic numbers and no repeated texts. Give the value a name that says what it means: `GROUP.SPAM`, not `7`.
+- One function does one job: 60 lines, complexity 15, depth 3 at most. Calculate first, then change the page, the disk or the server in one place.
+- One direction in Go: `web` uses `app`, and `app` uses `store`, `mailbox`, `classify` and `pattern`. Never the other way around.
+- One direction in the page: features use `core`, and `core` uses `base`. A feature asks another one through `page` in `core/state.js`.
+- No hidden errors. Handle an error, or pass it on.
+- An exception names its rule and says why: `//nolint:mnd // why` in Go, `// eslint-disable-next-line rule -- why` in the page.
+- New and changed code has tests. A fix comes with a test that fails without it.
 
 ## Rules for changes
 

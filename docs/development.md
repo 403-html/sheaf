@@ -18,6 +18,10 @@ e2e/run basics find                     # only these page tests
 
 Before the first page test: `cd e2e && npm install && npx playwright install chromium`.
 
+## Code rules
+
+`node tools/lint.mjs` checks names, size, complexity, magic numbers and the direction between the packages, with golangci-lint and ESLint. It gets golangci-lint by itself, into `build/tools`.
+
 ## Downloads
 
 `tools/package linux`, `windows` or `mac` makes the files in `dist/`. `windows` needs [NSIS](https://nsis.sourceforge.io), and `mac` needs a Mac. `tools/try-setup` tests the installer, only on GitHub. On GitHub, the "build" workflow makes all of them, starts the programs for Linux, Windows and macOS with made-up mail, and keeps a picture of each window for 3 days.
