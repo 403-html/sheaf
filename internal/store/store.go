@@ -213,58 +213,12 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.Exec("PRAGMA busy_timeout=10000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON;" + schema); err != nil {
+	store := &Store{db}
+	if err := store.upgrade(); err != nil {
 		db.Close()
 		return nil, err
 	}
-	// Databases from older versions miss these columns.
-	for _, table := range []Table{Inbox, Spam} {
-		for _, column := range []string{"seen INTEGER NOT NULL DEFAULT 1", "spam_flag INTEGER NOT NULL DEFAULT 0", "category TEXT NOT NULL DEFAULT ''", "folder TEXT NOT NULL DEFAULT ''",
-			"auth_pass INTEGER NOT NULL DEFAULT 0", "unsub TEXT NOT NULL DEFAULT ''", "unsub_post INTEGER NOT NULL DEFAULT 0"} {
-			if _, err = db.Exec("ALTER TABLE " + string(table) + " ADD COLUMN " + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-				db.Close()
-				return nil, err
-			}
-		}
-	}
-	// Older versions had rules for labels and for folders.
-	if _, err = db.Exec("DELETE FROM rules WHERE sender LIKE 'label:%'; DROP TABLE IF EXISTS filings; DROP TABLE IF EXISTS skips; DROP TABLE IF EXISTS labels"); err != nil {
-		db.Close()
-		return nil, err
-	}
-	// Folder choices: empty means automatic, "-" means none.
-	for _, column := range []string{"spam TEXT NOT NULL DEFAULT ''", "rules_off TEXT NOT NULL DEFAULT ''", "folders TEXT NOT NULL DEFAULT '[]'", "from_name TEXT NOT NULL DEFAULT ''", "from_addr TEXT NOT NULL DEFAULT ''",
-		"smtp_host TEXT NOT NULL DEFAULT ''", "smtp_port INTEGER NOT NULL DEFAULT 465", "smtp_security TEXT NOT NULL DEFAULT 'tls'"} {
-		if _, err = db.Exec("ALTER TABLE accounts ADD COLUMN " + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-			db.Close()
-			return nil, err
-		}
-	}
-	if _, err = db.Exec("ALTER TABLE batches ADD COLUMN trash INTEGER NOT NULL DEFAULT 0"); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-		db.Close()
-		return nil, err
-	}
-	// The rule that moved the mails, as in Used. Old rows do not have it.
-	if _, err = db.Exec("ALTER TABLE batches ADD COLUMN rule TEXT NOT NULL DEFAULT ''"); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-		db.Close()
-		return nil, err
-	}
-	// Both mail tables are only a copy. A new header needs a new read.
-	var version int
-	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err == nil && version < 1 {
-		_, err = db.Exec("DELETE FROM messages; DELETE FROM spam; PRAGMA user_version=2")
-	} else if err == nil && version < 2 {
-		// Older versions did not decode some sender names.
-		_, err = db.Exec("DELETE FROM messages WHERE from_name LIKE '%=?%'; DELETE FROM spam WHERE from_name LIKE '%=?%'; PRAGMA user_version=2")
-	}
-	if err == nil && version < 3 {
-		err = (&Store{db}).tx(func(tx *sql.Tx) error { _, err := tx.Exec(perFolder); return err })
-	}
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	return &Store{db}, nil
+	return store, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -520,52 +474,66 @@ func (s *Store) Messages(from Table) ([]*classify.Msg, error) {
 	 FROM `+string(from)+` m JOIN accounts a ON a.id=m.account_id ORDER BY date DESC, m.id`)
 }
 
-// Sync removes mails that left the inbox and returns the UIDs still unknown.
-func (s *Store) Sync(table Table, acct int64, folder string, validity uint32, uids []uint32, flagged, seen map[uint32]bool) (missing []uint32, removed int, err error) {
+// Seen is what the server says about the mails of one folder.
+type Seen struct {
+	Folder        string
+	Validity      uint32
+	UIDs          []uint32
+	Flagged, Read map[uint32]bool
+}
+
+// Sync removes mails that left the folder and returns the UIDs still unknown.
+func (s *Store) Sync(table Table, acct int64, now Seen) (missing []uint32, removed int, err error) {
 	err = s.tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uidvalidity<>?`, acct, folder, validity); err != nil {
+		if _, err := tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uidvalidity<>?`, acct, now.Folder, now.Validity); err != nil {
 			return err
 		}
-		rows, err := tx.Query(`SELECT uid, flagged, seen FROM `+string(table)+` WHERE account_id=? AND folder=?`, acct, folder)
+		have, err := flagsOf(tx, table, acct, now.Folder)
 		if err != nil {
 			return err
 		}
-		have := map[uint32][2]bool{}
-		for rows.Next() {
-			var uid uint32
-			var flags [2]bool
-			if err := rows.Scan(&uid, &flags[0], &flags[1]); err != nil {
-				rows.Close()
-				return err
-			}
-			have[uid] = flags
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, uid := range uids {
+		for _, uid := range now.UIDs {
 			flags, ok := have[uid]
 			if !ok {
 				missing = append(missing, uid)
 				continue
 			}
 			delete(have, uid)
-			if flags != [2]bool{flagged[uid], seen[uid]} {
-				if _, err := tx.Exec(`UPDATE `+string(table)+` SET flagged=?, seen=? WHERE account_id=? AND folder=? AND uid=?`, flagged[uid], seen[uid], acct, folder, uid); err != nil {
-					return err
-				}
+			if flags == [2]bool{now.Flagged[uid], now.Read[uid]} {
+				continue
+			}
+			if _, err := tx.Exec(`UPDATE `+string(table)+` SET flagged=?, seen=? WHERE account_id=? AND folder=? AND uid=?`, now.Flagged[uid], now.Read[uid], acct, now.Folder, uid); err != nil {
+				return err
 			}
 		}
 		removed = len(have)
 		for uid := range have {
-			if _, err := tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uid=?`, acct, folder, uid); err != nil {
+			if _, err := tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uid=?`, acct, now.Folder, uid); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
 	return
+}
+
+// flagsOf has the star and the read state of each known mail.
+func flagsOf(tx *sql.Tx, table Table, acct int64, folder string) (map[uint32][2]bool, error) {
+	rows, err := tx.Query(`SELECT uid, flagged, seen FROM `+string(table)+` WHERE account_id=? AND folder=?`, acct, folder)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	have := map[uint32][2]bool{}
+	for rows.Next() {
+		var uid uint32
+		var flags [2]bool
+		if err := rows.Scan(&uid, &flags[0], &flags[1]); err != nil {
+			return nil, err
+		}
+		have[uid] = flags
+	}
+	return have, rows.Err()
 }
 
 func (s *Store) AddMessages(to Table, acct int64, msgs []*classify.Msg) error {
@@ -698,41 +666,27 @@ func (s *Store) DropEmpty(acct int64) error {
 	return err
 }
 
+// Left is what the server says after a move: the mails that are still in the folder, and where the others are.
+type Left struct {
+	Folder       string
+	Validity     uint32
+	All          map[uint32]bool
+	DestValidity uint32
+	Dest         map[uint32]uint32 // the old UID to the new one
+}
+
 // Settle resolves pending moves of one folder. Mails still in it did not move.
-func (s *Store) Settle(acct int64, src string, validity uint32, all map[uint32]bool, destValid uint32, dest map[uint32]uint32) error {
+func (s *Store) Settle(acct int64, left Left) error {
 	return s.tx(func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT id, src_uidvalidity, src_uid FROM moves WHERE account_id=? AND src=? AND state='pending'`, acct, src)
+		moves, err := pendingMoves(tx, acct, left.Folder)
 		if err != nil {
 			return err
 		}
-		type p struct {
-			id         int64
-			valid, uid uint32
-		}
-		var pairs []p
-		for rows.Next() {
-			var pair p
-			if err := rows.Scan(&pair.id, &pair.valid, &pair.uid); err != nil {
-				rows.Close()
-				return err
-			}
-			pairs = append(pairs, pair)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, pair := range pairs {
-			if pair.valid == validity && all[pair.uid] {
-				_, err = tx.Exec(`DELETE FROM moves WHERE id=?`, pair.id)
+		for _, move := range moves {
+			if move.validity == left.Validity && left.All[move.uid] {
+				_, err = tx.Exec(`DELETE FROM moves WHERE id=?`, move.id)
 			} else {
-				if _, err = tx.Exec(`UPDATE moves SET state='done', dest_uidvalidity=?, dest_uid=? WHERE id=?`, destValid, dest[pair.uid], pair.id); err == nil {
-					for _, table := range []Table{Inbox, Spam} {
-						if _, err = tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uidvalidity=? AND uid=?`, acct, src, pair.valid, pair.uid); err != nil {
-							break
-						}
-					}
-				}
+				err = finish(tx, acct, left, move)
 			}
 			if err != nil {
 				return err
@@ -740,6 +694,40 @@ func (s *Store) Settle(acct int64, src string, validity uint32, all map[uint32]b
 		}
 		return nil
 	})
+}
+
+type pendingMove struct {
+	id            int64
+	validity, uid uint32
+}
+
+func pendingMoves(tx *sql.Tx, acct int64, folder string) (moves []pendingMove, err error) {
+	rows, err := tx.Query(`SELECT id, src_uidvalidity, src_uid FROM moves WHERE account_id=? AND src=? AND state='pending'`, acct, folder)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var move pendingMove
+		if err := rows.Scan(&move.id, &move.validity, &move.uid); err != nil {
+			return nil, err
+		}
+		moves = append(moves, move)
+	}
+	return moves, rows.Err()
+}
+
+// finish writes down that the mail moved, and takes it out of the lists.
+func finish(tx *sql.Tx, acct int64, left Left, move pendingMove) error {
+	if _, err := tx.Exec(`UPDATE moves SET state='done', dest_uidvalidity=?, dest_uid=? WHERE id=?`, left.DestValidity, left.Dest[move.uid], move.id); err != nil {
+		return err
+	}
+	for _, table := range []Table{Inbox, Spam} {
+		if _, err := tx.Exec(`DELETE FROM `+string(table)+` WHERE account_id=? AND folder=? AND uidvalidity=? AND uid=?`, acct, left.Folder, move.validity, move.uid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Batches() ([]Batch, error) {

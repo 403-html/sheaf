@@ -1045,7 +1045,7 @@ func (a *App) sync(account store.Account) (int, error) {
 			box, err = &mailbox.Box{}, nil // the folder is gone, and so are its mails
 		}
 		if err == nil {
-			err = a.st.Settle(account.ID, src, box.Validity, box.All, 0, nil)
+			err = a.st.Settle(account.ID, store.Left{Folder: src, Validity: box.Validity, All: box.All})
 		}
 		if err != nil {
 			return 0, err
@@ -1060,7 +1060,7 @@ func (a *App) sync(account store.Account) (int, error) {
 		if err != nil {
 			return count, err
 		}
-		if err := a.st.Settle(account.ID, folder, box.Validity, box.All, 0, nil); err != nil {
+		if err := a.st.Settle(account.ID, store.Left{Folder: folder, Validity: box.Validity, All: box.All}); err != nil {
 			return count, err
 		}
 		month, err := a.fetch(account, session, store.Inbox, folder, box)
@@ -1085,7 +1085,7 @@ func (a *App) sync(account store.Account) (int, error) {
 }
 
 func (a *App) fetch(account store.Account, session *mailbox.Session, table store.Table, folder string, box *mailbox.Box) (int, error) {
-	missing, removed, err := a.st.Sync(table, account.ID, folder, box.Validity, box.UIDs, box.Flagged, box.Seen)
+	missing, removed, err := a.st.Sync(table, account.ID, store.Seen{Folder: folder, Validity: box.Validity, UIDs: box.UIDs, Flagged: box.Flagged, Read: box.Seen})
 	if err != nil {
 		return 0, err
 	}
@@ -1241,7 +1241,7 @@ func (a *App) moveTo(account store.Account, jobs []job, automatic bool, to int, 
 			if err != nil {
 				return count, errors.Join(moveErr, err)
 			}
-			if err := a.st.Settle(account.ID, src, left.Validity, left.All, destValid, dest); err != nil {
+			if err := a.st.Settle(account.ID, store.Left{Folder: src, Validity: left.Validity, All: left.All, DestValidity: destValid, Dest: dest}); err != nil {
 				return count, errors.Join(moveErr, err)
 			}
 			for _, entry := range chunk {
