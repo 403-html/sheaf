@@ -160,7 +160,6 @@ await page
   .locator("#menu")
   .getByText(/^Star$|^Remove star$/)
   .click();
-const cls = await page.locator(".row.mail").nth(1).innerHTML();
 await goTo("unread");
 await goTo("inbox");
 await page.waitForTimeout(1200);

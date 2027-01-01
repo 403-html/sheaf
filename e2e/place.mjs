@@ -17,12 +17,12 @@ const goTo = async (hash) => {
 const top = () => page.locator("#list .scroll").evaluate((node) => node.scrollTop);
 const rows = page.locator("#list .row.group");
 const inView = async (name) =>
-  page.locator("#list .row.was-open").evaluateAll((nodes, name) => {
+  page.locator("#list .row.was-open").evaluateAll((nodes, title) => {
     const rect = document.querySelector("#list .scroll").getBoundingClientRect();
     const oneRect = nodes[0]?.getBoundingClientRect();
     return (
       nodes.length === 1 &&
-      nodes[0].innerText.includes(name) &&
+      nodes[0].innerText.includes(title) &&
       oneRect.top >= rect.top - 1 &&
       oneRect.bottom <= rect.bottom + 1
     );

@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-const [folder, url] = process.argv.slice(2);
+const url = process.argv[3];
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1300, height: 800 } });
 const reqs = [];
@@ -23,7 +23,9 @@ page.on("request", (request) =>
 );
 await page.evaluate(() => {
   window.long = [];
-  new PerformanceObserver((line) => line.getEntries().forEach((node) => long.push(Math.round(node.duration)))).observe({
+  new PerformanceObserver((line) =>
+    line.getEntries().forEach((node) => window.long.push(Math.round(node.duration))),
+  ).observe({
     entryTypes: ["longtask"],
   });
 });
@@ -51,7 +53,7 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(400);
 reqs.length = 0;
-console.log("long before", await page.evaluate(() => long.splice(0)));
+console.log("long before", await page.evaluate(() => window.long.splice(0)));
 await page.locator(".row.mail").first().hover();
 await page.locator(".row.mail").first().getByRole("button", { name: "Archive" }).click();
 const start = Date.now();
@@ -59,10 +61,10 @@ await page.locator("#toast", { hasText: "archived" }).waitFor();
 console.log("archive total ms", Date.now() - start);
 await page.waitForTimeout(300);
 console.log(reqs.join(" | "));
-console.log("long tasks", await page.evaluate(() => long));
+console.log("long tasks", await page.evaluate(() => window.long));
 reqs.length = 0;
 await page.locator("#status").click();
 await page.waitForTimeout(2500);
 console.log("scan:", reqs.join(" | "));
-console.log("long", await page.evaluate(() => long));
+console.log("long", await page.evaluate(() => window.long));
 await browser.close();

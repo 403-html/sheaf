@@ -14,19 +14,18 @@ await page.locator("#hint button").click();
 const readState = () => page.evaluate(async () => (await fetch("api/state")).json());
 const post = (path, body) =>
   page.evaluate(
-    async ([path, body]) =>
+    async ([address, input]) =>
       (
-        await fetch("api/" + path, {
+        await fetch("api/" + address, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: JSON.stringify(input),
         })
       ).status,
     [path, body],
   );
 const state = await readState();
 const oneRow = state.rows.filter((otherRow) => otherRow.group === 3)[1];
-const done = state.accounts[0].folders.filter((oneFolder) => !oneFolder.role)[0];
 console.log(oneRow.sender, oneRow.pattern);
 console.log(
   await post("pattern/make", { Sender: oneRow.sender, Pattern: oneRow.pattern, Action: "archive" }),

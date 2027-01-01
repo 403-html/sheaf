@@ -144,13 +144,13 @@ const findUnread = () => page.locator(".row.mail").evaluateAll((nodes) => nodes.
 console.log("unread", (await findUnread()).slice(0, 3));
 for (let i = 0; i < run; i++) {
   await read(i);
-  await page.waitForFunction((i) => !document.querySelectorAll(".row.mail")[i].classList.contains("new"), i);
+  await page.waitForFunction((index) => !document.querySelectorAll(".row.mail")[index].classList.contains("new"), i);
   await page.waitForTimeout(400);
 }
 ok("no line after all new mails are read", (await line()) === -1, await line());
-await page.evaluate((value) => {
+await page.evaluate(() => {
   location.hash = encodeURIComponent("g/6");
-}, 0);
+});
 await page.waitForTimeout(700);
 console.log(
   "rows",

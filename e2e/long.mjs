@@ -66,7 +66,7 @@ const tick = () =>
     const nodes = document.querySelectorAll(".row.mail .tick")[5];
     const oneStart = performance.now();
     nodes.click();
-    document.body.offsetHeight;
+    void document.body.offsetHeight; // makes the browser draw now
     return Math.round(performance.now() - oneStart);
   });
 await inPage(() => {

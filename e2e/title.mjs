@@ -10,7 +10,6 @@ const ok = (name, passed, details = "") => {
 };
 page.on("pageerror", (error) => ok("page error " + error.message, false));
 let more = 0;
-const focus = true;
 const told = [];
 page.on("request", (request) => {
   if (request.url().endsWith("/window/news")) told.push(request.postDataJSON().N);

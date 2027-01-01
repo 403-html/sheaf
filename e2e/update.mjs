@@ -107,6 +107,7 @@ await said.filter({ hasText: "is ready" }).waitFor();
 ok(
   "switch on: downloads",
   asked.length === name + 1 && asked.at(-1) === "get" && (await toggle.getAttribute("aria-checked")) === "true",
+  `${name} ${asked.join()} ${await toggle.getAttribute("aria-checked")}`,
 );
 await page.reload();
 await page.waitForTimeout(1000);

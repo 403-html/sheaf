@@ -60,7 +60,7 @@ ok(
 await page.screenshot({ path: folder + "/o/sites-mail.png" });
 await page.route(/api\/mail\/\d+$/, async (route) => {
   const state = await (await route.fetch()).json();
-  state.odd = state.bad.map((one) => ({ host: "odd.example", list: "PhishDestroy" }));
+  state.odd = state.bad.map(() => ({ host: "odd.example", list: "PhishDestroy" }));
   state.bad = [];
   await route.fulfill({ json: state });
 });

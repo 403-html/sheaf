@@ -30,7 +30,6 @@ await page.locator("#hint button").click();
 // mails, one by one
 await goTo("inbox");
 const row = () => page.locator(".row.mail");
-const first = async () => await row().first().innerText();
 const oneText = async () => Number((await page.locator("#list .bar .num").first().innerText()).replace(/\D/g, ""));
 const total = await oneText();
 for (let i = 0; i < 4; i++) {
@@ -45,7 +44,6 @@ await toast("Nothing changed");
 ok("cancel brings them back", (await oneText()) === total);
 await page.waitForTimeout(3000);
 ok("cancel sends nothing", calls.length === 0);
-const before = (await readState()).batches.length;
 slow = 1500;
 for (let i = 0; i < 3; i++) {
   await row().first().hover();

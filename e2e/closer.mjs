@@ -14,9 +14,9 @@ const corner = async (oneName, name, pane = "#read") => {
     .locator(pane + " .bar")
     .first()
     .getByRole("button", { name, exact: true });
-  const rect = await part.evaluate((node, pane) => {
+  const rect = await part.evaluate((node, selector) => {
     const oneRect = node.getBoundingClientRect();
-    const otherRect = document.querySelector(pane).getBoundingClientRect();
+    const otherRect = document.querySelector(selector).getBoundingClientRect();
     const all = [...node.closest(".bar").querySelectorAll("button")];
     window.why = [
       all.at(-1) === node,
@@ -26,7 +26,7 @@ const corner = async (oneName, name, pane = "#read") => {
         .filter((query) => query.getBoundingClientRect().right > otherRect.right)
         .map((query) => query.ariaLabel + query.getBoundingClientRect().right),
       otherRect.right,
-      document.querySelector(pane).scrollWidth,
+      document.querySelector(selector).scrollWidth,
     ];
     return (
       all.at(-1) === node &&

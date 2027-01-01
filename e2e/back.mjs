@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-const [folder, url] = process.argv.slice(2);
+const url = process.argv[3];
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 page.setDefaultTimeout(8000);

@@ -49,10 +49,9 @@ await part.fill("Work/Taxes");
 await dialog.locator("button.btn, .textbtn").last().click();
 await page.waitForTimeout(700);
 ok("the group is still made", !(await dialog.count()), await dialog.innerText().catch(() => ""));
-const id = await page.evaluate(async () => (await (await fetch("/api/state")).json()).accounts[1].id);
-await page.evaluate((i) => {
+await page.evaluate(() => {
   location.hash = encodeURIComponent("settings/accounts");
-}, id);
+});
 await page.waitForTimeout(400);
 await page.getByRole("button", { name: "Set up", exact: true }).click();
 await dialog.waitFor();
