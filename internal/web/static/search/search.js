@@ -1,8 +1,9 @@
-import { iconBtn } from "../base/ui.js";
+import { el, iconBtn } from "../base/ui.js";
 import { searchBox } from "../core/route.js";
+import { $ } from "../core/state.js";
 import { search } from "./offer.js";
 
-export const wipe = iconBtn(
+const wipe = iconBtn(
   "close",
   "",
   () => {
@@ -12,3 +13,5 @@ export const wipe = iconBtn(
   },
   "wipe",
 );
+wipe.addEventListener("pointerdown", (event) => event.preventDefault());
+$("#find").append(wipe, el("kbd", { class: "slash", "aria-hidden": "true" }, "/"));

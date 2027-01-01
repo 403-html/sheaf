@@ -1,12 +1,11 @@
-import { setLang, srv, tr } from "./base/l10n.js";
-import { el, icon, skeleton, toast } from "./base/ui.js";
+import { srv } from "./base/l10n.js";
+import { icon, skeleton, toast } from "./base/ui.js";
 import { forward, has, leaveCompose, reply, showSave, similar, write } from "./compose/compose.js";
 import { composeView } from "./compose/composeview.js";
 import { api } from "./core/api.js";
 import { showPage, loadMails, refresh, start } from "./core/load.js";
 import { home } from "./core/look.js";
 import { flagsOf } from "./core/marks.js";
-import { cut, split } from "./core/panes.js";
 import { catchUp, loadState, queuing, stepsOf, timer } from "./core/queue.js";
 import { parse } from "./core/route.js";
 import { undo } from "./core/run.js";
@@ -14,6 +13,7 @@ import { listen, scan } from "./core/scan.js";
 import { $, app, page } from "./core/state.js";
 import { tell } from "./core/tell.js";
 import { placeHint } from "./frame/hints.js";
+import { applyLang } from "./frame/language.js";
 import { address, mailMenu, rowMenu } from "./frame/menus.js";
 import { renderSide, renderTop } from "./frame/side.js";
 import { getNew, renderMe, restart } from "./frame/status.js";
@@ -29,7 +29,7 @@ import { focusGrip } from "./rules/order.js";
 import { rules } from "./rules/rules.js";
 import { shelveAll } from "./rules/shelve.js";
 import { search } from "./search/offer.js";
-import { wipe } from "./search/search.js";
+import "./search/search.js";
 import { openAccount } from "./settings/accounts.js";
 import { renderAccount } from "./settings/accountview.js";
 import { settings } from "./settings/settings.js";
@@ -83,27 +83,6 @@ Object.assign(page, {
   loadState,
 });
 
-export async function applyLang() {
-  await setLang(app.state.prefs.lang);
-  $("#q").placeholder = tr("search");
-  $("#q").setAttribute("aria-label", tr("search"));
-  wipe.setAttribute("aria-label", tr("search-clear"));
-  wipe.dataset.tip = tr("search-clear");
-  for (const [id, text] of [
-    ["side", "nav-mail"],
-    ["list", "list"],
-    ["read", "mail"],
-    ["split", "split"],
-    ["draft", "draft"],
-    ["cut", "cut"],
-  ])
-    $("#" + id).setAttribute("aria-label", tr(text));
-  page.placeHint.step = "";
-  split.dataset.tip = tr("split-tip");
-  cut.dataset.tip = tr("cut-tip");
-  app.addForm = null;
-  $("#read").dataset.stamp = $("#draft").dataset.stamp = "";
-}
 // Every action tells in the top bar how far it is.
 setInterval(async () => {
   if (app.busy && !app.scanning)
@@ -153,8 +132,6 @@ addEventListener("hashchange", (event) => {
   if (app.state) showPage();
 }); // the first load shows the right page itself
 $("#find").prepend(icon("search"));
-wipe.addEventListener("pointerdown", (event) => event.preventDefault());
-$("#find").append(wipe, el("kbd", { class: "slash", "aria-hidden": "true" }, "/"));
 $("#list").replaceChildren(skeleton());
 await start();
 try {

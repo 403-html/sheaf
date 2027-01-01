@@ -55,7 +55,9 @@ func openPage(t *testing.T) *pageTest {
 	}
 	page := &pageTest{t: t, mails: mails}
 	page.desk = &Desk{Open: func(address string) { page.opened = append(page.opened, address) }}
-	server, err := New(app.New(storage, secrets{}, true), 0, "secret", true, page.desk)
+	engine := app.New(storage, secrets{}, true)
+	engine.KeepSites("", "shop.example") // the switch is off at the start
+	server, err := New(engine, 0, "secret", true, page.desk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +260,26 @@ func TestCalls(t *testing.T) {
 	if text == "" || !strings.Contains(header.Get("Content-Disposition"), ".sheaf") {
 		t.Error("no export", header)
 	}
+}
+
+// A link to a dangerous website closes a mail that looks fine.
+func TestMailWithDangerousSiteIsClosed(t *testing.T) {
+	page := openPage(t)
+	page.login("")
+	mail := fmt.Sprintf("/api/mail/%d", page.ids()["Your bill"])
+	hasLinks := func() bool {
+		_, text, header := page.ask("GET", mail+"/html", nil)
+		return strings.Contains(text, "/go?") || strings.Contains(header.Get("Content-Security-Policy"), "allow-popups")
+	}
+	if !hasLinks() {
+		t.Error("no links before the switch is on")
+	}
+	page.want("POST", "/api/sites", map[string]any{"On": true}, 200, `"count":1`)
+	if hasLinks() {
+		t.Error("the links still work")
+	}
+	page.want("GET", mail, nil, 200, `"host":"shop.example"`)
+	page.want("GET", mail+"/file/0", nil, 403, "not available")
 }
 
 // A suspicious mail gives no file, no print, no links and no pictures of other servers.

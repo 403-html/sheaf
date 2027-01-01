@@ -7,7 +7,7 @@ import { app, page } from "../static/core/state.js";
 import { renderMaker } from "../static/rules/maker.js";
 import { newRule } from "../static/rules/newrule.js";
 import { rules } from "../static/rules/rules.js";
-import { button, group, start } from "./mails.js";
+import { builtin, button, group, start } from "./mails.js";
 import { server } from "./setup.js";
 
 const list = document.querySelector("#list");
@@ -23,7 +23,6 @@ const type = (input, text) => {
 };
 const patternRule = { id: 1, account: 0, sender: "news@shop.example", pattern: "order *", action: "archive" };
 const sweep = { id: 2, account: 0, field: "domain", value: "prize.example", pattern: "**" };
-const builtin = (name, more) => ({ name, off: false, auto: false, also: [], except: [], terms: {}, ...more });
 let built = "";
 let sent = [];
 

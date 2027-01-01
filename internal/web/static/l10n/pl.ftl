@@ -43,6 +43,7 @@ show-more = Pokaż więcej
 shown = { NUM($n) } z { NUM($total) }
 loading = Wczytywanie
 nav-mail = Poczta
+nav-tools = Narzędzia
 list = Lista
 mail = Wiadomość
 close = Zamknij
