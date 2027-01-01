@@ -57,7 +57,7 @@ export const seeking = () => {
 };
 export const hits = () =>
   app.state.rows
-    .filter((row) => app.mails.keys?.[row.key] && sum(row.counts))
+    .filter((row) => row.key in (app.mails.keys ?? {}) && sum(row.counts))
     .sort((first, second) => app.mails.keys[first.key] - app.mails.keys[second.key]);
 export const glow = (text) => (app.query ? lit(text, [...wordsOf(app.query), ...(app.mails.lit ?? [])]) : text);
 export const looking = () =>
