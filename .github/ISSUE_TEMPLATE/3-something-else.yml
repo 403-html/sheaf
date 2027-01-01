@@ -1,0 +1,14 @@
+name: Something else
+description: An idea, a question, or anything that does not fit above
+body:
+  - type: textarea
+    id: text
+    attributes:
+      label: What is on your mind?
+      placeholder: |
+        An idea, a question, or anything else. For an idea, also say what is hard or slow now.
+
+        This page is public. Do not put real mail, addresses or passwords in it.
+        Broken things and wrong groups come first, so this can take longer.
+    validations:
+      required: true
