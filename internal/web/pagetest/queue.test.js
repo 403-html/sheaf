@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 
 import { flagsOf } from "../static/core/marks.js";
 import { stepsOf } from "../static/core/queue.js";

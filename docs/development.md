@@ -18,6 +18,12 @@ e2e/run basics find                     # only these page tests
 
 Before the first page test: `cd e2e && npm install && npx playwright install chromium`.
 
+## Page tests without a browser window
+
+`npm test` runs the tests in `internal/web/pagetest` with [Vitest](https://vitest.dev). They open the real `index.html` in happy-dom, and only the server is not real: a test says what it answers. `npx vitest` stays open and runs the tests again when you save a file.
+
+There is no layout: a test that needs a size or a position, or a whole journey of the user, goes to `e2e`.
+
 ## Mutation tests
 
 `tools/mutants.mjs` puts small mistakes in the lines that you changed since `origin/main`, and runs the tests. If all tests pass with a mistake, they do not check that line well. GitHub runs it for each commit of a pull request. A new commit stops the old run.
