@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/403-html/sheaf/internal/mailbox"
 	"github.com/403-html/sheaf/internal/store"
 )
 
@@ -12,7 +13,7 @@ const pageOf = 100 // mails on one page of a folder
 // Place reads one page of the same folder of all accounts, for example Sent. "from" says
 // how many mails of each account the page already has. Account 0 means all.
 func (a *App) Place(role string, acct int64, query string, from map[int64]int) (*Page, error) {
-	if !slices.Contains([]string{"sent", "drafts", "archive", "trash"}, role) {
+	if !slices.Contains([]string{mailbox.RoleSent, mailbox.RoleDrafts, mailbox.RoleArchive, mailbox.RoleTrash}, role) {
 		return nil, errFolder
 	}
 	accounts, err := a.st.Accounts()

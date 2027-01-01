@@ -184,7 +184,7 @@ func (a *App) plan(request Import, bundle Bundle) (*ImportView, []func() error, 
 		} else {
 			view.Rules++
 		}
-		if wanted.Action == "spam" {
+		if wanted.Action == store.DoSpam {
 			view.Spam++
 		}
 		rules = append(rules, wanted)
@@ -199,7 +199,7 @@ func (a *App) plan(request Import, bundle Bundle) (*ImportView, []func() error, 
 	for _, sweep := range bundle.Deletes {
 		id, here := ids[sweep.Only]
 		sender := sweep.Value
-		if sweep.Field == "domain" {
+		if sweep.Field == byDomain {
 			sender = "x@" + sweep.Value
 		}
 		wanted, err := SweepDraft{Field: sweep.Field, Sender: sender, Name: sweep.Value, Pattern: sweep.Pattern, Account: id}.sweep()
@@ -276,7 +276,7 @@ func (a *App) planGroups(add bool, bundle Bundle, policy classify.Policy, view *
 		if err := fresh.Check(to); err != nil {
 			return nil, err
 		}
-		if to == "Suspicious" {
+		if to == classify.NameSuspicious {
 			for _, entry := range fresh.Except {
 				if !slices.Contains(old.Except, entry) {
 					view.Safe = append(view.Safe, entry)
@@ -328,10 +328,10 @@ func goodRule(rule store.Rule, own []string) bool {
 	if rule.Pattern != pattern.Others && pattern.Valid(strings.Fields(rule.Pattern)) != nil {
 		return false
 	}
-	if rule.Action == "spam" && rule.Pattern == pattern.Rest && slices.ContainsFunc(own, func(address string) bool { return strings.EqualFold(address, rule.Sender) }) {
+	if rule.Action == store.DoSpam && rule.Pattern == pattern.Rest && slices.ContainsFunc(own, func(address string) bool { return strings.EqualFold(address, rule.Sender) }) {
 		return false
 	}
 	days, timed := waits(rule.Action)
 	group, sorts := strings.CutPrefix(rule.Action, toGroup)
-	return rule.Action == "keep" || rule.Action == "spam" || timed && days <= maxDays || sorts && rule.Account == 0 && group != "" && group != "Starred" && group != "Suspicious"
+	return rule.Action == store.DoKeep || rule.Action == store.DoSpam || timed && days <= maxDays || sorts && rule.Account == 0 && group != "" && group != classify.NameStarred && group != classify.NameSuspicious
 }

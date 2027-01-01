@@ -9,6 +9,11 @@ import (
 	xhtml "golang.org/x/net/html"
 )
 
+const (
+	bold    = "**"
+	maxHead = 3 // the page shows three sizes of a heading
+)
+
 // Rich makes HTML from the small Markdown of the editor. used is false if the
 // text has no formatting, and then a plain mail is enough. Quotes do not count.
 func Rich(text string) (out string, used bool) {
@@ -123,7 +128,7 @@ func inline(text string) (out string, used bool) {
 		if strings.HasPrefix(rest, "**") && !space(rest[2:]) {
 			if end := closing(rest[2:], "**"); end > 0 {
 				wrap("strong", rest[2:2+end])
-				i += end + 4
+				i += end + 2*len(bold)
 				continue
 			}
 		} else if rest[0] == '*' && !word && !space(rest[1:]) {
@@ -180,7 +185,7 @@ func closing(text, mark string) int {
 			if end <= 0 {
 				return -1
 			}
-			index += end + 3
+			index += end + 2*len(bold) - 1
 			continue
 		}
 		if !strings.HasPrefix(text[index:], mark) || strings.ContainsAny(text[index-1:index], " \t") {
@@ -350,7 +355,7 @@ func (r *reader) read(node *xhtml.Node, state mood) string {
 	switch {
 	case head:
 		if text := strings.TrimSpace(spaces.ReplaceAllString(content, " ")); text != "" {
-			return para + strings.Repeat("#", min(3, int(node.Data[1]-'0'))) + " " + text + para
+			return para + strings.Repeat("#", min(maxHead, int(node.Data[1]-'0'))) + " " + text + para
 		}
 		return para
 	case node.Data == "a":

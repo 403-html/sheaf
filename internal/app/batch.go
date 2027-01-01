@@ -38,6 +38,8 @@ type Forget struct {
 	}
 }
 
+const doRule = "rule" // the Do of a step that makes a rule
+
 const maxSteps = 500
 
 // batch collects the accounts to read again after the last step.
@@ -143,14 +145,14 @@ func (a *App) Batch(steps []Step) ([]*Result, error) {
 func together(steps []Step) int {
 	step := steps[0]
 	to, moves := target(step.Action)
-	if step.Do != "rule" && !(step.Do == "decide" && moves) {
+	if step.Do != doRule && !(step.Do == "decide" && moves) {
 		return 1
 	}
 	seen := map[string]bool{}
 	for i, next := range steps {
 		dest, ok := target(next.Action)
 		key := next.Key
-		if next.Do == "rule" {
+		if next.Do == doRule {
 			key = next.Rule.Sender + "\n" + next.Rule.Pattern
 		}
 		if next.Do != step.Do || step.Do == "decide" && (!ok || dest != to) || seen[key] {
@@ -166,7 +168,7 @@ func (a *App) steps(steps []Step) ([]*Result, []error) {
 		result, err := a.step(steps[0])
 		return []*Result{result}, []error{err}
 	}
-	if steps[0].Do == "rule" {
+	if steps[0].Do == doRule {
 		rules := make([]Timed, len(steps))
 		for i, step := range steps {
 			rules[i] = step.Rule
@@ -181,17 +183,17 @@ func (a *App) steps(steps []Step) ([]*Result, []error) {
 
 func (a *App) step(step Step) (*Result, error) {
 	switch step.Do {
-	case "archive":
+	case store.DoArchive:
 		return a.moveSelected(step.IDs, store.ToArchive)
 	case "delete":
 		return a.moveSelected(step.IDs, store.ToTrash)
-	case "spam":
+	case store.DoSpam:
 		return a.moveSelected(step.IDs, store.ToSpam)
 	case "toinbox":
 		return a.toInbox(step.IDs)
 	case "decide":
 		return a.decide(Request{Key: step.Key, Account: step.Account, Action: step.Action}, max(step.Seen, 0))
-	case "rule":
+	case doRule:
 		return a.makeTimed(step.Rule)
 	case "group":
 		return nil, a.setPatternGroup(step.Sender, step.Pattern, step.To)

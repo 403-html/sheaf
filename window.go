@@ -20,6 +20,14 @@ import (
 	"github.com/403-html/sheaf/internal/web"
 )
 
+const (
+	maxBundle = 3e6 // bytes, the same as in transfer.js
+	leastWide = 480
+	leastHigh = 360
+	blinks    = 12
+	blinkTime = 800 * time.Millisecond
+)
+
 //go:embed desktop/icon.png
 var iconPNG []byte
 
@@ -39,7 +47,7 @@ func readGiven(name string) string {
 	if name == "" {
 		return ""
 	}
-	if info, err := os.Stat(name); err != nil || !info.Mode().IsRegular() || info.Size() > 3e6 {
+	if info, err := os.Stat(name); err != nil || !info.Mode().IsRegular() || info.Size() > maxBundle {
 		return "-"
 	}
 	data, err := os.ReadFile(name)
@@ -117,8 +125,8 @@ func newWindow(storage *store.Store, desk *web.Desk, dir string, demo, hidden bo
 		title := fmt.Sprintf("(%d) %s", count, appTitle)
 		win.SetTitle(title)
 		go func() {
-			for i := range 12 {
-				time.Sleep(800 * time.Millisecond)
+			for i := range blinks {
+				time.Sleep(blinkTime)
 				if round.Load() != mine {
 					return
 				}
@@ -150,8 +158,8 @@ func newWindow(storage *store.Store, desk *web.Desk, dir string, demo, hidden bo
 		if given != "" {
 			start += transferPage
 		}
-		window := application.WebviewWindowOptions{Name: "main", Title: appTitle, URL: start, Width: max(wide, 480), Height: max(high, 360), MinWidth: 480, MinHeight: 360,
-			Hidden: hidden, ZoomControlEnabled: true, BackgroundColour: application.NewRGB(27, 28, 29)}
+		window := application.WebviewWindowOptions{Name: "main", Title: appTitle, URL: start, Width: max(wide, leastWide), Height: max(high, leastHigh), MinWidth: leastWide, MinHeight: leastHigh,
+			Hidden: hidden, ZoomControlEnabled: true, BackgroundColour: application.NewRGB(27, 28, 29)} //nolint:mnd // the background color of the page
 		window.Linux.Icon = iconPNG
 		if full != "" {
 			window.StartState = application.WindowStateMaximised

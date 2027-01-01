@@ -25,7 +25,7 @@ func wholeFolder(session *mailbox.Session, acct int64, name string) (todo job, i
 		return todo, nil, err
 	}
 	todo = job{title: name, all: true}
-	for chunk := range slices.Chunk(box.UIDs, 200) {
+	for chunk := range slices.Chunk(box.UIDs, headerStep) {
 		msgs, err := session.Headers(box, chunk)
 		if err != nil {
 			return todo, nil, err

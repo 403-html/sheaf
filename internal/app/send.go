@@ -22,6 +22,14 @@ import (
 	"github.com/403-html/sheaf/internal/store"
 )
 
+const (
+	portIMAP       = 993
+	portSMTPS      = 465
+	portSubmission = 587
+	maxName        = 30
+	webTime        = 20 * time.Second // for an unsubscribe request
+)
+
 // ---- other folders ----
 
 // live holds the mails of other folders that are on screen.
@@ -98,15 +106,15 @@ func (a *App) saveFolders(account store.Account, session *mailbox.Session, spam,
 	list := []store.Folder{}
 	for _, role := range roles {
 		folder := store.Folder{Name: role.Name, Role: role.Role, Local: slices.Contains(filed, role.Name)}
-		if folder.Role == "spam" {
+		if folder.Role == mailbox.RoleSpam {
 			folder.Role = ""
 		}
 		if folder.Name == account.Archive {
-			folder.Role = "archive"
+			folder.Role = mailbox.RoleArchive
 		}
 		for _, file := range spam {
 			if file == folder.Name {
-				folder.Role = "spam"
+				folder.Role = mailbox.RoleSpam
 			}
 		}
 		list = append(list, folder)
@@ -149,12 +157,12 @@ func (a *App) Folder(acct int64, name, query string, offset int) (*Page, error) 
 
 func (a *App) liveItem(all *index, account store.Account, role string, msg *classify.Msg) *Item {
 	msg.Kind, msg.Account = account.Kind, account.ID
-	item := &Item{Account: account.ID, Group: Other, Name: msg.FromName, Addr: msg.FromAddr, Real: msg.Hidden(), Subject: msg.Subject, Date: msg.Date, Seen: msg.Seen, Flagged: msg.Flagged, Mine: role == "sent", msg: msg}
-	if role == "sent" || role == "drafts" {
+	item := &Item{Account: account.ID, Group: Other, Name: msg.FromName, Addr: msg.FromAddr, Real: msg.Hidden(), Subject: msg.Subject, Date: msg.Date, Seen: msg.Seen, Flagged: msg.Flagged, Mine: role == mailbox.RoleSent, msg: msg}
+	if role == mailbox.RoleSent || role == mailbox.RoleDrafts {
 		item.Name = msg.To
 	} else {
 		item.Warn = strings.Join(all.known.Suspicious(msg), ". ")
-		if role == "spam" && item.Warn == "" {
+		if role == mailbox.RoleSpam && item.Warn == "" {
 			item.Warn = "This mail is in a spam folder"
 		}
 		if item.Warn == "" {
@@ -170,20 +178,20 @@ func (a *App) liveItem(all *index, account store.Account, role string, msg *clas
 func guessSMTP(imap string) (host string, port int, security string) {
 	switch imap {
 	case "imap.gmx.net":
-		return "mail.gmx.net", 465, "tls"
+		return "mail.gmx.net", portSMTPS, mailbox.TLS
 	case "imap.gmx.com":
-		return "mail.gmx.com", 465, "tls"
+		return "mail.gmx.com", portSMTPS, mailbox.TLS
 	case "imap.mail.me.com":
-		return "smtp.mail.me.com", 587, "starttls"
+		return "smtp.mail.me.com", portSubmission, mailbox.StartTLS
 	case "imap.web.de":
-		return "smtp.web.de", 587, "starttls"
+		return "smtp.web.de", portSubmission, mailbox.StartTLS
 	case "secureimap.t-online.de":
-		return "securesmtp.t-online.de", 465, "tls"
+		return "securesmtp.t-online.de", portSMTPS, mailbox.TLS
 	}
 	if rest, ok := strings.CutPrefix(imap, "imap."); ok {
-		return "smtp." + rest, 465, "tls"
+		return "smtp." + rest, portSMTPS, mailbox.TLS
 	}
-	return imap, 465, "tls" // many servers use one name for both
+	return imap, portSMTPS, mailbox.TLS // many servers use one name for both
 }
 
 // sending fills the gaps for accounts from older versions.
@@ -207,7 +215,7 @@ func (a *App) RenameAccount(id int64, name string) error {
 	if name == "" {
 		return errors.New("Enter a name")
 	}
-	if len([]rune(name)) > 30 {
+	if len([]rune(name)) > maxName {
 		return errors.New("Use a name with at most 30 characters")
 	}
 	return a.st.RenameAccount(id, name)
@@ -219,7 +227,7 @@ func (a *App) SetSending(account store.Account) error {
 	if _, err := mail.ParseAddress(account.FromAddr); err != nil {
 		return errors.New("Your address is not valid")
 	}
-	if account.SMTPHost == "" || strings.ContainsAny(account.SMTPHost, "/: \t") || account.SMTPPort < 1 || account.SMTPPort > 65535 || account.SMTPSecurity != "tls" && account.SMTPSecurity != "starttls" {
+	if account.SMTPHost == "" || strings.ContainsAny(account.SMTPHost, "/: \t") || account.SMTPPort < 1 || account.SMTPPort > 65535 || account.SMTPSecurity != mailbox.TLS && account.SMTPSecurity != mailbox.StartTLS {
 		return errors.New("The SMTP server is not valid")
 	}
 	return a.st.SetSending(account)
@@ -288,7 +296,7 @@ func (a *App) compose(source Draft, draft bool) (account store.Account, built *m
 		if err != nil {
 			return account, nil, nil, err
 		}
-		if item.Account != account.ID || folderOf(item) != roleFolder(account, "drafts") {
+		if item.Account != account.ID || folderOf(item) != roleFolder(account, mailbox.RoleDrafts) {
 			return account, nil, nil, errors.New("This mail is not a draft")
 		}
 		old, built.InReplyTo, built.References = item, body.InReplyTo, body.References
@@ -360,7 +368,7 @@ func (a *App) SaveDraft(draft Draft) (*Sent, error) {
 	if err != nil {
 		return nil, err
 	}
-	folder := roleFolder(account, "drafts")
+	folder := roleFolder(account, mailbox.RoleDrafts)
 	if folder == "" {
 		return nil, errors.New("This account has no drafts folder")
 	}
@@ -406,7 +414,7 @@ func (a *App) DropDraft(id int64) error {
 	if err != nil {
 		return err
 	}
-	if folderOf(item) != roleFolder(account, "drafts") {
+	if folderOf(item) != roleFolder(account, mailbox.RoleDrafts) {
 		return errors.New("This mail is not a draft")
 	}
 	return a.drop(item)
@@ -441,7 +449,7 @@ func (a *App) send(account store.Account, mail *mailbox.Mail) (*Sent, error) {
 		return nil, fmt.Errorf("Not sent: %w", err)
 	}
 	// From here the mail is out. A failure must not look like "not sent".
-	folder := roleFolder(account, "sent")
+	folder := roleFolder(account, mailbox.RoleSent)
 	a.reader.mu.Lock()
 	defer a.reader.mu.Unlock()
 	saved := false
@@ -733,7 +741,7 @@ func oneClick(target string, local bool) error {
 		return fmt.Errorf("Unsubscribe failed: %w", err)
 	}
 	res.Body.Close()
-	if res.StatusCode >= 300 {
+	if res.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("Unsubscribe failed: the server said %s", res.Status)
 	}
 	return nil
@@ -750,7 +758,7 @@ func publicClient(local bool) *http.Client {
 		return nil
 	}}
 	transport := &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 10 * time.Second, DisableKeepAlives: true}
-	return &http.Client{Timeout: 20 * time.Second, Transport: transport}
+	return &http.Client{Timeout: webTime, Transport: transport}
 }
 
 func public(address net.IP) bool {

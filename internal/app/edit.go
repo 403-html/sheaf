@@ -52,7 +52,7 @@ func (a *App) edited(edit RuleEdit) (rule store.Rule, err error) {
 			return rule, err
 		}
 		edit.Account = 0
-	case edit.Action != "keep" && edit.Action != "spam":
+	case edit.Action != store.DoKeep && edit.Action != store.DoSpam:
 		return rule, errors.New("Unknown action")
 	}
 	if edit.Account != 0 {
@@ -71,7 +71,7 @@ func (a *App) edited(edit RuleEdit) (rule store.Rule, err error) {
 		}
 	}
 	rule.Pattern = strings.Join(words, " ")
-	if rule.Action == "spam" && rule.Pattern == pattern.Rest {
+	if rule.Action == store.DoSpam && rule.Pattern == pattern.Rest {
 		accounts, err := a.st.Accounts()
 		if err != nil {
 			return rule, err
@@ -168,14 +168,14 @@ func (a *App) saveRule(rule store.Rule) (*Result, error) {
 // machine treats a sender as automated, because patterns only work on such mail.
 func machine(sender string, msgs []*classify.Msg, policy classify.Policy) (classify.Policy, []store.Mark) {
 	policy = maps.Clone(policy)
-	if builtin := policy["People"]; slices.Contains(builtin.Also, sender) {
+	if builtin := policy[classify.NamePeople]; slices.Contains(builtin.Also, sender) {
 		builtin.Also = slices.DeleteFunc(slices.Clone(builtin.Also), func(entry string) bool { return entry == sender })
-		policy["People"] = builtin
+		policy[classify.NamePeople] = builtin
 	}
 	var marks []store.Mark
 	for _, msg := range msgs {
 		if msg.FromAddr == sender && policy.Person(msg, false) {
-			marks = append(marks, store.Mark{Kind: msg.Kind, Sender: sender, Mark: "automated"})
+			marks = append(marks, store.Mark{Kind: msg.Kind, Sender: sender, Mark: store.MarkAutomated})
 		}
 	}
 	return policy, marks
@@ -183,8 +183,8 @@ func machine(sender string, msgs []*classify.Msg, policy classify.Policy) (class
 
 func (a *App) automate(sender string, msgs []*classify.Msg, old classify.Policy) error {
 	policy, marks := machine(sender, msgs, old)
-	if len(policy["People"].Also) != len(old["People"].Also) {
-		if err := a.st.SetBuiltin("People", policy["People"]); err != nil {
+	if len(policy[classify.NamePeople].Also) != len(old[classify.NamePeople].Also) {
+		if err := a.st.SetBuiltin(classify.NamePeople, policy[classify.NamePeople]); err != nil {
 			return err
 		}
 	}
@@ -220,7 +220,7 @@ func (a *App) SwapRule(swap Swap) (*Result, error) {
 		}
 		save = func() (*Result, error) { return a.makeSweep(sweep) }
 	case swap.Word != "":
-		if swap.Group != "Suspicious" {
+		if swap.Group != classify.NameSuspicious {
 			if err := a.checkGroup(swap.Group); err != nil {
 				return nil, err
 			}

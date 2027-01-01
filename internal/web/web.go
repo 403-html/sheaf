@@ -27,6 +27,14 @@ import (
 	"github.com/403-html/sheaf/internal/store"
 )
 
+const (
+	year       = 365 * 24 * 3600 // seconds
+	maxPage    = 10_000          // mails in one answer
+	maxDraft   = 32 << 20        // with its files, which are larger inside of a mail
+	maxRequest = 4 << 20
+	milli      = 1000
+)
+
 //go:embed static
 var static embed.FS
 
@@ -62,9 +70,9 @@ func New(engine *app.App, port int, token string, demo bool, desk *Desk) (*Serve
 			return
 		}
 		if text := r.URL.Query().Get("t"); r.Method == "GET" && r.URL.Path == "/" && same(text, token) {
-			http.SetCookie(w, &http.Cookie{Name: cookie, Value: token, Path: "/", MaxAge: 365 * 24 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.SetCookie(w, &http.Cookie{Name: cookie, Value: token, Path: "/", MaxAge: year, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			if r.URL.Query().Has("window") {
-				http.SetCookie(w, &http.Cookie{Name: windowCookie, Value: "1", Path: "/", MaxAge: 365 * 24 * 3600, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+				http.SetCookie(w, &http.Cookie{Name: windowCookie, Value: "1", Path: "/", MaxAge: year, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			}
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
@@ -135,7 +143,7 @@ func routes(engine *app.App, demo bool, desk *Desk, sign signer) *http.ServeMux 
 		values := r.URL.Query()
 		number := func(key string) int { value, _ := strconv.Atoi(values.Get(key)); return max(value, 0) }
 		return app.Filter{Account: int64(number("account")), Group: number("group"), Key: values.Get("key"), Folder: values.Get("folder"), Query: values.Get("q"),
-			Unread: values.Has("unread"), Starred: values.Has("starred"), Near: values.Has("near"), Offset: number("offset"), Limit: min(number("limit"), 10000), Sort: values.Get("sort"), Asc: values.Has("asc")}
+			Unread: values.Has("unread"), Starred: values.Has("starred"), Near: values.Has("near"), Offset: number("offset"), Limit: min(number("limit"), maxPage), Sort: values.Get("sort"), Asc: values.Has("asc")}
 	}
 	mux.HandleFunc("GET /api/mails", func(w http.ResponseWriter, r *http.Request) { found, err := engine.List(view(r)); reply(w, found, err) })
 	mux.HandleFunc("GET /api/inside", func(w http.ResponseWriter, r *http.Request) {
@@ -487,7 +495,7 @@ func printPage(w http.ResponseWriter, item *app.Item, body *mailbox.Body, lang s
 	}
 	fmt.Fprintf(w, `<!doctype html><title>%s</title><style>:root{color-scheme:light;background:#fff}body{margin:20px;font:14px/1.5 system-ui,sans-serif;color:#1b1d22;overflow-wrap:anywhere}img{max-width:100%%;height:auto}.sheaf-head{border-bottom:1px solid #bbb;margin-bottom:16px;padding-bottom:12px}.sheaf-head h1{font-size:20px;margin:0 0 8px}.sheaf-text{white-space:pre-wrap}</style>`+
 		`<script nonce="%s">addEventListener("load",()=>{const t=document.querySelector("time");try{t.textContent=new Date(%d).toLocaleString(%q||undefined,{dateStyle:"full",timeStyle:"short"})}catch{}print()})</script>`+
-		`<div class="sheaf-head"><h1>%s</h1><div>%s</div>`, escape(item.Subject), key, item.Date*1000, plainLang(lang), escape(item.Subject), escape(from))
+		`<div class="sheaf-head"><h1>%s</h1><div>%s</div>`, escape(item.Subject), key, item.Date*milli, plainLang(lang), escape(item.Subject), escape(from))
 	for _, content := range []struct {
 		sign string
 		list []string
@@ -523,7 +531,7 @@ func plainLang(text string) string {
 // written takes a mail with files: one JSON part "mail", then the files.
 func written[T any](mux *http.ServeMux, path string, work func(app.Draft) (T, error)) {
 	mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
+		r.Body = http.MaxBytesReader(w, r.Body, maxDraft)
 		draft := app.Draft{}
 		parts, err := r.MultipartReader()
 		for err == nil {
@@ -559,7 +567,7 @@ func written[T any](mux *http.ServeMux, path string, work func(app.Draft) (T, er
 func post[T any](mux *http.ServeMux, path string, work func(T) (any, error)) {
 	mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
 		var request T
-		if !decode(w, r, 4<<20, &request) {
+		if !decode(w, r, maxRequest, &request) {
 			return
 		}
 		value, err := work(request)

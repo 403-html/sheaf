@@ -19,6 +19,12 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/updater"
 )
 
+const (
+	checkTime = 30 * time.Second
+	loadTime  = 30 * time.Minute
+	maxList   = 1 << 20
+)
+
 // Home is the release page. PubKey is public. It belongs to the private key that signs each release.
 const (
 	Home     = "https://github.com/403-html/sheaf/releases"
@@ -81,7 +87,7 @@ func Newer(first, second string) bool {
 
 func parts(value string) (numbers [3]int, ok bool) {
 	pieces := strings.Split(value, ".")
-	if len(pieces) != 3 {
+	if len(pieces) != len(numbers) {
 		return numbers, false
 	}
 	for i, text := range pieces {
@@ -110,7 +116,7 @@ func (s Source) ask(ctx context.Context, url string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	if res.StatusCode != 200 {
+	if res.StatusCode != http.StatusOK {
 		res.Body.Close()
 		return nil, fmt.Errorf("status %d", res.StatusCode)
 	}
@@ -118,14 +124,14 @@ func (s Source) ask(ctx context.Context, url string) (io.ReadCloser, error) {
 }
 
 func (s Source) Check(ctx context.Context, request updater.CheckRequest) (*updater.Release, error) {
-	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
+	ctx, stop := context.WithTimeout(ctx, checkTime)
 	defer stop()
 	reader, err := s.ask(ctx, s.Home+"/latest/download/"+ListName)
 	if err != nil {
 		return nil, err
 	}
 	defer reader.Close()
-	text, err := io.ReadAll(io.LimitReader(reader, 1<<20))
+	text, err := io.ReadAll(io.LimitReader(reader, maxList))
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +152,7 @@ func (s Source) Check(ctx context.Context, request updater.CheckRequest) (*updat
 }
 
 func (s Source) Download(ctx context.Context, rel *updater.Release, to io.Writer, onProgress func(written, total int64)) error {
-	ctx, stop := context.WithTimeout(ctx, 30*time.Minute)
+	ctx, stop := context.WithTimeout(ctx, loadTime)
 	defer stop()
 	reader, err := s.ask(ctx, s.Home+"/download/v"+rel.Version+"/"+rel.Artifact.Filename)
 	if err != nil {

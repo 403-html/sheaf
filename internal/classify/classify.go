@@ -98,7 +98,7 @@ type rule struct {
 }
 
 var protected = []rule{
-	{"Security", nil, regexp.MustCompile(`(password|passwor|passcode|kennwort|hasł|(verification|login|log-in|security|access|recovery|confirmation|sign-in|one-time) ?codes?|\botp\b|\b2fa\b|\bmfa\b|two-factor|zwei-faktor|one-time|new (sign-?in|login|device)|sign-?in attempt|log-?in attempt|unusual (activity|sign)|verify your|confirm your (e-?mail|account|identity)|ssh key|access token|magic link|(anmelde|bestätigungs|sicherheits|zugangs)-?code|neue anmeldung|neues gerät|kod (weryfik|logow|dostęp|bezpiecz|potwierdz|zabezpiecz)|nowe logowanie|now(e|ego|ym) urządzeni|(wykryto|nowe) logowani|(zalogowano|zalogowania) się|\b\d{4,8}\b[^\d]{0,20}\b(code|kod)\b|\b(code|kod)\b[^\d]{0,20}\b\d{4,8}\b)`), nil},
+	{NameSecurity, nil, regexp.MustCompile(`(password|passwor|passcode|kennwort|hasł|(verification|login|log-in|security|access|recovery|confirmation|sign-in|one-time) ?codes?|\botp\b|\b2fa\b|\bmfa\b|two-factor|zwei-faktor|one-time|new (sign-?in|login|device)|sign-?in attempt|log-?in attempt|unusual (activity|sign)|verify your|confirm your (e-?mail|account|identity)|ssh key|access token|magic link|(anmelde|bestätigungs|sicherheits|zugangs)-?code|neue anmeldung|neues gerät|kod (weryfik|logow|dostęp|bezpiecz|potwierdz|zabezpiecz)|nowe logowanie|now(e|ego|ym) urządzeni|(wykryto|nowe) logowani|(zalogowano|zalogowania) się|\b\d{4,8}\b[^\d]{0,20}\b(code|kod)\b|\b(code|kod)\b[^\d]{0,20}\b\d{4,8}\b)`), nil},
 	{"HR", regexp.MustCompile(`^(personio|workday|myworkday|bamboohr|hibob|gusto|deel|adp|datev|greenhouse|lever|smartrecruiters|teamtailor|recruitee|workable|workablemail|talentlyft|recruitify|recruitis|hrlink|manatal|enboarder|rexx-recruitment|kenjo|factorialhr|ashbyhq|jobvite|icims|breezy|traffit|erecruiter|elevato|successfactors)\b|^(hiring|careers?|recruiting|recruitment)\.`),
 		regexp.MustCompile(`(\bpay ?slips?\b|payroll|\bsalary\b|employment contract|performance review|parental leave|sick leave|human resources|gehalt|lohnabrechnung|entgeltabrechnung|arbeitsvertrag|krankmeldung|elternzeit|wynagrodzeni|umowa o prac|umowę o prac|\bkadry\b|zwolnieni[ea] lekarski|(your|job) application (to|for|at|with)|received your application|application (received|submitted)|thank you for (applying|your application)|applying (to|for|at)\b|(otrzymania|przesłanie) aplikacji|zgłoszeni\S* na stanowisko|(job|phone|technical) interview|interview (invitation|with)|\bjob offer\b|\btimesheets?\b|b2b contract|\bbewerbung|vorstellungsgespräch|arbeitszeugnis|umow[aęy] (zleceni|o dzieło|b2b)|rozmow\S* (kwalifikacyjn|rekrutacyjn)|\brekrutacj|kandydatur|aplikacj\S* na stanowisko|świadectw\S* pracy|wnios\S* (o urlop|urlopow))`),
 		regexp.MustCompile(`(^|[._+-])(hr|payroll|people|people-?ops|personal|personalabteilung|recruiting|recruitment|careers?|benefits|kadry|place|rekrutacja|lohn)([._+-]|$)`)},
@@ -155,7 +155,7 @@ type Known struct {
 
 // NewKnown learns the usual senders. The last arguments are the own addresses.
 func NewKnown(msgs []*Msg, policy Policy, own ...string) *Known {
-	known := &Known{map[string]map[string]int{}, map[string]map[string]map[string]int{}, policy["Suspicious"], map[string]map[string]int{}, nil, map[string]bool{}}
+	known := &Known{map[string]map[string]int{}, map[string]map[string]map[string]int{}, policy[NameSuspicious], map[string]map[string]int{}, nil, map[string]bool{}}
 	for _, address := range own {
 		if tld := address[strings.LastIndex(address, ".")+1:]; len(tld) == 2 {
 			known.home[strings.ToLower(tld)] = true

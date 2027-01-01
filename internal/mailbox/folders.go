@@ -18,17 +18,30 @@ import (
 	"github.com/403-html/sheaf/internal/classify"
 )
 
-var roleAttr = map[imap.MailboxAttr]string{imap.MailboxAttrSent: "sent", imap.MailboxAttrDrafts: "drafts", imap.MailboxAttrTrash: "trash",
-	imap.MailboxAttrArchive: "archive", imap.MailboxAttrAll: "archive", imap.MailboxAttrJunk: "spam"}
+const (
+	threadMails = 50 // from one folder
+)
+
+// The roles of folders.
+const (
+	RoleSent    = "sent"
+	RoleDrafts  = "drafts"
+	RoleTrash   = "trash"
+	RoleArchive = "archive"
+	RoleSpam    = "spam"
+)
+
+var roleAttr = map[imap.MailboxAttr]string{imap.MailboxAttrSent: RoleSent, imap.MailboxAttrDrafts: RoleDrafts, imap.MailboxAttrTrash: RoleTrash,
+	imap.MailboxAttrArchive: RoleArchive, imap.MailboxAttrAll: RoleArchive, imap.MailboxAttrJunk: RoleSpam}
 
 var roleName = []struct {
 	role string
 	re   *regexp.Regexp
 }{
-	{"sent", regexp.MustCompile(`(?i)^(sent|sent (items|messages|mail)|gesendet.*|wysłane|elementy wysłane|envoyés|enviados|posta inviata|verzonden.*)$`)},
-	{"drafts", regexp.MustCompile(`(?i)^(drafts?|entwürfe|szkice|kopie robocze|brouillons|borradores|bozze|concepten)$`)},
-	{"archive", regexp.MustCompile(`(?i)^(archives?|archiv|archiwum|archivo|archivio|archief|archived)$`)},
-	{"trash", regexp.MustCompile(`(?i)^(trash|bin|deleted( (items|messages))?|papierkorb|gelöscht.*|kosz|elementy usunięte|corbeille|papelera|cestino|prullenbak)$`)},
+	{RoleSent, regexp.MustCompile(`(?i)^(sent|sent (items|messages|mail)|gesendet.*|wysłane|elementy wysłane|envoyés|enviados|posta inviata|verzonden.*)$`)},
+	{RoleDrafts, regexp.MustCompile(`(?i)^(drafts?|entwürfe|szkice|kopie robocze|brouillons|borradores|bozze|concepten)$`)},
+	{RoleArchive, regexp.MustCompile(`(?i)^(archives?|archiv|archiwum|archivo|archivio|archief|archived)$`)},
+	{RoleTrash, regexp.MustCompile(`(?i)^(trash|bin|deleted( (items|messages))?|papierkorb|gelöscht.*|kosz|elementy usunięte|corbeille|papelera|cestino|prullenbak)$`)},
 }
 
 // Role is a folder and its purpose. The server mark wins over the name.
@@ -143,7 +156,7 @@ func (s *Session) TrashFolder() (string, error) {
 		return "", err
 	}
 	for _, role := range roles {
-		if role.Role == "trash" {
+		if role.Role == RoleTrash {
 			return role.Name, nil
 		}
 	}
@@ -164,7 +177,7 @@ func (s *Session) SpamFolder(choice string) (string, error) {
 	}
 	roles, err := s.Roles()
 	for _, role := range roles {
-		if role.Role == "spam" && slices.Contains(names, role.Name) {
+		if role.Role == RoleSpam && slices.Contains(names, role.Name) {
 			return role.Name, err
 		}
 	}
@@ -182,7 +195,7 @@ func (s *Session) Related(folder string, ids []string) ([]*classify.Msg, error) 
 	for _, id := range ids {
 		criteria = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{criteria, byHeader("Message-ID", id)}}}
 	}
-	msgs, _, err := s.matching(folder, &criteria, 0, 50)
+	msgs, _, err := s.matching(folder, &criteria, 0, threadMails)
 	return msgs, err
 }
 

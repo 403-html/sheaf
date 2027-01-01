@@ -8,6 +8,10 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+const (
+	shortestName = 3 // bytes
+)
+
 // Names of roles and systems. They fit an address, but they are not a person.
 var roleWord = regexp.MustCompile(`^(admin|administrator|system|team|support|service|customer|contact|kontakt|careers?|jobs?|hr|recruit\w*|rekrutacja|hiring|program|center|centre|account|accounts|konto|mail|email|info|office|biuro|newsletter|contractors|guardian|noreply|usercenter|store|shop|sklep|faktur\w*|efaktur\w*|payment|billing|daemon|test|user|client|klient\w*|security|serwis|obsluga|web|www|bot|app)$`)
 
@@ -32,7 +36,7 @@ func nameWords(msg *Msg) (out []string, known bool) {
 		if !unicode.Is(unicode.Latin, []rune(word)[0]) {
 			return nil, false
 		}
-		if len(word) >= 3 {
+		if len(word) >= shortestName {
 			out = append(out, word)
 		}
 	}

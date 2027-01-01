@@ -19,16 +19,18 @@ type SweepDraft struct {
 	Typed                                 bool // the user wrote the pattern as text
 }
 
+const byDomain = "domain" // the field of a rule for all senders of one domain
+
 func (d SweepDraft) sweep() (store.Sweep, error) {
 	words := strings.Fields(d.Pattern)
 	sweep := store.Sweep{ID: d.ID, Account: d.Account, Field: d.Field, Pattern: strings.Join(words, " ")}
 	switch d.Field {
-	case "sender", "domain":
+	case "sender", byDomain:
 		// The user can type this address.
 		if sweep.Value = strings.ToLower(strings.TrimSpace(d.Sender)); sweep.Value != "" && !strings.Contains(strings.Trim(sweep.Value, "@"), "@") {
 			return sweep, errors.New("The address is not valid")
 		}
-		if d.Field == "domain" {
+		if d.Field == byDomain {
 			sweep.Value = classify.Domain(sweep.Value)
 		}
 	case "name":
@@ -58,7 +60,7 @@ func sweeps(sweep store.Sweep, row *Row, msg *classify.Msg) bool {
 		if msg.FromAddr != sweep.Value {
 			return false
 		}
-	case "domain":
+	case byDomain:
 		if classify.Domain(msg.FromAddr) != sweep.Value {
 			return false
 		}

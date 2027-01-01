@@ -20,6 +20,13 @@ import (
 )
 
 const (
+	holeMails   = 40 // mails that holes reads
+	maxLocks    = 9
+	maxLockedBy = 4
+	headerStep  = 200 // mails that a scan reads at once
+)
+
+const (
 	Suspicious = iota + 1
 	Protected
 	Patterned
@@ -144,7 +151,7 @@ func (p *Part) add(msg *classify.Msg, first bool) {
 // holes looks at some mails only. That is enough to name the kind.
 func holes(pat string, msgs []*classify.Msg) []pattern.Hole {
 	var subjects []string
-	for _, msg := range msgs[:min(len(msgs), 40)] {
+	for _, msg := range msgs[:min(len(msgs), holeMails)] {
 		subjects = append(subjects, msg.Subject)
 	}
 	return pattern.Holes(strings.Fields(pat), subjects)
@@ -222,8 +229,8 @@ func (r *Row) lock(policy classify.Policy) {
 			r.locked[msg] = true
 			r.Locked++
 			r.Parts[msg.Account].Locked++
-			add(&r.Locks, why, 9)
-			add(&r.LockedBy, policy.BecauseLocked(msg), 4)
+			add(&r.Locks, why, maxLocks)
+			add(&r.LockedBy, policy.BecauseLocked(msg), maxLockedBy)
 		}
 	}
 }
@@ -236,7 +243,7 @@ func (a *App) unlock(row *Row) error {
 	}
 	changed := map[string]bool{}
 	for _, msg := range row.msgs {
-		for why := policy.Locked(msg); why != "" && why != "Security"; why = policy.Locked(msg) {
+		for why := policy.Locked(msg); why != "" && why != classify.NameSecurity; why = policy.Locked(msg) {
 			builtin := policy[why]
 			if slices.Contains(builtin.Except, row.Sender) {
 				break
@@ -259,14 +266,14 @@ func (a *App) unlock(row *Row) error {
 func wide(pat string) bool { return pat == pattern.Rest || pat == pattern.Others }
 
 // bans reports a rule that sends a whole sender to spam.
-func bans(rule store.Rule) bool { return rule.Action == "spam" && rule.Pattern == pattern.Rest }
+func bans(rule store.Rule) bool { return rule.Action == store.DoSpam && rule.Pattern == pattern.Rest }
 
 // Build sorts all mails into rows. The first matching group wins.
 func Build(msgs []*classify.Msg, rules []store.Rule, marks []store.Mark, accounts []store.Account, policy classify.Policy) []*Row {
 	known := classify.NewKnown(msgs, policy, addresses(accounts)...)
 	checked, robot := map[string]bool{}, map[string]bool{}
 	for _, mark := range marks {
-		if mark.Mark == "checked" {
+		if mark.Mark == store.MarkChecked {
 			checked[mark.Kind+"\n"+mark.Sender+"\n"+mark.Reason] = true
 		} else {
 			robot[mark.Kind+"\n"+mark.Sender] = true
@@ -320,7 +327,7 @@ func Build(msgs []*classify.Msg, rules []store.Rule, marks []store.Mark, account
 				continue
 			}
 			group, name := Protected, strings.TrimPrefix(rule.Action, toGroup)
-			if name == "People" {
+			if name == classify.NamePeople {
 				group = People
 			}
 			target := row(group, msg.Kind, msg.FromAddr, rule.Pattern)
@@ -340,7 +347,7 @@ func Build(msgs []*classify.Msg, rules []store.Rule, marks []store.Mark, account
 	}
 	// "Spam always" for a whole sender takes all its mail, but never security mail or a protected group.
 	banned := func(msg *classify.Msg) bool {
-		return policy.Locked(msg) != "Security" && policy.Protected(msg) == "" && slices.ContainsFunc(bySender[msg.FromAddr], func(rule store.Rule) bool {
+		return policy.Locked(msg) != classify.NameSecurity && policy.Protected(msg) == "" && slices.ContainsFunc(bySender[msg.FromAddr], func(rule store.Rule) bool {
 			return bans(rule) && (rule.Account == 0 || rule.Account == msg.Account)
 		}) && !slices.ContainsFunc(bySender[msg.FromAddr], func(rule store.Rule) bool {
 			return !bans(rule) && rule.Pattern != pattern.Others && rule.Pattern != pattern.Rest && pattern.Match(strings.Fields(rule.Pattern), pattern.Parse(msg.Subject))
@@ -370,7 +377,7 @@ func Build(msgs []*classify.Msg, rules []store.Rule, marks []store.Mark, account
 			continue
 		} else if own[strings.ToLower(msg.FromAddr)] && (msg.Folder != "" || (msg.AuthPass || msg.Kept) && policy.Protected(msg) == "") {
 			// In the inbox, such a mail can be a fake, so without a proof it stays in sight there.
-			target := row(People, "sent", msg.FromAddr, "")
+			target := row(People, ownMail, msg.FromAddr, "")
 			target.Mine = true
 			target.add(msg)
 		} else if kind := policy.Protected(msg); kind != "" {
@@ -505,7 +512,7 @@ func Build(msgs []*classify.Msg, rules []store.Rule, marks []store.Mark, account
 func ourSpam(rules []store.Rule, sent map[string]bool) func(*classify.Msg) bool {
 	bySender := map[string][]store.Rule{}
 	for _, rule := range rules {
-		if rule.Action == "spam" {
+		if rule.Action == store.DoSpam {
 			bySender[rule.Sender] = append(bySender[rule.Sender], rule)
 		}
 	}
@@ -751,7 +758,7 @@ func (a *App) AddAccount(account store.Account, password string) (note string, e
 		return "", errors.New("the server name or the port is not valid")
 	case account.Kind != "work" && account.Kind != "private":
 		return "", errors.New("the account type must be work or private")
-	case account.Security != "tls" && account.Security != "starttls" || account.SMTPHost != "" && account.SMTPSecurity != "tls" && account.SMTPSecurity != "starttls":
+	case account.Security != mailbox.TLS && account.Security != mailbox.StartTLS || account.SMTPHost != "" && account.SMTPSecurity != mailbox.TLS && account.SMTPSecurity != mailbox.StartTLS:
 		return "", errors.New("the connection must use TLS or STARTTLS")
 	}
 	if account.Name == "" {
@@ -1088,7 +1095,7 @@ func (a *App) fetch(account store.Account, session *mailbox.Session, table store
 	// The newest mails come first, and the page shows each part at once.
 	slices.SortFunc(missing, func(first, second uint32) int { return cmp.Compare(second, first) })
 	count := 0
-	for chunk := range slices.Chunk(missing, 200) {
+	for chunk := range slices.Chunk(missing, headerStep) {
 		a.say("%s: reading %d of %d new mails", account.Name, count, len(missing))
 		msgs, err := session.Headers(box, chunk)
 		if err != nil {
@@ -1275,14 +1282,20 @@ func (a *App) decide(request Request, seen int) (*Result, error) {
 	return results[0], errs[0]
 }
 
+// Archive only the mails of now, or also all later ones.
+const (
+	once   = "once"
+	always = "always"
+)
+
 // target tells where the mails of an action go. Without one, the action moves no mail or brings it back.
 func target(action string) (to int, ok bool) {
 	switch action {
-	case "once", "always":
+	case once, always:
 		return store.ToArchive, true
-	case "trash":
+	case store.DoTrash:
 		return store.ToTrash, true
-	case "spam":
+	case store.DoSpam:
 		return store.ToSpam, true
 	}
 	return 0, false
@@ -1313,17 +1326,17 @@ func (a *App) decideAll(steps []Step) ([]*Result, []error) {
 		}
 		to = dest
 		out[i] = &Result{Errors: []string{}}
-		if step.Action == "always" {
+		if step.Action == always {
 			if !wide(row.Pattern) {
 				if errs[i] = a.unlock(row); errs[i] != nil {
 					continue
 				}
 			}
-			if errs[i] = a.st.SetRule(store.Rule{Account: step.Account, Sender: row.Sender, Pattern: row.Pattern, Action: "archive"}); errs[i] != nil {
+			if errs[i] = a.st.SetRule(store.Rule{Account: step.Account, Sender: row.Sender, Pattern: row.Pattern, Action: store.DoArchive}); errs[i] != nil {
 				continue
 			}
 		}
-		for id, job := range a.rowJobs(out[i], row, accounts, step.Account, step.Action == "always", to) {
+		for id, job := range a.rowJobs(out[i], row, accounts, step.Account, step.Action == always, to) {
 			jobs[id], owner[id] = append(jobs[id], job), append(owner[id], i)
 		}
 	}
@@ -1374,7 +1387,7 @@ func (a *App) decidable(rows []*Row, step Step) (*Row, error) {
 		}
 	}
 	allowed := map[int][]string{
-		Suspicious: {"checked", "trash", "spam"}, Protected: {"once"}, Patterned: {"always", "keep", "once"}, Leftover: {"once"}, Single: {"once"}, People: {"once", "automated"}, Spam: {"inbox", "trash"},
+		Suspicious: {store.MarkChecked, store.DoTrash, store.DoSpam}, Protected: {once}, Patterned: {always, store.DoKeep, once}, Leftover: {once}, Single: {once}, People: {once, store.MarkAutomated}, Spam: {"inbox", store.DoTrash},
 	}
 	if !slices.Contains(allowed[found.Group], step.Action) {
 		return nil, errors.New("this group does not allow that action")
@@ -1386,16 +1399,16 @@ func (a *App) decidable(rows []*Row, step Step) (*Row, error) {
 func (a *App) mark(row *Row, step Step) (*Result, error) {
 	res := &Result{Errors: []string{}}
 	switch step.Action {
-	case "checked":
+	case store.MarkChecked:
 		var marks []store.Mark
 		for _, why := range row.Reasons {
-			marks = append(marks, store.Mark{Kind: row.Kind, Sender: row.Sender, Mark: "checked", Reason: why})
+			marks = append(marks, store.Mark{Kind: row.Kind, Sender: row.Sender, Mark: store.MarkChecked, Reason: why})
 		}
 		return res, a.st.AddMarks(marks)
-	case "automated":
-		return res, a.st.AddMarks([]store.Mark{{Kind: row.Kind, Sender: row.Sender, Mark: "automated"}})
-	case "keep":
-		return res, a.st.SetRule(store.Rule{Account: step.Account, Sender: row.Sender, Pattern: row.Pattern, Action: "keep"})
+	case store.MarkAutomated:
+		return res, a.st.AddMarks([]store.Mark{{Kind: row.Kind, Sender: row.Sender, Mark: store.MarkAutomated}})
+	case store.DoKeep:
+		return res, a.st.SetRule(store.Rule{Account: step.Account, Sender: row.Sender, Pattern: row.Pattern, Action: store.DoKeep})
 	}
 	return a.rescue(slices.DeleteFunc(slices.Clone(row.msgs), func(msg *classify.Msg) bool { return step.Account != 0 && msg.Account != step.Account }))
 }
@@ -1406,7 +1419,7 @@ func (a *App) codes(row *Row) map[*classify.Msg]bool {
 	policy, err := a.st.Policy()
 	out := map[*classify.Msg]bool{}
 	for _, msg := range row.msgs {
-		if err != nil || policy.Locked(msg) == "Security" {
+		if err != nil || policy.Locked(msg) == classify.NameSecurity {
 			out[msg] = true
 		}
 	}

@@ -17,6 +17,12 @@ import (
 	"golang.org/x/net/idna"
 
 	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/mailbox"
+)
+
+const (
+	findTime = 8 * time.Second
+	maxSetup = 256 << 10
 )
 
 // Setup is the mail server setup for one address. The user sees it before use.
@@ -57,7 +63,7 @@ func (l *lookup) discover(ctx context.Context, address string) (*Setup, error) {
 	if err != nil || !strings.Contains(domain, ".") || !hostName.MatchString(domain) {
 		return nil, errors.New("The address is not valid")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, findTime)
 	defer cancel()
 
 	const ispdb = "https://autoconfig.thunderbird.net/v1.1/"
@@ -126,7 +132,7 @@ func parseSetup(data []byte, address, source string) *Setup {
 		for i := range list {
 			server := &list[i]
 			server.Hostname = strings.ToLower(strings.TrimSpace(fill(server.Hostname)))
-			server.Socket = map[string]string{"SSL": "tls", "STARTTLS": "starttls"}[strings.ToUpper(strings.TrimSpace(server.Socket))]
+			server.Socket = map[string]string{"SSL": mailbox.TLS, "STARTTLS": mailbox.StartTLS}[strings.ToUpper(strings.TrimSpace(server.Socket))]
 			if !strings.EqualFold(server.Type, typ) || server.Socket == "" || server.Port < 1 || server.Port > 65535 || !hostName.MatchString(server.Hostname) {
 				continue
 			}
@@ -134,7 +140,7 @@ func parseSetup(data []byte, address, source string) *Setup {
 			for _, method := range server.Auth {
 				withPassword = withPassword || strings.HasPrefix(strings.TrimSpace(method), "password") || strings.TrimSpace(method) == "plain"
 			}
-			if out == nil || withPassword && !password || withPassword == password && server.Socket == "tls" && out.Socket != "tls" {
+			if out == nil || withPassword && !password || withPassword == password && server.Socket == mailbox.TLS && out.Socket != mailbox.TLS {
 				out, password = server, withPassword
 			}
 		}
@@ -157,16 +163,16 @@ func parseSetup(data []byte, address, source string) *Setup {
 }
 
 func (l *lookup) fromSRV(ctx context.Context, address, domain string) *Setup {
-	setup := &Setup{Username: address, Security: "tls", Source: "dns"}
+	setup := &Setup{Username: address, Security: mailbox.TLS, Source: "dns"}
 	if setup.Host, setup.Port = l.srv(ctx, "imaps", domain); setup.Host == "" {
-		setup.Security = "starttls"
+		setup.Security = mailbox.StartTLS
 		if setup.Host, setup.Port = l.srv(ctx, "imap", domain); setup.Host == "" {
 			return nil
 		}
 	}
-	setup.SMTPSecurity = "tls"
+	setup.SMTPSecurity = mailbox.TLS
 	if setup.SMTPHost, setup.SMTPPort = l.srv(ctx, "submissions", domain); setup.SMTPHost == "" {
-		setup.SMTPSecurity = "starttls"
+		setup.SMTPSecurity = mailbox.StartTLS
 		if setup.SMTPHost, setup.SMTPPort = l.srv(ctx, "submission", domain); setup.SMTPHost == "" {
 			setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = guessSMTP(setup.Host)
 		}
@@ -177,7 +183,7 @@ func (l *lookup) fromSRV(ctx context.Context, address, domain string) *Setup {
 func (l *lookup) guess(ctx context.Context, address, domain string) *Setup {
 	for _, prefix := range []string{"imap.", "mail."} {
 		if l.host(ctx, prefix+domain) {
-			setup := &Setup{Username: address, Host: prefix + domain, Port: 993, Security: "tls", Source: "guess"}
+			setup := &Setup{Username: address, Host: prefix + domain, Port: portIMAP, Security: mailbox.TLS, Source: "guess"}
 			setup.SMTPHost, setup.SMTPPort, setup.SMTPSecurity = guessSMTP(setup.Host)
 			if prefix == "imap." && !l.host(ctx, setup.SMTPHost) {
 				setup.SMTPHost = setup.Host
@@ -211,10 +217,10 @@ func netLookup() *lookup {
 				return nil, err
 			}
 			defer res.Body.Close()
-			if res.StatusCode != 200 {
+			if res.StatusCode != http.StatusOK {
 				return nil, fmt.Errorf("status %d", res.StatusCode)
 			}
-			return io.ReadAll(io.LimitReader(res.Body, 256<<10))
+			return io.ReadAll(io.LimitReader(res.Body, maxSetup))
 		},
 		srv: func(ctx context.Context, service, domain string) (string, int) {
 			_, servers, err := net.DefaultResolver.LookupSRV(ctx, service, "tcp", domain)

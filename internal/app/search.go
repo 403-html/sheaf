@@ -9,6 +9,17 @@ import (
 	"github.com/403-html/sheaf/internal/mailbox"
 )
 
+const (
+	inTitle  = 1 // a hit in the subject is worse than one in the sender
+	byWhole  = 1 // the query is some whole words of the field
+	byStart  = 2 // the query starts a word
+	rankStep = 3
+	inWord   = 2 * rankStep // the query is only inside of a word
+	byJoined = 4            // the cost if the user wrote two words as one
+	typoFrom = 4            // letters, a shorter word must be right
+	typoStep = 8            // one more mistake for so many letters
+)
+
 // ---- search: exact matches first, then similar words ----
 
 const (
@@ -86,18 +97,18 @@ func (w *wanted) rank(words text) int {
 		}
 		title := 0
 		if i == len(words.fields)-1 {
-			title = 1
+			title = inTitle
 		}
 		start, whole := edges(field, w.full)
 		switch {
 		case field == w.full:
-			best = min(best, 3*title)
+			best = min(best, rankStep*title)
 		case whole:
-			best = min(best, 3*title+1)
+			best = min(best, rankStep*title+byWhole)
 		case start:
-			best = min(best, 3*title+2)
+			best = min(best, rankStep*title+byStart)
 		default:
-			best = min(best, 6+title)
+			best = min(best, inWord+title)
 		}
 	}
 	return best
@@ -133,7 +144,7 @@ func (w *wanted) near(words text, lit map[string]bool) int {
 		for i := 0; i < len(words.words) && best != 0; i++ {
 			take(w.like(part, words.words[i]), words.words[i])
 			if i > 0 && joined(part, words.words[i-1], words.words[i]) {
-				take(4, words.words[i-1]+" "+words.words[i])
+				take(byJoined, words.words[i-1]+" "+words.words[i])
 			}
 		}
 		if best < 0 {
@@ -165,8 +176,8 @@ func like(typed, word []rune) int {
 		return -1
 	}
 	limit := 0
-	if len(typed) >= 4 {
-		limit = 1 + len(typed)/8
+	if len(typed) >= typoFrom {
+		limit = 1 + len(typed)/typoStep
 	}
 	best := limit + 1
 	for length := max(1, len(typed)-limit); length <= min(len(word), len(typed)+limit) && limit > 0; length++ {

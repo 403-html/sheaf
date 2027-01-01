@@ -12,6 +12,10 @@ import (
 	"github.com/403-html/sheaf/internal/mailbox"
 )
 
+const (
+	maxThread = 12 // mails of a thread that the server looks for
+)
+
 // A strange sender can write any id. A short one would match other mail.
 var mailID = regexp.MustCompile(`[^\s<>"\\\\]{4,200}@[^\s<>"\\\\]{2,200}`)
 
@@ -70,8 +74,8 @@ func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
 	if len(ids) == 0 {
 		return out, nil
 	}
-	if len(ids) > 12 {
-		ids = append(ids[:1:1], ids[len(ids)-11:]...)
+	if len(ids) > maxThread {
+		ids = append(ids[:1:1], ids[len(ids)-maxThread+1:]...)
 	}
 	account, err := a.account(item.Account)
 	if err != nil {
@@ -81,9 +85,9 @@ func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	sent := roleFolder(account, "sent")
+	sent := roleFolder(account, mailbox.RoleSent)
 	have := map[string]bool{}
-	folders := []string{folderOf(item), mailbox.Inbox, sent, cmp.Or(account.Archive, roleFolder(account, "archive"))}
+	folders := []string{folderOf(item), mailbox.Inbox, sent, cmp.Or(account.Archive, roleFolder(account, mailbox.RoleArchive))}
 	for i, folder := range folders {
 		if folder == "" || slices.Contains(folders[:i], folder) {
 			continue
@@ -112,7 +116,7 @@ func (a *App) Thread(ctx context.Context, id int64) ([]*Item, error) {
 			}
 			role := ""
 			if folder == sent {
-				role = "sent"
+				role = mailbox.RoleSent
 			}
 			out = append(out, a.liveItem(index, account, role, msg))
 		}

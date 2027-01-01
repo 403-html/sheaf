@@ -20,8 +20,8 @@ type Terms struct {
 // AllTerms reads the lists from the rules themselves, so both always agree.
 var AllTerms = sync.OnceValue(func() map[string]Terms {
 	out := map[string]Terms{
-		"People":     {Names: list(robotLocal)},
-		"Suspicious": {Domains: slices.Sorted(maps.Keys(brands))},
+		NamePeople:     {Names: list(robotLocal)},
+		NameSuspicious: {Domains: slices.Sorted(maps.Keys(brands))},
 	}
 	for _, rule := range protected {
 		out[rule.reason] = Terms{list(rule.subject), list(rule.domain), list(rule.local)}

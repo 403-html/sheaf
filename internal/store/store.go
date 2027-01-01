@@ -96,6 +96,20 @@ const (
 	ToFolder
 )
 
+// What a rule or a click does with a mail.
+const (
+	DoArchive = "archive"
+	DoTrash   = "trash"
+	DoSpam    = "spam"
+	DoKeep    = "keep"
+)
+
+// What the user said about a sender: it is safe, or it is not a person.
+const (
+	MarkChecked   = "checked"
+	MarkAutomated = "automated"
+)
+
 // Table selects the copy of one mail folder.
 type Table string
 

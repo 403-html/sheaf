@@ -120,7 +120,7 @@ func (a *App) Visit(places []string, id int64) error {
 	if err != nil {
 		return err
 	}
-	if len(places) > 500 {
+	if len(places) > maxSteps {
 		return errors.New("Unknown group")
 	}
 	for _, place := range places {

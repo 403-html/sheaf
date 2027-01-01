@@ -22,6 +22,11 @@ import (
 	"github.com/403-html/sheaf/internal/mailbox"
 )
 
+const (
+	maxList = 64 << 20
+	maxHits = 5 // sites that a warning names
+)
+
 // siteList is a public list of dangerous websites, one domain in each line.
 // The whole list comes to this computer, so no link of a mail ever leaves it.
 type siteList struct {
@@ -105,10 +110,10 @@ func getSites(list siteList, etag string) ([]byte, string, error) {
 	if res.StatusCode == http.StatusNotModified {
 		return nil, etag, errSame
 	}
-	if res.StatusCode != 200 {
+	if res.StatusCode != http.StatusOK {
 		return nil, "", fmt.Errorf("status %d", res.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxList))
 	if err == nil && len(parseSites(data)) < sitesMin {
 		err = fmt.Errorf("status %d", res.StatusCode) // not a list
 	}
@@ -314,7 +319,7 @@ func (a *App) BadSites(item *Item, body *mailbox.Body) (bad, odd []SiteHit) {
 			if list.soft {
 				to = &odd
 			}
-			if len(*to) < 5 {
+			if len(*to) < maxHits {
 				*to = append(*to, SiteHit{host, list.name})
 			}
 			break

@@ -76,7 +76,7 @@ func (a *App) Shelves() ([]Shelf, error) {
 	}
 	sent := map[int64]bool{}
 	for _, account := range index.accounts {
-		sent[account.ID] = account.Host != "imap.gmail.com" && roleFolder(account, "sent") != ""
+		sent[account.ID] = account.Host != "imap.gmail.com" && roleFolder(account, mailbox.RoleSent) != ""
 	}
 	index.shelved(func(group string, item *Item) {
 		if group == ownMail && !sent[item.Account] {
@@ -109,7 +109,7 @@ func (a *App) Shelve(list []Shelving, tidy bool) (*Result, error) {
 			if err != nil {
 				return nil, err
 			}
-			if list[i].Folder = roleFolder(account, "sent"); list[i].Folder == "" {
+			if list[i].Folder = roleFolder(account, mailbox.RoleSent); list[i].Folder == "" {
 				return nil, errFolder
 			}
 		}

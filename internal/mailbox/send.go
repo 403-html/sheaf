@@ -20,6 +20,14 @@ import (
 	"github.com/emersion/go-message/mail"
 )
 
+const (
+	maxRefs  = 20 // mails of a thread in the header
+	dialTime = 20 * time.Second
+	sendTime = 2 * time.Minute
+	slowLine = 50_000 // bytes in a second
+	sendStep = 256 << 10
+)
+
 // Mail is one mail to send. Bcc addresses never go in the header.
 type Mail struct {
 	From        *mail.Address
@@ -87,8 +95,8 @@ func (m *Mail) Build(draft bool) ([]byte, error) {
 	if m.InReplyTo != "" {
 		header.SetMsgIDList("In-Reply-To", []string{m.InReplyTo})
 		refs := strings.Fields(strings.NewReplacer("<", " ", ">", " ").Replace(m.References))
-		if len(refs) > 20 {
-			refs = refs[len(refs)-20:]
+		if len(refs) > maxRefs {
+			refs = refs[len(refs)-maxRefs:]
 		}
 		if !slices.Contains(refs, m.InReplyTo) {
 			refs = append(refs, m.InReplyTo)
@@ -147,10 +155,10 @@ func (m *Mail) withFiles(buffer *bytes.Buffer, header mail.Header, text string) 
 // dialSMTP connects and logs in. Close the client after use.
 func dialSMTP(cfg Config, size int) (*smtp.Client, error) {
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	dialer := &net.Dialer{Timeout: 20 * time.Second}
+	dialer := &net.Dialer{Timeout: dialTime}
 	var conn net.Conn
 	var err error
-	if cfg.Security == "tls" {
+	if cfg.Security == TLS {
 		conn, err = tls.DialWithDialer(dialer, "tcp", addr, nil)
 	} else {
 		conn, err = dialer.Dial("tcp", addr)
@@ -159,7 +167,7 @@ func dialSMTP(cfg Config, size int) (*smtp.Client, error) {
 		return nil, fmt.Errorf("cannot connect to %s: %w", addr, err)
 	}
 	// A slow line needs time for files.
-	if err := conn.SetDeadline(time.Now().Add(2*time.Minute + time.Duration(size/50_000)*time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(sendTime + time.Duration(size/slowLine)*time.Second)); err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -169,8 +177,8 @@ func dialSMTP(cfg Config, size int) (*smtp.Client, error) {
 		return nil, err
 	}
 	switch cfg.Security {
-	case "tls", "insecure":
-	case "starttls":
+	case TLS, "insecure":
+	case StartTLS:
 		if err := client.StartTLS(&tls.Config{ServerName: cfg.Host}); err != nil {
 			client.Close()
 			return nil, err
@@ -279,7 +287,7 @@ func (s *Session) Save(folder string, raw []byte, draft bool) (validity, uid uin
 		flags = append(flags, imap.FlagDraft)
 	}
 	command := s.c.Append(folder, int64(len(raw)), &imap.AppendOptions{Flags: flags, Time: time.Now()})
-	for part := range slices.Chunk(raw, 256<<10) {
+	for part := range slices.Chunk(raw, sendStep) {
 		s.step()
 		if _, err := command.Write(part); err != nil {
 			return 0, 0, err

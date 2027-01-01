@@ -16,6 +16,11 @@ import (
 	"github.com/403-html/sheaf/internal/store"
 )
 
+const (
+	demoWait  = 3 * time.Second // the demo does not wait so long
+	flushTime = 20 * time.Second
+)
+
 // ---- outbox ----
 
 // sendWait is the time in which the user can still stop a mail.
@@ -70,7 +75,7 @@ func (a *App) Queue(draft Draft) (*Queued, error) {
 	}
 	wait := sendWait
 	if a.insecure {
-		wait = 3 * time.Second
+		wait = demoWait
 	}
 	go func() {
 		defer close(entry.done)
@@ -120,7 +125,7 @@ func (a *App) saveKept(account store.Account) error {
 	if err != nil || len(kept) == 0 {
 		return err
 	}
-	folder := roleFolder(account, "drafts")
+	folder := roleFolder(account, mailbox.RoleDrafts)
 	if folder == "" {
 		return errors.New("This account has no drafts folder")
 	}
@@ -204,7 +209,7 @@ func (a *App) WaitSend(ctx context.Context, id int64) (*Sent, error) {
 
 // Flush sends the waiting mails at once. Call it before the program ends.
 func (a *App) Flush() {
-	box, end := &a.out, time.After(20*time.Second)
+	box, end := &a.out, time.After(flushTime)
 	box.mu.Lock()
 	var all []*waiting
 	for _, waiting := range box.all {

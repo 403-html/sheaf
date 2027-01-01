@@ -9,6 +9,10 @@ import (
 	"github.com/403-html/sheaf/internal/pattern"
 )
 
+const (
+	maxBecause = 40
+)
+
 // codes are secret, and they say nothing about the reason.
 var codes = regexp.MustCompile(`\d{4,}`)
 
@@ -77,8 +81,8 @@ func wholeWord(expr *regexp.Regexp, text string) string {
 		to = len(text)
 	}
 	chars := []rune(strings.Join(strings.Fields(codes.ReplaceAllString(text[from:to], "")), " "))
-	if len(chars) > 40 {
-		return string(chars[:39]) + "…"
+	if len(chars) > maxBecause {
+		return string(chars[:maxBecause-1]) + "…"
 	}
 	return strings.Trim(string(chars), " :.-")
 }

@@ -23,6 +23,10 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+const (
+	keptBodies = 8 // opened mails that stay in memory
+)
+
 // Item is one mail in a list.
 type Item struct {
 	ID      int64  `json:"id"`
@@ -352,7 +356,7 @@ func (a *App) Read(id int64) (*Item, *mailbox.Body, error) {
 	}
 	reader.cache.Lock()
 	defer reader.cache.Unlock()
-	if len(reader.order) >= 8 {
+	if len(reader.order) >= keptBodies {
 		delete(reader.bodies, reader.order[0])
 		reader.order = reader.order[1:]
 	}

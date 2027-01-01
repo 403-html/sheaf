@@ -32,7 +32,15 @@ func (b Builtin) IsDefault() bool {
 type Policy map[string]Builtin
 
 // Builtins lists the rule names in the order of the page.
-var Builtins = []string{"People", "Security", "HR", "Bank", "Health", "Government", "School", "Suspicious", "Starred"}
+// The groups with rules of their own in the code.
+const (
+	NamePeople     = "People"
+	NameSecurity   = "Security"
+	NameSuspicious = "Suspicious"
+	NameStarred    = "Starred"
+)
+
+var Builtins = []string{NamePeople, NameSecurity, "HR", "Bank", "Health", "Government", "School", NameSuspicious, NameStarred}
 
 // Own groups of the user have the names own1, own2 and so on.
 var ownName = regexp.MustCompile(`^own\d{1,6}$`)
@@ -59,7 +67,7 @@ func (p Policy) own() []string {
 
 // Names lists all rules in the order of the page. Own groups follow the built-in ones.
 func (p Policy) Names() []string {
-	return slices.Insert(slices.Clone(Builtins), slices.Index(Builtins, "Suspicious"), p.own()...)
+	return slices.Insert(slices.Clone(Builtins), slices.Index(Builtins, NameSuspicious), p.own()...)
 }
 
 func (p Policy) Has(name string) bool { return slices.Contains(p.Names(), name) }
@@ -74,7 +82,7 @@ func (b *Builtin) Check(name string) error {
 	if !IsOwn(name) && !slices.Contains(Builtins, name) {
 		return errors.New("Unknown rule")
 	}
-	if name == "Suspicious" && b.Off {
+	if name == NameSuspicious && b.Off {
 		return errors.New("Suspicious can not be off")
 	}
 	for _, list := range []*[]string{&b.Also, &b.Except} {
@@ -84,10 +92,10 @@ func (b *Builtin) Check(name string) error {
 			if entry == "" || slices.Contains(out, entry) {
 				continue
 			}
-			if name == "Starred" {
+			if name == NameStarred {
 				return errors.New("Starred has no list")
 			}
-			if (name == "People" || name == "Suspicious") && !senderEntry.MatchString(entry) {
+			if (name == NamePeople || name == NameSuspicious) && !senderEntry.MatchString(entry) {
 				return errors.New("Enter an address or a domain")
 			}
 			if utf8.RuneCountInString(entry) < 3 || len(entry) > 200 {
@@ -185,7 +193,7 @@ func (p Policy) find(msg *Msg, guess bool) string {
 
 // Person reports whether the People rule keeps this mail.
 func (p Policy) Person(msg *Msg, robot bool) bool {
-	builtin := p["People"]
+	builtin := p[NamePeople]
 	switch {
 	case builtin.Off || hits(builtin.Except, msg):
 		return false
@@ -196,4 +204,4 @@ func (p Policy) Person(msg *Msg, robot bool) bool {
 }
 
 // KeepStarred reports whether starred mail stays in the inbox.
-func (p Policy) KeepStarred() bool { return !p["Starred"].Off }
+func (p Policy) KeepStarred() bool { return !p[NameStarred].Off }

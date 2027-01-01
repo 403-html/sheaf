@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,9 +28,9 @@ type Timed struct {
 }
 
 func (q Timed) rule() store.Rule {
-	rule := store.Rule{Account: q.Account, Sender: q.Sender, Pattern: q.Pattern, Action: "archive"}
+	rule := store.Rule{Account: q.Account, Sender: q.Sender, Pattern: q.Pattern, Action: store.DoArchive}
 	if q.Spam {
-		rule.Action = "spam"
+		rule.Action = store.DoSpam
 	} else if q.Days > 0 {
 		rule.Action = afterDays + strconv.Itoa(q.Days)
 	}
@@ -38,7 +39,7 @@ func (q Timed) rule() store.Rule {
 
 // waits returns the days before a rule archives a mail. False: it never does.
 func waits(action string) (int, bool) {
-	if action == "archive" {
+	if action == store.DoArchive {
 		return 0, true
 	}
 	after, ok := strings.CutPrefix(action, afterDays)
@@ -57,7 +58,7 @@ func ruleOf(row *Row, account int64) (id int64, action string) {
 
 // due lists the mails of one account that a rule archives now.
 func (a *App) due(account store.Account, row *Row, days int, undone, off map[string]bool) []*classify.Msg {
-	free := row.Pattern == pattern.Rest && row.Decisions[account.ID].Action == "spam"
+	free := row.Pattern == pattern.Rest && row.Decisions[account.ID].Action == store.DoSpam
 	limit := time.Now().AddDate(0, 0, -days).Unix()
 	return slices.DeleteFunc(slices.Clone(row.msgs), func(msg *classify.Msg) bool {
 		return msg.Account != account.ID || off[msg.Folder] || undone[msg.MessageID] || row.locked[msg] && !free || days > 0 && msg.Date > limit
@@ -209,7 +210,7 @@ func (a *App) ruleJobs(account store.Account, rows []*Row, only ...int64) (map[i
 		id, action := ruleOf(row, account.ID)
 		days, ok := waits(action)
 		to := store.ToArchive
-		if action == "spam" {
+		if action == store.DoSpam {
 			to, ok = store.ToSpam, true
 		}
 		if !ok || len(only) > 0 && !slices.Contains(only, id) {
@@ -222,7 +223,7 @@ func (a *App) ruleJobs(account store.Account, rows []*Row, only ...int64) (map[i
 
 // ReadAll marks all mails of a view as read. It returns their ids for undo.
 func (a *App) ReadAll(filter Filter) ([]int64, error) {
-	filter.Unread, filter.Offset, filter.Limit = true, 0, 1<<30
+	filter.Unread, filter.Offset, filter.Limit = true, 0, math.MaxInt32
 	found, err := a.List(filter)
 	if err != nil {
 		return nil, err

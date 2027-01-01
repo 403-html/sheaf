@@ -15,6 +15,11 @@ import (
 )
 
 const (
+	maxExample = 32
+	kindDate   = "date"
+)
+
+const (
 	Masked = "*" // a number, date, hash, ID, branch or link
 	Any    = "?" // a word that differs between merged subjects
 
@@ -151,7 +156,7 @@ func parse(subject string) ([]string, []part) {
 		case hexWord.MatchString(field):
 			add(Masked, field, "id")
 		case weekday[field], month[field]:
-			add(Masked, field, "date")
+			add(Masked, field, kindDate)
 		case strings.ContainsFunc(field, unicode.IsDigit):
 			add(Masked, field, digits(field))
 			// "build-42-failed" must not hide "failed".
@@ -164,7 +169,7 @@ func parse(subject string) ([]string, []part) {
 	}
 	for i := range toks {
 		if datePart[toks[i]] && (i > 0 && toks[i-1] == Masked || i+1 < len(toks) && toks[i+1] == Masked) {
-			toks[i], parts[i].kind = Masked, "date"
+			toks[i], parts[i].kind = Masked, kindDate
 		}
 	}
 	count := 0
@@ -187,7 +192,7 @@ var (
 func digits(field string) string {
 	switch {
 	case dateLike.MatchString(field) && strings.Count(field, ".") != 1:
-		return "date"
+		return kindDate
 	case numberLike.MatchString(field):
 		return "number"
 	}
@@ -200,8 +205,8 @@ func join(first, second string) string {
 	switch {
 	case first == second || first == "":
 		return second
-	case first == "date" && number(second) || second == "date" && number(first):
-		return "date"
+	case first == kindDate && number(second) || second == kindDate && number(first):
+		return kindDate
 	case first == "id" && number(second) || second == "id" && number(first):
 		return "id"
 	case first == "branch" && (second == "id" || number(second)) || second == "branch" && (first == "id" || number(first)):
@@ -246,8 +251,8 @@ func Holes(template []string, subjects []string) []Hole {
 			for _, part := range parts[from+1 : min(to, len(parts))] {
 				text += " " + part.text
 			}
-			if chars := []rune(text); len(chars) > 32 {
-				text = string(chars[:31]) + "…"
+			if chars := []rune(text); len(chars) > maxExample {
+				text = string(chars[:maxExample-1]) + "…"
 			}
 			if len(hole.Examples) < 3 && !slices.Contains(hole.Examples, text) {
 				hole.Examples = append(hole.Examples, text)

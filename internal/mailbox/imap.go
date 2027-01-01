@@ -25,8 +25,18 @@ import (
 )
 
 const (
+	aliveTime = 5 * time.Second
+)
+
+const (
 	stepTimeout = 3 * time.Minute
 	Chunk       = 200
+)
+
+// How a connection is made safe.
+const (
+	TLS      = "tls"
+	StartTLS = "starttls"
 )
 
 // Config names the only server a session may connect to.
@@ -76,9 +86,9 @@ func open(cfg Config) (*Session, error) {
 	session := &Session{}
 	opt := session.options(cfg.OnMail)
 	switch cfg.Security {
-	case "tls":
+	case TLS:
 		client, err = imapclient.DialTLS(addr, opt)
-	case "starttls":
+	case StartTLS:
 		client, err = imapclient.DialStartTLS(addr, opt)
 	case "insecure":
 		client, err = imapclient.DialInsecure(addr, opt)
@@ -108,7 +118,7 @@ func (s *Session) Cut() { s.c.Close() }
 // Alive asks an open connection for an answer.
 func (s *Session) Alive() bool {
 	s.step()
-	late := time.AfterFunc(5*time.Second, func() { s.c.Close() })
+	late := time.AfterFunc(aliveTime, func() { s.c.Close() })
 	defer late.Stop()
 	return s.c.Noop().Wait() == nil
 }
@@ -190,7 +200,7 @@ func (s *Session) FindArchive(choice string) (string, error) {
 	for _, listed := range boxes {
 		name := listed.Mailbox[strings.LastIndex(listed.Mailbox, string(listed.Delim))+1:]
 		switch strings.ToLower(name) {
-		case "archive", "archives", "archiv", "archiwum", "archivo", "archivio", "archief", "archived":
+		case RoleArchive, "archives", "archiv", "archiwum", "archivo", "archivio", "archief", "archived":
 			if !slices.Contains(listed.Attrs, imap.MailboxAttrNoSelect) {
 				return listed.Mailbox, nil
 			}

@@ -28,6 +28,10 @@ import (
 	"github.com/403-html/sheaf/internal/web"
 )
 
+const (
+	maxAnswer = 200 // bytes, enough to know the answer of Sheaf
+)
+
 // version comes from tools/desktop.
 var version = "dev"
 
@@ -209,7 +213,7 @@ func running(port int) bool {
 		return false
 	}
 	defer answer.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(answer.Body, 200))
+	data, _ := io.ReadAll(io.LimitReader(answer.Body, maxAnswer))
 	return strings.TrimSpace(string(data)) == web.NoLink
 }
 

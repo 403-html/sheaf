@@ -11,6 +11,10 @@ import (
 	"github.com/403-html/sheaf/internal/memo"
 )
 
+const (
+	oddSwaps = 4 // changes between letters and digits in a random address
+)
+
 // Shared mailboxes of shops and services. A person can also answer from one.
 var serviceLocal = regexp.MustCompile(`(^|[._+-])(info|service|support|kontakt|contact|hello|hallo|sklep|esklep|e-sklep|shop|store|portal|biuro|office|admin|bok|obsluga|kundenservice|team|help|helpdesk|sales|zamowienia|poczta|community|survey|feedback|promo|promocje|zakupy|offers)([._+-]|\d*$)`)
 
@@ -120,7 +124,7 @@ func (k *Known) scam(msg *Msg) []string {
 		why, clear = append(why, "a random code"), true
 	}
 	for _, part := range strings.FieldsFunc(addr, func(char rune) bool { return strings.ContainsRune("@+.-_", char) }) {
-		if swaps(part) >= 4 {
+		if swaps(part) >= oddSwaps {
 			why, clear = append(why, "a random address"), true
 			break
 		}
