@@ -309,3 +309,69 @@ test("quick groups take the place of Change group, and one click moves the row",
   rowTools(row)[0].click();
   assert.equal(number("g/2/Bank"), 3);
 });
+
+// The page "Unsubscribe" shows senders. Their mails are not on the page, and spam has negative numbers.
+const sender = (name, more) => {
+  const last = mail(1, { subject: `From ${name}` });
+  const unsub = { method: "post", host: "shop.example", risky: false };
+  return { id: 1, name, sender: `${name}@shop.example`, unsub, mail: last, mails: {}, inbox: {}, spam: {}, ...more };
+};
+const press = (name, label) =>
+  [...list.querySelectorAll(".row")]
+    .find((row) => row.textContent.includes(name))
+    .querySelector(`[aria-label="${label}"]`)
+    .click();
+const DELETE = "Delete all from this sender";
+const ARCHIVE = "Archive all from this sender";
+
+test("a sender to unsubscribe leaves at once, and the message counts its mails", async () => {
+  server.unsubs = () => [
+    sender("prize", { spam: { 1: 3 }, ids: { 1: [-5, -6, -7] } }),
+    sender("shop", { inbox: { 1: 1 }, ids: { 1: [8] } }),
+  ];
+  await open("unsub");
+  assert.equal(rows().length, 2);
+  press("prize", DELETE);
+  assert.match(said(), /^3 mails wait/);
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0], /shop/);
+  await pass(QUIET);
+  assert.deepEqual(calls, [[{ do: "delete", ids: [-5, -6, -7] }]]);
+});
+
+test("a sender with protected mail or spam stays with the rest, and a mail goes only once", async () => {
+  server.unsubs = () => [sender("shop", { inbox: { 1: 3 }, spam: { 1: 2 }, ids: { 1: [8, 9, -4, -5] } })];
+  await open("unsub");
+  press("shop", ARCHIVE);
+  assert.match(said(), /^2 mails wait/);
+  assert.equal(list.querySelector(".row .num.big").textContent, "3", "one protected mail and the spam");
+  press("shop", DELETE);
+  await pass(QUIET);
+  assert.deepEqual(calls, [
+    [
+      { do: "archive", ids: [8, 9] },
+      { do: "delete", ids: [-4, -5] },
+    ],
+  ]);
+});
+
+test("one chosen account deletes only its own mails of a sender", async () => {
+  server.unsubs = () => [sender("shop", { inbox: { 1: 1, 2: 2 }, ids: { 1: [8], 2: [9, 10] } })];
+  await open("unsub");
+  app.account = 2;
+  renderList();
+  press("shop", DELETE);
+  assert.match(said(), /^2 mails wait/);
+  assert.equal(rows().length, 0);
+  app.account = 1;
+  renderList();
+  assert.equal(rows().length, 1, "the other account still has its mail");
+});
+
+test("a group that waits does not change the senders to unsubscribe", async () => {
+  server.unsubs = () => [sender("shop", { inbox: { 1: 2 }, ids: { 1: [8, 9] } })];
+  await open("g/2", { rows: [shop("a")] });
+  decide(app.state.rows[0], "once");
+  await open("unsub");
+  assert.equal(list.querySelector(".row .num.big").textContent, "2");
+});

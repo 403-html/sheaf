@@ -82,7 +82,7 @@ export async function loadState() {
 export const enqueue = (step, what) => enqueueAll([[step, what]]);
 const queued = ([step, { mails, row, done, n: size, move, to, rule }]) => {
   if (move || rule) return { step, done, move, to, rule, n: size ?? 1 };
-  if (mails) return { step, done, mails, ids: new Set(mails.map((mail) => mail.id)), n: mails.length };
+  if (mails) return { step, done, mails, ids: new Set(step.ids), n: step.ids.length }; // not each mail is on the page
   return { step, done, row: row?.key, account: step.account, n: size ?? step.seen };
 };
 export function enqueueAll(list) {
