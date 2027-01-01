@@ -30,6 +30,7 @@ const rowsOf = (number) =>
 const mails = Array.from({ length: MAILS }, (_, i) =>
   mail(i + 1, {
     name: `${SHOPS[i % SHOPS.length]} ${i}`,
+    addr: "orders-and-news@a-shop-with-a-long-name.example",
     subject: `Mail ${i}: your order is on its way`,
     date: MAILS - i,
   }),
@@ -69,6 +70,11 @@ const serverWith = (more) => {
     state: () => known,
     mails: listing,
     contacts: () => [],
+    // The page can load the state again at any time, and then a saved setting must still be there.
+    pref: (_, body) => {
+      const { Name, Value } = JSON.parse(body);
+      known.prefs = { ...known.prefs, [Name]: Value };
+    },
     progress: () => "",
     queued: () => 0,
     scan: () => ({ new: 0, archived: 0, spam: 0, deleted: 0, errors: [] }),
@@ -76,8 +82,8 @@ const serverWith = (more) => {
     "pattern/preview": () => ({ items: mails.slice(0, 3), total: 3 }),
     "sweep/preview": () => ({ items: mails.slice(0, 3), total: 3 }),
   };
-  return (name, query) => {
-    if (answers[name]) return answers[name](query);
+  return (name, query, body) => {
+    if (answers[name]) return answers[name](query, body);
     if (/^mail\/\d+$/.test(name)) return content({ text: "Hello\n\nYour order is on its way." });
     if (/^mail\/\d+\/thread$/.test(name)) return [];
     if (/^account\/\d+\/folders$/.test(name))

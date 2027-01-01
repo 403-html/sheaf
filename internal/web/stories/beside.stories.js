@@ -45,6 +45,12 @@ export const SideBySide = {
     const [read, draft] = [app.place("#read"), app.place("#draft")];
     expect(read.right).toBeLessThanOrEqual(draft.left);
     expect(read.top).toBeCloseTo(draft.top, 0);
+    // The bar has one line. The address is under the name, and leaves space for the date.
+    expect(app.place("#read .tools").height).toBeCloseTo(app.place("#draft .bar").height, 0);
+    expect(app.find("#read .tools button", "More")).toBeTruthy();
+    expect(app.place("#read .date").right).toBeLessThanOrEqual(read.right);
+    expect(app.place("#read .whom .dim").top).toBeGreaterThanOrEqual(app.place("#read .whom b").bottom);
+    expect(app.place("#read .whom").right).toBeLessThanOrEqual(app.place("#read .date").left);
     // The address stays in its place: the name, the arrow, and then the next button.
     const [writer, name, arrow] = ["", " .name", " .turn"].map((part) => app.place("#draft .writer" + part));
     const next = app.find("#draft .writer").parentElement.querySelector(".ib").getBoundingClientRect();

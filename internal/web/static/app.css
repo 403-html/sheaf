@@ -1153,16 +1153,9 @@ mark {
 .bar > .num:last-child {
   margin-right: var(--s1);
 }
-.tools {
-  align-items: flex-start;
-  height: auto;
-  min-height: 52px;
-  padding-block: 7px;
-}
 .acts-all {
   display: flex;
   flex: 1;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--s1);
   min-width: 0;
@@ -1520,7 +1513,7 @@ button .hole {
 }
 .sender {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--s3);
 }
 .sender > div {
@@ -2975,18 +2968,16 @@ kbd {
   color: var(--warn);
 }
 /* head of a mail */
+/* The address is under the name, so the date has space. */
 .sender .whom {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s2);
-  min-width: 0;
+  display: grid;
+  max-width: 100%;
 }
 .whom b {
   font-weight: 600;
-  flex: 0 1 auto;
 }
 .whom .dim {
-  flex: 0 2 auto;
+  font-size: var(--t1);
 }
 .sender > .date {
   flex: none;

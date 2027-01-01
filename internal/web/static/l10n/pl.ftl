@@ -47,6 +47,7 @@ nav-tools = Narzędzia
 list = Lista
 mail = Wiadomość
 close = Zamknij
+more = Więcej
 back = Wróć
 undo = Cofnij
 save = Zapisz

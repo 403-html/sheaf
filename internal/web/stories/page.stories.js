@@ -29,6 +29,14 @@ const openMail = async (app) => {
   await app.click("#list .row.group");
   await app.click("#list .row.mail");
   await app.wait("#read .text, #read iframe");
+  await app.settled();
+  const middles = app
+    .all("#read .tools button")
+    .map((button) => button.getBoundingClientRect())
+    .filter(({ width }) => width)
+    .map(({ top, height }) => top + height / 2);
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(1); // the bar has one line
+  for (const name of ["Reply", "Archive", "Delete"]) expect(app.find("#read .tools button", name), name).toBeTruthy();
 };
 
 export const Mail = {
