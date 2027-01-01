@@ -1,49 +1,46 @@
-.ds main {
-  max-width: 1000px;
-  margin: 0 auto;
-  padding: var(--s5);
-  display: grid;
-  gap: var(--s5);
+/* The page of the app does not scroll, but a story can be long. */
+body {
+  overflow: auto;
 }
-.ds h2 {
-  font-size: var(--t3);
-  margin: 0 0 var(--s3);
+body:not(.sb-main-fullscreen) {
+  padding: var(--s4);
 }
-.ds .set {
+.parts {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s3);
   align-items: center;
 }
-.sw {
+.atend {
+  position: fixed;
+  right: var(--s2);
+  bottom: var(--s2);
+}
+.storypane {
+  container: list / inline-size;
+  flex: none;
+}
+.low {
+  height: 400px;
+  overflow: auto;
+}
+.swatch {
   width: 104px;
   font-size: var(--t1);
   color: var(--dim);
 }
-.sw {
-  align-self: start;
-}
-.sw i {
+.swatch i {
   display: block;
   height: 48px;
   border-radius: var(--r2);
   border: 1px solid var(--line);
   margin-bottom: var(--s1);
 }
-.ic {
+.named {
   width: 78px;
   display: grid;
   justify-items: center;
   gap: var(--s1);
   font-size: var(--t1);
   color: var(--dim);
-}
-
-.tabledemo {
-  container: list / inline-size;
-  width: 100%;
-  flex: none;
-}
-.tabledemo.narrow {
-  width: 360px;
 }

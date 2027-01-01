@@ -7,6 +7,7 @@ Sheaf is a Go program. Its page is plain JavaScript in a window from [Wails](htt
 ```sh
 git config core.hooksPath tools/hooks   # once after you clone
 npm ci                                  # once, the tools for development
+npx playwright install chromium         # once, the browser for the tests
 npm run format                          # formats the page code and Markdown
 go run . demo                           # made-up mail, the page opens in the browser
 tools/desktop                           # builds the program with its window
@@ -16,13 +17,17 @@ go build -o sheaf . && e2e/run          # page tests in a real browser, with mad
 e2e/run basics find                     # only these page tests
 ```
 
-Before the first page test: `cd e2e && npm install && npx playwright install chromium`.
-
 ## Page tests without a browser window
 
 `npm test` runs the tests in `internal/web/pagetest` with [Vitest](https://vitest.dev). They open the real `index.html` in happy-dom, and only the server is not real: a test says what it answers. `npx vitest` stays open and runs the tests again when you save a file.
 
-There is no layout: a test that needs a size or a position, or a whole journey of the user, goes to `e2e`.
+There is no layout. A test that needs a size or a position is a story, and a whole journey of the user goes to `e2e`.
+
+## Stories
+
+`npm run stories` opens [Storybook](https://storybook.js.org) with the parts of the design system, in the dark and the light theme. The stories are in `internal/web/stories`. Nothing of them goes into the app.
+
+Each story is also a test in a real browser. `play` says what must be true: a menu stays in the window, or Close is in the corner. `npm test` runs them with the other tests, and `npx vitest run --project stories` runs only them. The stories under "Page" show the real page in a frame. `appIn` in `app.js` gives it a size and a made-up server.
 
 ## Coverage
 
@@ -67,30 +72,30 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 
 ## Where to look
 
-| Folder                          | Content                                                                                            |
-| ------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `internal/pattern`              | Subject patterns and grouping                                                                      |
-| `internal/classify`             | Suspicious, protected, automated                                                                   |
-| `internal/mailbox`              | Mail servers: read, move, send                                                                     |
-| `internal/markup`               | Text formatting: Markdown of the editor, HTML of mails                                             |
-| `internal/store`                | SQLite: headers, rules, undo log                                                                   |
-| `internal/discover`             | Mail servers of an address, and safe requests to public servers                                    |
-| `internal/groups`               | Which mail is in which row and group                                                               |
-| `internal/core`                 | What all features share: connections, lists, moves, the lock                                       |
-| `internal/moves`                | Archive, delete, spam, undo                                                                        |
-| `internal/rules`                | Rules, built-in groups, sweeps                                                                     |
-| `internal/compose`              | Write, send, drafts, unsubscribe                                                                   |
-| `internal/search`               | Lists, folders, search, conversations                                                              |
-| `internal/shelves`              | Groups as folders at the provider                                                                  |
-| `internal/sites`                | Lists of dangerous websites                                                                        |
-| `internal/news`                 | New mail, and what is new since the last visit                                                     |
-| `internal/app`                  | Connects the features: scan, state, accounts                                                       |
-| `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/base/ui.js`, and `/design.html` in the app |
-| `internal/update`, `updates.go` | New versions: signature, check, download                                                           |
-| `internal/demo`                 | Made-up mail on a local IMAP server                                                                |
-| `window.go`                     | The window, the tray icon and the start with the computer                                          |
-| `desktop`                       | Icon, menu entry and file type for Linux                                                           |
-| `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                               |
+| Folder                          | Content                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `internal/pattern`              | Subject patterns and grouping                                                                     |
+| `internal/classify`             | Suspicious, protected, automated                                                                  |
+| `internal/mailbox`              | Mail servers: read, move, send                                                                    |
+| `internal/markup`               | Text formatting: Markdown of the editor, HTML of mails                                            |
+| `internal/store`                | SQLite: headers, rules, undo log                                                                  |
+| `internal/discover`             | Mail servers of an address, and safe requests to public servers                                   |
+| `internal/groups`               | Which mail is in which row and group                                                              |
+| `internal/core`                 | What all features share: connections, lists, moves, the lock                                      |
+| `internal/moves`                | Archive, delete, spam, undo                                                                       |
+| `internal/rules`                | Rules, built-in groups, sweeps                                                                    |
+| `internal/compose`              | Write, send, drafts, unsubscribe                                                                  |
+| `internal/search`               | Lists, folders, search, conversations                                                             |
+| `internal/shelves`              | Groups as folders at the provider                                                                 |
+| `internal/sites`                | Lists of dangerous websites                                                                       |
+| `internal/news`                 | New mail, and what is new since the last visit                                                    |
+| `internal/app`                  | Connects the features: scan, state, accounts                                                      |
+| `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/base/ui.js`, and the stories in `stories` |
+| `internal/update`, `updates.go` | New versions: signature, check, download                                                          |
+| `internal/demo`                 | Made-up mail on a local IMAP server                                                               |
+| `window.go`                     | The window, the tray icon and the start with the computer                                         |
+| `desktop`                       | Icon, menu entry and file type for Linux                                                          |
+| `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                              |
 
 After a change in `go.mod`, run `tools/licenses`. It collects the licenses of the libraries again.
 

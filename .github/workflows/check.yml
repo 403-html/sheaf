@@ -46,6 +46,8 @@ jobs:
           key: lint-${{ hashFiles('tools/lint.mjs', 'go.mod') }}
       - if: matrix.part != 'vet'
         run: npm ci
+      - if: matrix.part == 'test'
+        run: npx playwright install --with-deps chromium
       - run: tools/check ${{ matrix.part }}
   # Small mistakes in the changed lines, which the tests must find. A new commit stops the old run.
   mutants:
@@ -91,7 +93,6 @@ jobs:
           node-version: 24
       - run: go build -o sheaf .
       - run: npm ci && npx playwright install --with-deps chromium
-        working-directory: e2e
       - run: e2e/run -part ${{ matrix.part }}
   window:
     runs-on: ubuntu-latest

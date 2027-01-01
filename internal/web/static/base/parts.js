@@ -1,4 +1,4 @@
-// The small parts of the design system. See design.html.
+// The small parts of the design system. See internal/web/stories.
 import { tr } from "./l10n.js";
 
 const SKELETON_ROWS = 12;
