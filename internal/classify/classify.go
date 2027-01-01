@@ -279,56 +279,59 @@ var fakeOf = memo.Of(func(sld string) (fake string) {
 
 func (k *Known) reasons(msg *Msg) []string {
 	var why []string
-	if msg.ManyFrom || !strings.Contains(msg.Sender(), "@") {
-		why = append(why, "The sender address is not readable or there is more than one")
-	}
-	if msg.DMARCFail {
-		why = append(why, "The sender check of the mail server failed (DMARC)")
+	add := func(found bool, text string) {
+		if found {
+			why = append(why, text)
+		}
 	}
 	dom := Domain(msg.Sender())
-	sld := label(dom)
+	add(msg.ManyFrom || !strings.Contains(msg.Sender(), "@"), "The sender address is not readable or there is more than one")
+	add(msg.DMARCFail, "The sender check of the mail server failed (DMARC)")
 	// Providers make mistakes, so their flag needs a second sign.
-	if msg.SpamFlag && k.domains[msg.Kind][dom] < knownMin {
-		why = append(why, "The mail provider calls it spam, and this sender is new")
+	add(msg.SpamFlag && k.domains[msg.Kind][dom] < knownMin, "The mail provider calls it spam, and this sender is new")
+	shown := addrInName.FindString(msg.FromName)
+	add(shown != "" && Domain(strings.ToLower(shown)) != dom, "The name shows a different address: "+shown)
+	add(mixedScript(label(dom)), "The domain mixes two alphabets")
+	why = append(why, k.fakes(msg, dom)...)
+	best := k.usualDomain(msg, dom)
+	add(best != "", "The same name normally writes from "+best)
+	found := k.scam(msg)
+	add(found != nil, "Looks like a scam: "+strings.Join(found, ", "))
+	return why
+}
+
+// fakes compares the domain with brands and with the domains that the user knows.
+func (k *Known) fakes(msg *Msg, dom string) (why []string) {
+	sld := label(dom)
+	if fake := fakeOf(sld); fake != "" {
+		return []string{"The domain " + dom + " looks like " + fake}
 	}
-	if shown := addrInName.FindString(msg.FromName); shown != "" && Domain(strings.ToLower(shown)) != dom {
-		why = append(why, "The name shows a different address: "+shown)
+	if first := brandIn(msg.FromName); first != "" && !brands[first][sld] && !relays(msg.Sender()) && !strings.Contains(fold(msg.FromName), "via "+sld) {
+		why = append(why, "The name says "+first+", but the domain is "+dom)
 	}
-	if mixedScript(sld) {
-		why = append(why, "The domain mixes two alphabets")
+	if best := k.best(k.domains[msg.Kind], msg, dom, func(domain string) bool { return lookalike(sld, label(domain)) }); best != "" {
+		why = append(why, "The domain "+dom+" looks like "+best)
 	}
-	fake := fakeOf(sld)
-	name := fold(msg.FromName)
-	if fake != "" {
-		why = append(why, "The domain "+dom+" looks like "+fake)
-	} else {
-		if first := brandIn(msg.FromName); first != "" && !brands[first][sld] && !relays(msg.Sender()) && !strings.Contains(name, "via "+sld) {
-			why = append(why, "The name says "+first+", but the domain is "+dom)
-		}
-		doms := k.domains[msg.Kind]
-		best := ""
-		for domain, number := range doms {
-			if number >= knownMin && doms[dom]*knownMin < number && lookalike(sld, label(domain)) && (best == "" || domain < best) {
-				best = domain
-			}
-		}
-		if best != "" {
-			why = append(why, "The domain "+dom+" looks like "+best)
-		}
-	}
-	best := ""
-	for domain, number := range k.names[msg.Kind][name] {
-		if domain != dom && label(domain) != sld && !sameBrand(label(domain), sld) && number >= knownMin && k.domains[msg.Kind][dom]*knownMin < number && (best == "" || domain < best) {
+	return why
+}
+
+// usualDomain is another domain that writes with the same name much more often.
+func (k *Known) usualDomain(msg *Msg, dom string) string {
+	sld := label(dom)
+	return k.best(k.names[msg.Kind][fold(msg.FromName)], msg, dom, func(domain string) bool {
+		return domain != dom && label(domain) != sld && !sameBrand(label(domain), sld)
+	})
+}
+
+// best is the first well-known domain that fits and that writes much more often than this one.
+func (k *Known) best(counts map[string]int, msg *Msg, dom string, fits func(string) bool) (best string) {
+	rare := k.domains[msg.Kind][dom] * knownMin
+	for domain, number := range counts {
+		if number >= knownMin && rare < number && (best == "" || domain < best) && fits(domain) {
 			best = domain
 		}
 	}
-	if best != "" {
-		why = append(why, "The same name normally writes from "+best)
-	}
-	if signs := k.scam(msg); signs != nil {
-		why = append(why, "Looks like a scam: "+strings.Join(signs, ", "))
-	}
-	return why
+	return best
 }
 
 func containsPart(sld, brand string) bool {
