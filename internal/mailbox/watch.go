@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/imapclient"
 )
 
 // ErrNoWatch means that the server can not report new mail.
@@ -34,17 +33,4 @@ func (s *Session) Watch(stop <-chan struct{}) error {
 	case <-s.c.Closed():
 		return ErrDropped
 	}
-}
-
-func (s *Session) options(onMail func()) *imapclient.Options {
-	if onMail == nil {
-		return nil
-	}
-	return &imapclient.Options{UnilateralDataHandler: &imapclient.UnilateralDataHandler{
-		Mailbox: func(change *imapclient.UnilateralDataMailbox) {
-			if change.NumMessages != nil && s.watching.Load() {
-				onMail()
-			}
-		},
-	}}
 }

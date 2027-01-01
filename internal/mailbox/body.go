@@ -5,12 +5,16 @@ import (
 	"cmp"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
+	"net/mail"
 	"strings"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-message"
 	_ "github.com/emersion/go-message/charset"
+
+	"github.com/403-html/sheaf/internal/markup"
 )
 
 const maxMail = 30 << 20
@@ -104,9 +108,9 @@ func ParseBody(raw []byte) *Body {
 		body.HTML = strings.ReplaceAll(body.HTML, "cid:"+id, uri)
 	}
 	if body.Text == "" && body.HTML != "" {
-		body.Text = plain(body.HTML)
+		body.Text = markup.Plain(body.HTML)
 	}
-	body.Unsub = findUnsub(body.HTML, body.Text)
+	body.Unsub = markup.FindUnsub(body.HTML, body.Text)
 	return body
 }
 
@@ -136,3 +140,28 @@ func (b *Body) add(part *message.Entity, images map[string]string) {
 }
 
 var imageType = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
+
+func replyInfo(body *Body, entity *message.Entity) {
+	body.MessageID = strings.Trim(strings.TrimSpace(entity.Header.Get("Message-Id")), "<>")
+	body.References = entity.Header.Get("References")
+	body.InReplyTo = strings.Trim(strings.TrimSpace(entity.Header.Get("In-Reply-To")), "<>")
+	list := func(key string) []string {
+		out := []string{}
+		addresses, err := (&mail.AddressParser{WordDecoder: decoder}).ParseList(entity.Header.Get(key))
+		if err != nil {
+			return out
+		}
+		for _, address := range addresses {
+			if address.Name == "" {
+				out = append(out, address.Address)
+			} else {
+				out = append(out, fmt.Sprintf("%s <%s>", strings.NewReplacer(",", " ", "<", " ", ">", " ", `"`, " ").Replace(clean(address.Name)), address.Address))
+			}
+		}
+		return out
+	}
+	body.To, body.Cc, body.Bcc = list("To"), list("Cc"), list("Bcc")
+	if body.ReplyTo = list("Reply-To"); len(body.ReplyTo) == 0 {
+		body.ReplyTo = list("From")
+	}
+}

@@ -75,7 +75,7 @@ func TestServerTextsKnown(t *testing.T) {
 	internal := []string{"this server does not report new mail", "redirect refused", "https only", "status •", "•",
 		"• is already allowed, as •", "person •: scan: •", "cannot delete the folder of person •: •", "the key file • is missing. Put it back from your backup", "the key file • is damaged"} // never on the page alone
 	count := 0
-	for _, dir := range []string{"app", "core", "groups", "moves", "rules", "compose", "search", "shelves", "sites", "news", "discover", "classify", "mailbox", "pattern"} {
+	for _, dir := range []string{"app", "core", "groups", "moves", "rules", "compose", "search", "shelves", "sites", "news", "discover", "classify", "mailbox", "markup", "pattern"} {
 		files, _ := filepath.Glob("../" + dir + "/*.go")
 		if len(files) == 0 {
 			t.Error("no code in", dir)

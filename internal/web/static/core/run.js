@@ -53,11 +53,14 @@ export async function undo(ids) {
       bad ||= answer.errors.map(srv).join(" ");
     }
   } catch (error) {
-    toast(srv(error.message), { bad: true });
-  } finally {
-    app.busy--;
+    bad = srv(error.message);
   }
-  await page.refresh();
+  app.busy--;
+  try {
+    await page.refresh();
+  } catch (error) {
+    bad ||= srv(error.message);
+  }
   page.renderTop();
   if (bad) return toast(bad, { bad: true });
   toast(tr("done-back", { n: back }) + (lost ? ", " + tr("done-lost", { n: lost }) : ""), { bad: lost > 0 });

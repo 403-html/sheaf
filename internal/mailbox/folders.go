@@ -4,18 +4,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
-	"net/mail"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-message"
-	"golang.org/x/net/html"
-
-	"github.com/403-html/sheaf/internal/classify"
 )
 
 const (
@@ -187,201 +180,6 @@ func (s *Session) SpamFolder(choice string) (string, error) {
 	return names[0], err
 }
 
-// Related finds the mails that belong to a conversation, by the ids in their headers.
-func (s *Session) Related(folder string, ids []string) ([]*classify.Msg, error) {
-	byHeader := func(key, value string) imap.SearchCriteria {
-		return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: key, Value: value}}}
-	}
-	// The first id started the conversation, so all replies name it.
-	criteria := byHeader("References", ids[0])
-	criteria = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{criteria, byHeader("In-Reply-To", ids[0])}}}
-	for _, id := range ids {
-		criteria = imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{criteria, byHeader("Message-ID", id)}}}
-	}
-	msgs, _, err := s.matching(folder, &criteria, 0, threadMails)
-	return msgs, err
-}
-
-// Page reads the newest mails of a folder, after an optional search.
-func (s *Session) Page(folder, query string, offset, limit int) (msgs []*classify.Msg, total int, err error) {
-	criteria := &imap.SearchCriteria{}
-	for _, word := range strings.Fields(query) {
-		byHeader := func(key string) imap.SearchCriteria {
-			return imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: key, Value: word}}}
-		}
-		criteria.Or = append(criteria.Or, [2]imap.SearchCriteria{byHeader("Subject"), {Or: [][2]imap.SearchCriteria{{byHeader("From"), byHeader("To")}}}})
-	}
-	return s.matching(folder, criteria, offset, limit)
-}
-
-// Contents searches the text of the mails, then all of each mail. head has only the extra mails.
-func (s *Session) Contents(folder string, words []string) (validity uint32, body, head []uint32, err error) {
-	s.step()
-	selected, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
-	if err != nil {
-		return
-	}
-	if body, err = s.search(&imap.SearchCriteria{Body: words}); err != nil {
-		return
-	}
-	head, err = s.search(&imap.SearchCriteria{Text: words})
-	head = slices.DeleteFunc(head, func(uid uint32) bool { return slices.Contains(body, uid) })
-	return selected.UIDValidity, body, head, err
-}
-
-func (s *Session) matching(folder string, criteria *imap.SearchCriteria, offset, limit int) (msgs []*classify.Msg, total int, err error) {
-	s.step()
-	selected, err := s.c.Select(folder, &imap.SelectOptions{ReadOnly: true}).Wait()
-	if err != nil {
-		return nil, 0, err
-	}
-	uids, err := s.search(criteria)
-	if err != nil {
-		return nil, 0, err
-	}
-	slices.Sort(uids)
-	slices.Reverse(uids)
-	page := uids[min(offset, len(uids)):min(offset+limit, len(uids))]
-	if len(page) == 0 {
-		return nil, len(uids), nil
-	}
-	msgs, err = s.Headers(&Box{Validity: selected.UIDValidity}, page)
-	for _, msg := range msgs {
-		msg.Folder = folder
-	}
-	slices.SortFunc(msgs, func(msg, sent *classify.Msg) int { return cmp.Compare(sent.UID, msg.UID) })
-	return msgs, len(uids), err
-}
-
-// ToInbox moves mails from the open folder to the inbox.
-func (s *Session) ToInbox(uids []uint32, folder string) error {
-	all, err := s.isAll(folder)
-	if err != nil {
-		return err
-	}
-	if !all {
-		_, _, err = s.Transfer(uids, Inbox)
-		return err
-	}
-	s.step()
-	_, err = s.c.Copy(uidSet(uids), Inbox).Wait()
-	return err
-}
-
-func replyInfo(body *Body, entity *message.Entity) {
-	body.MessageID = strings.Trim(strings.TrimSpace(entity.Header.Get("Message-Id")), "<>")
-	body.References = entity.Header.Get("References")
-	body.InReplyTo = strings.Trim(strings.TrimSpace(entity.Header.Get("In-Reply-To")), "<>")
-	list := func(key string) []string {
-		out := []string{}
-		addresses, err := (&mail.AddressParser{WordDecoder: decoder}).ParseList(entity.Header.Get(key))
-		if err != nil {
-			return out
-		}
-		for _, address := range addresses {
-			if address.Name == "" {
-				out = append(out, address.Address)
-			} else {
-				out = append(out, fmt.Sprintf("%s <%s>", strings.NewReplacer(",", " ", "<", " ", ">", " ", `"`, " ").Replace(clean(address.Name)), address.Address))
-			}
-		}
-		return out
-	}
-	body.To, body.Cc, body.Bcc = list("To"), list("Cc"), list("Bcc")
-	if body.ReplyTo = list("Reply-To"); len(body.ReplyTo) == 0 {
-		body.ReplyTo = list("From")
-	}
-}
-
-var leave = regexp.MustCompile(`(?i)(unsubscri|opt[- ]?out|stop receiving|email preferences|abmelden|abbestellen|austragen|newsletter abbest|wypisz|wypisać|rezygn|zrezygn|désabonn|désinscri|darse de baja|cancelar suscrip|annulla iscri|disiscri|afmelden|uitschrijven)`)
-
-var textLink = regexp.MustCompile(`https?://[^\s<>"]+`)
-
-// findUnsub looks for an unsubscribe link in the text of a mail.
-func findUnsub(htm, text string) string {
-	if htm != "" {
-		return unsubInHTML(htm)
-	}
-	lines := strings.Split(text, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		address := strings.TrimRight(textLink.FindString(lines[i]), ".,;:!?)")
-		if address != "" && WebLink(address) && (leave.MatchString(lines[i]) || i > 0 && leave.MatchString(lines[i-1])) {
-			return address
-		}
-	}
-	return ""
-}
-
-func unsubInHTML(htm string) (found string) {
-	href, label := "", ""
-	tokens := html.NewTokenizer(strings.NewReader(htm))
-	for kind := tokens.Next(); kind != html.ErrorToken; kind = tokens.Next() {
-		token := tokens.Token()
-		isLink := token.Data == "a"
-		switch {
-		case kind == html.StartTagToken && isLink:
-			href, label = strings.TrimSpace(attrOf(token.Attr, "href")), ""
-		case kind == html.TextToken:
-			label += token.Data
-		case kind == html.EndTagToken && isLink:
-			if WebLink(href) && (leave.MatchString(label) || leave.MatchString(href)) {
-				found = href // the last one is normally in the footer
-			}
-			href = ""
-		}
-	}
-	return found
-}
-
-func attrOf(list []html.Attribute, key string) string {
-	i := slices.IndexFunc(list, func(attr html.Attribute) bool { return attr.Key == key })
-	if i < 0 {
-		return ""
-	}
-	return list[i].Val
-}
-
-// WebLink accepts absolute http and https links only.
-func WebLink(target string) bool {
-	address, err := url.Parse(target)
-	return err == nil && (address.Scheme == "https" || address.Scheme == "http") && address.Host != ""
-}
-
-// plain turns HTML into text, for replies.
-func plain(htm string) string {
-	tokens := html.NewTokenizer(strings.NewReader(htm))
-	var builder strings.Builder
-	skip := 0
-	for {
-		kind := tokens.Next()
-		if kind == html.ErrorToken {
-			if !errors.Is(tokens.Err(), io.EOF) {
-				return ""
-			}
-			break
-		}
-		tok := tokens.Token()
-		switch kind {
-		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
-			switch tok.Data {
-			case "script", "style", "title":
-				if kind == html.StartTagToken {
-					skip++
-				} else if skip > 0 {
-					skip--
-				}
-			case "p", "br", "div", "tr", "li", "h1", "h2", "h3", "h4", "table", "blockquote":
-				builder.WriteString("\n")
-			}
-		case html.TextToken:
-			if skip == 0 {
-				builder.WriteString(strings.Join(strings.FieldsFunc(tok.Data, func(char rune) bool { return char == '\n' || char == '\r' || char == '\t' }), " "))
-			}
-		}
-	}
-	return strings.TrimSpace(regexp.MustCompile(`\n\s*\n+`).ReplaceAllString(builder.String(), "\n\n"))
-}
-
 // Doubles lists folders with the name of a purpose, for example "Sent", if another folder has it.
 func (s *Session) Doubles() ([]string, error) {
 	roles, err := s.Roles()
@@ -397,4 +195,142 @@ func (s *Session) Doubles() ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+func (s *Session) list() ([]*imap.ListData, error) {
+	s.step()
+	var opt *imap.ListOptions
+	if caps := s.c.Caps(); caps.Has(imap.CapSpecialUse) && caps.Has(imap.CapListExtended) {
+		opt = &imap.ListOptions{ReturnSpecialUse: true}
+	}
+	return s.c.List("", "*", opt).Collect()
+}
+
+// ArchiveFolder finds the archive of this account, or creates it.
+func (s *Session) ArchiveFolder(choice string) (string, error) {
+	name, err := s.FindArchive(choice)
+	if err != nil || name != "" {
+		return name, err
+	}
+	return s.createArchive()
+}
+
+// Exists returns an error if the server has no folder with this name.
+func (s *Session) Exists(name string) error {
+	boxes, err := s.list()
+	if err != nil {
+		return err
+	}
+	for _, listed := range boxes {
+		if listed.Mailbox == name {
+			return nil
+		}
+	}
+	return fmt.Errorf("the folder %q does not exist", name)
+}
+
+// FindArchive returns "" if there is no archive folder yet.
+func (s *Session) FindArchive(choice string) (string, error) {
+	boxes, err := s.list()
+	if err != nil {
+		return "", err
+	}
+	if choice != "" {
+		for _, listed := range boxes {
+			if listed.Mailbox == choice {
+				return choice, nil
+			}
+		}
+		return "", fmt.Errorf("the archive folder %q does not exist", choice)
+	}
+	for _, attr := range []imap.MailboxAttr{imap.MailboxAttrArchive, imap.MailboxAttrAll} {
+		for _, listed := range boxes {
+			if slices.Contains(listed.Attrs, attr) {
+				return listed.Mailbox, nil
+			}
+		}
+	}
+	for _, listed := range boxes {
+		name := listed.Mailbox[strings.LastIndex(listed.Mailbox, string(listed.Delim))+1:]
+		switch strings.ToLower(name) {
+		case RoleArchive, "archives", "archiv", "archiwum", "archivo", "archivio", "archief", "archived":
+			if !slices.Contains(listed.Attrs, imap.MailboxAttrNoSelect) {
+				return listed.Mailbox, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+func (s *Session) createArchive() (string, error) {
+	boxes, err := s.list()
+	if err != nil {
+		return "", err
+	}
+	delim := "."
+	if len(boxes) > 0 && boxes[0].Delim != 0 {
+		delim = string(boxes[0].Delim)
+	}
+	s.step()
+	if err = s.c.Create("Archive", nil).Wait(); err == nil {
+		return "Archive", nil
+	}
+	// Some servers allow new folders only below INBOX.
+	name := "INBOX" + delim + "Archive"
+	if err2 := s.c.Create(name, nil).Wait(); err2 != nil {
+		return "", fmt.Errorf("cannot create an archive folder: %w", err)
+	}
+	return name, nil
+}
+
+// isAll reports a folder that holds every mail, such as Gmail "All Mail".
+func (s *Session) isAll(folder string) (bool, error) {
+	boxes, err := s.list()
+	for _, listed := range boxes {
+		if listed.Mailbox == folder {
+			return slices.Contains(listed.Attrs, imap.MailboxAttrAll), err
+		}
+	}
+	return false, err
+}
+
+var (
+	spamName = regexp.MustCompile(`(?i)(spam|junk|bulk|unerwünscht|niechcian|śmieci|smieci|indésirable|indesiderata|no deseado|ongewenst|нежелат|quarant|kwarantann)`)
+	hamName  = regexp.MustCompile(`(?i)(no|not|kein|nie|false)[-_ ]?(spam|junk)|\bham\b`)
+)
+
+// SpamFolders lists the spam folders. Names differ per provider, and some
+// servers have more than one. A choice of the user wins.
+func (s *Session) SpamFolders(choice string) ([]string, error) {
+	if choice == "-" {
+		return nil, nil
+	}
+	boxes, err := s.list()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, listed := range boxes {
+		if slices.Contains(listed.Attrs, imap.MailboxAttrNoSelect) || listed.Mailbox == Inbox {
+			continue
+		}
+		leaf := listed.Mailbox[strings.LastIndex(listed.Mailbox, string(listed.Delim))+1:]
+		auto := slices.Contains(listed.Attrs, imap.MailboxAttrJunk) || spamName.MatchString(leaf) && !hamName.MatchString(leaf)
+		if choice == "" && auto || choice != "" && slices.Contains(strings.Split(choice, "\n"), listed.Mailbox) {
+			out = append(out, listed.Mailbox)
+		}
+	}
+	return out, nil
+}
+
+// Folders lists all folders that can hold mail, except the inbox.
+func (s *Session) Folders() ([]string, error) {
+	boxes, err := s.list()
+	out := []string{}
+	for _, listed := range boxes {
+		if !slices.Contains(listed.Attrs, imap.MailboxAttrNoSelect) && listed.Mailbox != Inbox {
+			out = append(out, listed.Mailbox)
+		}
+	}
+	return out, err
 }

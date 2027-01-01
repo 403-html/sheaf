@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -91,6 +92,32 @@ func TestUnsentMailIsNotLost(t *testing.T) {
 	if kept, err := env.st.Unsaved(1); err != nil || len(kept) != 0 {
 		t.Error("still on the computer:", kept, err)
 	}
+}
+
+// A server that takes the connection and then says nothing must not hold the end of the program, or cost the mail.
+func TestServerHangsAtTheEnd(t *testing.T) {
+	env, _ := sendSetup(t)
+	env.scan()
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	accounts, err := env.st.Accounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts[0].SMTPPort = silent.Addr().(*net.TCPAddr).Port
+	if err := env.a.SetSending(accounts[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.a.Queue(compose.Draft{Account: 1, To: "ben@x.example", Subject: "Lost?", Text: "Keep me"}); err != nil {
+		t.Fatal(err)
+	}
+	env.a.MaxFlush = 100 * time.Millisecond
+	env.a.Flush()
+	env.scan() // the next start
+	env.count("work", "Drafts", 1)
 }
 
 func TestForwardFiles(t *testing.T) {

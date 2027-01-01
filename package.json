@@ -6,7 +6,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "node tools/lint.mjs",
-    "lint:text": "markdownlint-cli2"
+    "lint:text": "markdownlint-cli2",
+    "test": "node --test --import ./internal/web/pagetest/setup.js \"internal/web/pagetest/*.test.js\""
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

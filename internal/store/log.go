@@ -1,6 +1,8 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+)
 
 // LogInfo is a part of the undo log.
 type LogInfo struct {

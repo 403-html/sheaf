@@ -62,13 +62,14 @@ export async function open(mail) {
   app.cursor = app.mails.items.findIndex((other) => other.id === mail.id);
   if (!mail.body) await download(mail);
   if (app.current !== mail) return;
-  if (isDraft && !mail.error && (await writeOn(mail))) return;
+  if (isDraft && mail.body && (await writeOn(mail))) return;
   page.renderRead();
   page.renderList();
   loadThread(mail);
   if (!mail.seen && mail.group !== GROUP.SPAM && !mail.error && !mail.warn) flag([mail.id], true, true);
 }
 async function download(mail) {
+  mail.error = "";
   page.renderRead();
   page.renderList();
   try {
@@ -86,6 +87,7 @@ function showDraft() {
 async function writeOn(mail) {
   const { to, cc, bcc, files } = mail.body;
   const line = (people) => people.join(", ");
+  mail.error = "";
   try {
     const draft = {
       account: mail.account,

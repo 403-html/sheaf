@@ -41,7 +41,7 @@ export default [
   { files: ["internal/web/static/design.js"], rules: { "no-magic-numbers": "off" } },
   // Tests may have numbers and long tables of cases.
   {
-    files: ["e2e/**/*.mjs", "tools/**/*.mjs"],
+    files: ["e2e/**/*.mjs", "tools/**/*.mjs", "internal/web/pagetest/*.js"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { ...readable, ...safe },
   },

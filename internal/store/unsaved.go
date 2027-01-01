@@ -1,6 +1,8 @@
 package store
 
-import "database/sql"
+import (
+	"database/sql"
+)
 
 // Unsaved is a mail that could not be sent, and that the server did not take as a draft yet.
 type Unsaved struct {

@@ -1,10 +1,8 @@
-package mailbox
+package markup
 
 import (
 	"strings"
 	"testing"
-
-	"github.com/emersion/go-message/mail"
 )
 
 func TestRich(t *testing.T) {
@@ -46,35 +44,12 @@ func TestSource(t *testing.T) {
 		`<b style="font-weight:normal">doc</b>`:                                                   "doc",
 		`<p><b>a<br>b</b></p>`:                                                                    "**a**\n**b**",
 	} {
-		if got, lost := (&Body{Text: "old", HTML: text}).Source(); got != want || lost {
+		if got, lost := Source("old", text); got != want || lost {
 			t.Errorf("%s\n got %q\nwant %q", text, got, want)
 		}
 	}
-	if text, lost := (&Body{HTML: `<table><tr><td>a</td><td>b</td></tr></table><img src=x>`}).Source(); text != "a b" || !lost {
+	if text, lost := Source("", `<table><tr><td>a</td><td>b</td></tr></table><img src=x>`); text != "a b" || !lost {
 		t.Errorf("%q %v", text, lost)
-	}
-}
-
-func TestBuildRich(t *testing.T) {
-	src := "**Hi** Ola\n\n\n- a\n- b\n\n> old"
-	for _, files := range [][]File{nil, {{Name: "a.txt", Data: []byte("a")}}} {
-		oneMail := &Mail{From: &mail.Address{Address: "a@b.c"}, To: []*mail.Address{{Address: "d@e.f"}}, Text: src, Files: files}
-		raw, err := oneMail.Build(false)
-		body := ParseBody(raw)
-		if err != nil || !strings.Contains(string(raw), "multipart/alternative") || !strings.Contains(body.HTML, "<strong>Hi</strong>") || !strings.Contains(body.HTML, "border-left") || len(body.Files) != len(files) {
-			t.Fatal(err, string(raw))
-		}
-		if text, lost := body.Source(); strings.ReplaceAll(text, "\r\n", "\n") != src || lost {
-			t.Fatalf("%q", text)
-		}
-		oneMail.Plain = true
-		if raw, _ = oneMail.Build(false); strings.Contains(string(raw), "text/html") {
-			t.Fatal(string(raw))
-		}
-		oneMail.Plain, oneMail.Text = false, "Hi"
-		if raw, _ = oneMail.Build(false); strings.Contains(string(raw), "text/html") {
-			t.Fatal(string(raw))
-		}
 	}
 }
 
@@ -85,6 +60,6 @@ func FuzzRich(fuzz *testing.F) {
 		if strings.Contains(host, "<script") {
 			t.Fatal(host)
 		}
-		(&Body{HTML: text, Text: "x"}).Source()
+		Source("x", text)
 	})
 }
