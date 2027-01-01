@@ -173,6 +173,12 @@ func TestUnsubscribe(t *testing.T) {
 	if oneLeaves, _ := env.a.Unsubscribable(); len(oneLeaves) != 2 || !oneLeaves[0].Still || oneLeaves[0].Mail.Subject != "Still here" || len(oneLeaves[0].IDs[1]) != 3 {
 		t.Fatal(len(oneLeaves), oneLeaves[0], oneLeaves[0].Mail)
 	}
+}
+
+func TestOneClick(t *testing.T) {
+	posts := 0
+	web := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { posts++ }))
+	defer web.Close()
 	// The test certificate is not trusted, so the request must fail.
 	if err := oneClick(web.URL, true); err == nil || posts != 0 {
 		t.Fatal("an untrusted certificate must stop the request")
@@ -204,6 +210,9 @@ func TestUnsubMethod(t *testing.T) {
 			t.Errorf("%+v: %+v", test, unsub)
 		}
 	}
+}
+
+func TestPublicAddress(t *testing.T) {
 	for address, want := range map[string]bool{"8.8.8.8": true, "127.0.0.1": false, "10.0.0.1": false, "169.254.169.254": false, "::1": false, "100.64.0.1": false, "::ffff:192.168.0.1": false} {
 		if public(net.ParseIP(address)) != want {
 			t.Error(address)
@@ -347,7 +356,7 @@ func TestSuspiciousChoices(t *testing.T) {
 	env.scan()
 	state, row := env.row(Suspicious)
 	for _, bad := range []string{"once", "always", "keep"} {
-		if _, err := env.a.Decide(Request{state.Rev, row.Key, 0, bad}); err == nil {
+		if _, err := env.a.Decide(Request{state.Rev, row.Key, 0, bad, 0}); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -431,7 +440,7 @@ func TestSweep(t *testing.T) {
 	env.count("work", "Spam", 5)
 	env.count("work", "INBOX", 3)
 	state, row := env.row(Spam)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "trash"}); err != nil || res.Deleted == 0 {
+	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "trash", 0}); err != nil || res.Deleted == 0 {
 		t.Fatal(res, err)
 	}
 	if err := env.a.DeleteSweep(state.Sweeps[0].ID); err != nil {
@@ -532,7 +541,7 @@ func TestDraft(t *testing.T) {
 		t.Fatal(oneBody.Files)
 	}
 	draft.Draft, draft.Keep, draft.Files = oneItem.ID, []int{0, 1}, nil
-	for _, bad := range []Draft{{Account: 1, Draft: oneItem.ID, Keep: []int{5}}, {Account: 2, Draft: oneItem.ID}, {Account: 1, Files: []mailbox.File{{Data: make([]byte, maxFiles+1)}}}} {
+	for _, bad := range []Draft{{Account: 1, Draft: oneItem.ID, Keep: []int{5}}, {Account: 2, Draft: oneItem.ID}, {Account: 1, Files: []mailbox.File{{Data: make([]byte, 20<<20+1)}}}} {
 		if _, err := env.a.SaveDraft(bad); err == nil {
 			t.Fatal(bad.Draft, bad.Keep)
 		}

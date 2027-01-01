@@ -23,8 +23,10 @@ func TestOutbox(t *testing.T) {
 		}
 	}
 	draft := Draft{Account: 1, To: "Ben Fox <ben@x.example>", Subject: "Hi", Text: "Hello"}
-	if _, err := env.a.Queue(Draft{Account: 1, To: "no address"}); err == nil || len(env.a.out.all) != 0 {
-		t.Fatal("a bad mail must fail at once")
+	for range 2 { // the first try leaves nothing behind
+		if _, err := env.a.Queue(Draft{Account: 1, Draft: 5, To: "no address"}); err == nil || strings.Contains(err.Error(), "on its way") {
+			t.Fatal("a bad mail must fail at once:", err)
+		}
 	}
 	queued, err := env.a.Queue(draft)
 	if err != nil {

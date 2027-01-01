@@ -101,6 +101,18 @@ func (a *App) resync(account store.Account) error {
 	return err
 }
 
+// startBatch collects the accounts that the steps change, until endBatch.
+func (a *App) startBatch() { a.batch = &batch{map[int64]store.Account{}} }
+
+func (a *App) endBatch() map[int64]store.Account {
+	if a.batch == nil {
+		return nil
+	}
+	dirty := a.batch.dirty
+	a.batch = nil
+	return dirty
+}
+
 // Batch runs the steps in order. A failed step does not stop the next ones.
 func (a *App) Batch(steps []Step) ([]*Result, error) {
 	if len(steps) == 0 || len(steps) > maxSteps {
@@ -110,8 +122,8 @@ func (a *App) Batch(steps []Step) ([]*Result, error) {
 	a.queued.Add(left)
 	defer func() { a.queued.Add(-left) }()
 	defer a.begin()()
-	a.batch = &batch{map[int64]store.Account{}}
-	defer func() { a.batch = nil }()
+	a.startBatch()
+	defer a.endBatch()
 	out := make([]*Result, len(steps))
 	for i := 0; i < len(steps); {
 		a.index.drop() // the step before changed the lists
@@ -132,7 +144,7 @@ func (a *App) Batch(steps []Step) ([]*Result, error) {
 		a.queued.Add(-int64(size))
 	}
 	last := out[len(out)-1]
-	for _, account := range a.batch.dirty {
+	for _, account := range a.endBatch() {
 		if _, err := a.sync(account); err != nil {
 			last.Errors = append(last.Errors, account.Name+": "+err.Error())
 		}
@@ -175,10 +187,15 @@ func (a *App) steps(steps []Step) ([]*Result, []error) {
 		}
 		return a.makeAll(rules)
 	}
-	for i := range steps {
-		steps[i].Seen = max(steps[i].Seen, 0)
+	requests := make([]Request, len(steps))
+	for i, step := range steps {
+		requests[i] = step.request()
 	}
-	return a.decideAll(steps)
+	return a.decideAll(requests)
+}
+
+func (s Step) request() Request {
+	return Request{Key: s.Key, Account: s.Account, Action: s.Action, Seen: max(s.Seen, 0)}
 }
 
 func (a *App) step(step Step) (*Result, error) {
@@ -192,7 +209,7 @@ func (a *App) step(step Step) (*Result, error) {
 	case "toinbox":
 		return a.toInbox(step.IDs)
 	case "decide":
-		return a.decide(Request{Key: step.Key, Account: step.Account, Action: step.Action}, max(step.Seen, 0))
+		return a.decide(step.request())
 	case doRule:
 		return a.makeTimed(step.Rule)
 	case "group":

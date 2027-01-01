@@ -19,14 +19,14 @@ func TestFolderEdit(t *testing.T) {
 	env.scan()
 	make := func(parent, name, want string) {
 		t.Helper()
-		if got, err := env.a.MakeFolder(FolderEdit{1, parent, name}); got != want || err != nil {
+		if got, err := makeFolder(env.a, FolderEdit{1, parent, name}); got != want || err != nil {
 			t.Fatal(got, err)
 		}
 	}
 	make("", "Firma Ł&B", "Firma Ł&B")
 	make("Firma Ł&B", "2026", "Firma Ł&B/2026")
 	for _, bad := range []string{"", " ", "a/b", "INBOX", "x*", "firma ł&b"} {
-		if _, err := env.a.MakeFolder(FolderEdit{1, "", bad}); err == nil {
+		if _, err := makeFolder(env.a, FolderEdit{1, "", bad}); err == nil {
 			t.Error("accepted", bad)
 		}
 	}

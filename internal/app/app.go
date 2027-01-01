@@ -512,18 +512,8 @@ func (a *App) Close() error {
 	a.op.Lock()
 	defer a.op.Unlock()
 	a.hangUp()
-	a.reader.mu.Lock()
-	defer a.reader.mu.Unlock()
-	for id, session := range a.reader.open {
-		session.Close()
-		delete(a.reader.open, id)
-	}
-	a.threads.mu.Lock()
-	defer a.threads.mu.Unlock()
-	for id, session := range a.threads.open {
-		session.Close()
-		delete(a.threads.open, id)
-	}
+	a.reader.closeAll()
+	a.threads.closeAll()
 	return a.st.Close()
 }
 
@@ -537,9 +527,7 @@ func (a *App) RemoveAccount(id int64) error {
 	a.reader.close(id)
 	a.threads.close(id)
 	a.live.forget(id)
-	a.watch.mu.Lock()
 	a.unwatchOne(id)
-	a.watch.mu.Unlock()
 	if err := a.st.RemoveAccount(id); err != nil {
 		return err
 	}
@@ -742,6 +730,7 @@ type Request struct {
 	Key     string `json:"key"`
 	Account int64  `json:"account"` // 0 means all accounts
 	Action  string `json:"action"`
+	Seen    int    `json:"-"` // mails in the row when the user clicked, or -1
 }
 
 // Decide runs one button click. A click on an old list has no effect.
@@ -750,12 +739,13 @@ func (a *App) Decide(request Request) (*Result, error) {
 	if request.Rev != a.rev.Load() {
 		return nil, ErrStale
 	}
-	return a.decide(request, -1)
+	request.Seen = -1
+	return a.decide(request)
 }
 
 // decide refuses a row that has more mails than the user saw. -1 skips this check.
-func (a *App) decide(request Request, seen int) (*Result, error) {
-	results, errs := a.decideAll([]Step{{Key: request.Key, Account: request.Account, Action: request.Action, Seen: seen}})
+func (a *App) decide(request Request) (*Result, error) {
+	results, errs := a.decideAll([]Request{request})
 	return results[0], errs[0]
 }
 
@@ -779,7 +769,7 @@ func target(action string) (to int, ok bool) {
 }
 
 // decideAll does decisions for several rows. All moves must have the same target, so they go together.
-func (a *App) decideAll(steps []Step) ([]*Result, []error) {
+func (a *App) decideAll(steps []Request) ([]*Result, []error) {
 	out, errs := make([]*Result, len(steps)), make([]error, len(steps))
 	rows, accounts, _, err := a.rows()
 	if err != nil {
@@ -842,7 +832,7 @@ func (a *App) moveJobs(accounts []store.Account, jobs map[int64][]job, to int, r
 }
 
 // decidable finds the row of a decision, as the user saw it.
-func (a *App) decidable(rows []*Row, step Step) (*Row, error) {
+func (a *App) decidable(rows []*Row, step Request) (*Row, error) {
 	i := slices.IndexFunc(rows, func(row *Row) bool { return row.Key == step.Key })
 	if i < 0 {
 		return nil, ErrStale
@@ -873,7 +863,7 @@ func (a *App) decidable(rows []*Row, step Step) (*Row, error) {
 }
 
 // mark does the decisions that move no mail to another folder of the list.
-func (a *App) mark(row *Row, step Step) (*Result, error) {
+func (a *App) mark(row *Row, step Request) (*Result, error) {
 	res := &Result{Errors: []string{}}
 	switch step.Action {
 	case store.MarkChecked:

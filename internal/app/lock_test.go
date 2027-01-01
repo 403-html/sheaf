@@ -50,7 +50,7 @@ func TestLock(t *testing.T) {
 	}
 	// A click on the row is a choice. It opens the lock for this sender.
 	state, row := env.row(Patterned)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always"}); err != nil || res.Archived != 4 || res.Locked != 0 {
+	if res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always", 0}); err != nil || res.Archived != 4 || res.Locked != 0 {
 		t.Fatal(res, err)
 	}
 	if policy, _ := env.st.Policy(); !slices.Equal(policy["Bank"].Except, []string{"info@mbank.pl"}) {
@@ -80,8 +80,8 @@ func TestOthersToGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules, _ := env.st.Rules()
-	if rule, err := env.a.edited(RuleEdit{ID: rules[0].ID, Pattern: pattern.Others, Action: "after:30"}); err != nil || rule.Pattern != pattern.Others {
-		t.Fatal(rule, err)
+	if view, err := env.a.PreviewEdit(RuleEdit{ID: rules[0].ID, Pattern: pattern.Others, Action: "after:30"}); err != nil || view.Pattern != pattern.Others {
+		t.Fatal(view, err)
 	}
 	if err := env.a.SetPatternGroup(addr, row.Pattern, "Bank"); err != nil {
 		t.Fatal(err)
@@ -103,11 +103,11 @@ func TestCodeInRow(t *testing.T) {
 	env.send("work", from, "Welcome to the shop, part %d", 1)
 	env.scan()
 	state, row := env.row(Leftover)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "once"}); err != nil || res.Archived != 1 || res.Locked != 1 {
+	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "once", 0}); err != nil || res.Archived != 1 || res.Locked != 1 {
 		t.Fatal(res, err)
 	}
 	state, row = env.row(Single)
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "once"}); err != nil || res.Archived != 1 {
+	if res, err := env.a.Decide(Request{state.Rev, row.Key, 0, "once", 0}); err != nil || res.Archived != 1 {
 		t.Fatal(res, err)
 	}
 }

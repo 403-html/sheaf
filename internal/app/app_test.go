@@ -89,7 +89,7 @@ func (e *env) row(group int) (*State, *Row) {
 func (e *env) decide(group int, account int64, action string) *Result {
 	e.t.Helper()
 	state, row := e.row(group)
-	res, err := e.a.Decide(Request{state.Rev, row.Key, account, action})
+	res, err := e.a.Decide(Request{state.Rev, row.Key, account, action, 0})
 	if err != nil || len(res.Errors) > 0 {
 		e.t.Fatal(res, err)
 	}
@@ -155,7 +155,7 @@ func TestNoSafeMove(t *testing.T) {
 	env.send("work", bot, "Report number %d is ready", 3)
 	env.scan()
 	state, row := env.row(Patterned)
-	res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once"})
+	res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once", 0})
 	if err != nil || len(res.Errors) != 1 || res.Archived != 0 {
 		t.Fatal(res, err)
 	}
@@ -204,7 +204,7 @@ func TestNeverAutomatic(t *testing.T) {
 		t.Fatal(row.Locked, row.Locks, row.LockedBy)
 	}
 	// A click on the row does not unlock login codes.
-	if res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always"}); err != nil || res.Archived != 0 || res.Locked != 5 {
+	if res, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always", 0}); err != nil || res.Archived != 0 || res.Locked != 5 {
 		t.Fatal(res, err)
 	}
 	env.count("work", "INBOX", 13)
@@ -212,14 +212,14 @@ func TestNeverAutomatic(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, row = env.row(Protected)
-	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always"}); err == nil {
+	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "always", 0}); err == nil {
 		t.Fatal("protected mail must not accept a rule")
 	}
 	state, row = env.row(Suspicious)
-	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once"}); err == nil {
+	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once", 0}); err == nil {
 		t.Fatal("suspicious mail must not move")
 	}
-	if _, err := env.a.Decide(Request{state.Rev - 1, row.Key, 1, "checked"}); !errors.Is(err, ErrStale) {
+	if _, err := env.a.Decide(Request{state.Rev - 1, row.Key, 1, "checked", 0}); !errors.Is(err, ErrStale) {
 		t.Fatal(err)
 	}
 }
@@ -351,7 +351,7 @@ func TestQuietScanKeepsRevision(t *testing.T) {
 	env.scan()
 	state, row := env.row(Patterned)
 	env.scan()
-	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once"}); err != nil {
+	if _, err := env.a.Decide(Request{state.Rev, row.Key, 1, "once", 0}); err != nil {
 		t.Fatal(err)
 	}
 }

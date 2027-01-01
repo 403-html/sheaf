@@ -76,13 +76,15 @@ func (a *App) watchAll(accounts []store.Account) {
 func (a *App) unwatch() {
 	a.watch.mu.Lock()
 	defer a.watch.mu.Unlock()
-	for id := range a.watch.open {
-		a.unwatchOne(id)
+	for _, stop := range a.watch.open {
+		stop()
 	}
+	clear(a.watch.open)
 }
 
-// unwatchOne needs the lock.
 func (a *App) unwatchOne(id int64) {
+	a.watch.mu.Lock()
+	defer a.watch.mu.Unlock()
 	if stop := a.watch.open[id]; stop != nil {
 		stop()
 		delete(a.watch.open, id)

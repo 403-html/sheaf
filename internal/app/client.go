@@ -307,6 +307,15 @@ func (r *reader) close(acct int64) {
 	r.bodies, r.order = nil, nil
 }
 
+func (r *reader) closeAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, session := range r.open {
+		session.Close()
+		delete(r.open, id)
+	}
+}
+
 func (r *reader) cached(id int64) *mailbox.Body {
 	r.cache.Lock()
 	defer r.cache.Unlock()

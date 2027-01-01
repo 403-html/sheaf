@@ -37,16 +37,16 @@ var byProvider = regexp.MustCompile(`(?i)^(\[Gmail\]|\[Google Mail\])(/|$)|spam|
 const ownMail = "sent"
 
 // shelved calls "each" for all mails, with the protected group if the mail can move and come back.
-func (ix *index) shelved(each func(group string, item *Item)) {
+func shelved(lists *index, each func(group string, item *Item)) {
 	kinds := map[string]string{}
-	for _, row := range ix.rows {
+	for _, row := range lists.rows {
 		if row.Group == Protected && len(row.Reasons) > 0 {
 			kinds[row.Key] = row.Reasons[0]
 		} else if row.Mine {
 			kinds[row.Key] = ownMail
 		}
 	}
-	for _, item := range ix.items {
+	for _, item := range lists.items {
 		kind := kinds[item.Key]
 		if item.msg.MessageID == "" || kind == ownMail && item.Folder == "" && !item.msg.Kept {
 			kind = ""
@@ -78,7 +78,7 @@ func (a *App) Shelves() ([]Shelf, error) {
 	for _, account := range index.accounts {
 		sent[account.ID] = account.Host != "imap.gmail.com" && roleFolder(account, mailbox.RoleSent) != ""
 	}
-	index.shelved(func(group string, item *Item) {
+	shelved(index, func(group string, item *Item) {
 		if group == ownMail && !sent[item.Account] {
 			group = ""
 		}
@@ -207,7 +207,7 @@ func (a *App) shelfJobs(acct int64, auto bool) (map[string]job, error) {
 		}
 	}
 	jobs := map[string]job{}
-	index.shelved(func(group string, item *Item) {
+	shelved(index, func(group string, item *Item) {
 		if item.Account == acct && !undone[item.msg.MessageID] {
 			job := jobs[group]
 			job.msgs = append(job.msgs, item.msg)
@@ -405,7 +405,7 @@ func (a *App) empty(account store.Account, kept string, res *Result) error {
 	}
 	names := strings.Split(kept, "\n")
 	todo := job{title: mailbox.Inbox, all: true}
-	index.shelved(func(group string, item *Item) {
+	shelved(index, func(group string, item *Item) {
 		msg := item.msg
 		if item.Account != account.ID || group != "" && group != ownMail || msg.MessageID == "" || skip[msg.MessageID] || before[msg.MessageID] {
 			return

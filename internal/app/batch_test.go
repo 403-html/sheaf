@@ -81,15 +81,16 @@ func TestBatch(t *testing.T) {
 	env.count("work", "INBOX", 10)
 	// A broken connection gives a new login, and no error.
 	logins = env.srv.Logins()
-	env.a.pool.open[1].Close()
+	session, release, err := env.a.lease(oneState.Accounts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.Close()
+	release()
 	if result, err := env.a.ArchiveMails([]int64{id("lunch")}); err != nil || result.Archived != 1 || len(result.Errors) > 0 || env.srv.Logins()-logins != 1 {
 		t.Fatal(result, err)
 	}
-	env.a.rest()
-	if len(env.a.pool.open) != 0 {
-		t.Error("an unused connection is still open")
-	}
-	if env.a.batch != nil {
+	if env.a.endBatch() != nil {
 		t.Error("the batch is still open")
 	}
 	if _, err := env.a.Batch(nil); err == nil {

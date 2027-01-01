@@ -13,17 +13,14 @@ type FolderEdit struct {
 	Name, To string
 }
 
-// MakeFolder makes a folder of the user and returns its full name.
-func (a *App) MakeFolder(edit FolderEdit) (string, error) {
-	defer a.begin()()
-	account, err := a.account(edit.Account)
-	if err == nil && edit.Name != "" {
-		_, err = a.checkFolder(edit.Account, edit.Name)
-	}
+// makeFolder makes a folder of the user and returns its full name.
+func makeFolder(engine *App, edit FolderEdit) (string, error) {
+	defer engine.begin()()
+	account, err := engine.account(edit.Account)
 	if err != nil {
 		return "", err
 	}
-	session, release, err := a.lease(account)
+	session, release, err := engine.lease(account)
 	if err != nil {
 		return "", err
 	}
@@ -32,5 +29,5 @@ func (a *App) MakeFolder(edit FolderEdit) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return name, a.st.SaveFolderList(account.ID, append(slices.Clone(account.Folders), store.Folder{Name: name, Local: true}))
+	return name, engine.st.SaveFolderList(account.ID, append(slices.Clone(account.Folders), store.Folder{Name: name, Local: true}))
 }

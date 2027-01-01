@@ -5,18 +5,9 @@ import (
 	"slices"
 
 	"github.com/403-html/sheaf/internal/mailbox"
-	"github.com/403-html/sheaf/internal/store"
 )
 
 var errFolder = errors.New("Choose a folder of this account")
-
-func (a *App) checkFolder(id int64, name string) (store.Account, error) {
-	account, err := a.account(id)
-	if err == nil && !slices.ContainsFunc(account.Folders, func(folder store.Folder) bool { return folder.Name == name && folder.Role == "" }) {
-		err = errFolder
-	}
-	return account, err
-}
 
 // wholeFolder reads all mails of a folder, and their ids.
 func wholeFolder(session *mailbox.Session, acct int64, name string) (todo job, ids []string, err error) {

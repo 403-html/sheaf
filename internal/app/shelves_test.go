@@ -39,7 +39,7 @@ func TestShelve(t *testing.T) {
 	}
 	env.scan()
 	for _, edit := range []FolderEdit{{1, "", "Old"}, {1, "Old", "Money"}, {1, "", "Mix"}, {1, "", "Untouched"}, {1, "", "Teczka"}} {
-		if _, err := env.a.MakeFolder(edit); err != nil {
+		if _, err := makeFolder(env.a, edit); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -175,7 +175,7 @@ func TestFileNewMail(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.scan()
-	if _, err := env.a.MakeFolder(FolderEdit{1, "", "Sorted"}); err != nil {
+	if _, err := makeFolder(env.a, FolderEdit{1, "", "Sorted"}); err != nil {
 		t.Fatal(err)
 	}
 	if result, err := env.a.Shelve([]Shelving{{1, "Bank", "Money"}, {1, "HR", "Work"}}, false); err != nil || result.Filed != 2 {
@@ -188,7 +188,7 @@ func TestFileNewMail(t *testing.T) {
 	env.send("work", "Ola <ola@home.example>", "Lunch %d", 1)
 	env.scan()
 	env.count("work", "Money", 2) // the switch is off
-	if err := errors.Join(env.a.SetPref("file", "1"), env.st.SetPref(keptPref(1), "Sorted")); err != nil {
+	if err := errors.Join(env.a.SetPref("file", "1"), env.st.SetPref("kept:1", "Sorted")); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.srv.Deliver("work", demo.Mail{Folder: "Sorted", From: "eva@home.example", Subject: "Hi"}); err != nil {
@@ -220,11 +220,11 @@ func TestShelveOwnMail(t *testing.T) {
 	if err := env.st.SetSending(account); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.a.MakeFolder(FolderEdit{1, "", "Firm"}); err != nil {
+	if _, err := makeFolder(env.a, FolderEdit{1, "", "Firm"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := errors.Join(env.srv.Deliver("work", demo.Mail{Folder: "Firm", From: own, Subject: "Invoice"}), env.srv.Deliver("work", demo.Mail{From: own, Subject: "Fake"}),
-		env.st.SetPref("file", "1"), env.st.SetPref(shelfPref(1), "[]"), env.st.SetPref(keptPref(1), "Firm")); err != nil {
+		env.st.SetPref("file", "1"), env.st.SetPref("shelf:1", "[]"), env.st.SetPref("kept:1", "Firm")); err != nil {
 		t.Fatal(err)
 	}
 	env.scan() // the switch empties "Firm" to the inbox
@@ -244,7 +244,7 @@ func TestShelveOwnMail(t *testing.T) {
 	}
 	env.count("work", "Sent", 1)
 	env.count("work", "INBOX", 1)
-	if prefs, _ := env.st.Prefs(); strings.Contains(prefs[shelfPref(1)], "sent") {
+	if prefs, _ := env.st.Prefs(); strings.Contains(prefs["shelf:1"], "sent") {
 		t.Error("Sent is not for the switch")
 	}
 }

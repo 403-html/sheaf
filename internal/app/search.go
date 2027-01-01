@@ -264,7 +264,7 @@ func (a *App) Inside(ctx context.Context, filter Filter) (*Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	places, order := index.notFound(filter, wanted)
+	places, order := notFound(index, filter, wanted)
 	var inText, inHead []*Item
 	for _, place := range order {
 		text, head, err := a.inFolder(ctx, place, strings.Fields(filter.Query), places[place])
@@ -284,9 +284,9 @@ func (a *App) Inside(ctx context.Context, filter Filter) (*Page, error) {
 }
 
 // notFound are the mails of a view that List does not find, and their folders in order.
-func (ix *index) notFound(filter Filter, wanted *wanted) (places map[mailPlace]map[serverID]*Item, order []mailPlace) {
+func notFound(lists *index, filter Filter, wanted *wanted) (places map[mailPlace]map[serverID]*Item, order []mailPlace) {
 	places = map[mailPlace]map[serverID]*Item{}
-	for _, item := range ix.items {
+	for _, item := range lists.items {
 		if item.Group == Spam || !filter.fits(item) || wanted.rank(item.text) >= 0 {
 			continue
 		}
