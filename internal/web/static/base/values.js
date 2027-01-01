@@ -9,3 +9,6 @@ export const GROUP = Object.freeze({
   SPAM: 7,
   OTHER: 8, // mail in any other folder
 });
+
+// The usual ports of mail servers.
+export const PORT = Object.freeze({ IMAP_TLS: 993, IMAP: 143, SMTP_TLS: 465, SMTP: 587 });

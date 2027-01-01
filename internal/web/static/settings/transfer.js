@@ -6,6 +6,8 @@ import { applyLook } from "../core/panes.js";
 import { app, page } from "../core/state.js";
 import { option, section } from "./parts.js";
 
+const MAX_SIZE = 3e6; // bytes, the same as in window.go
+
 export function transfer() {
   const pick = el("input", {
     type: "file",
@@ -14,7 +16,7 @@ export function transfer() {
     onchange: async (event) => {
       const file = event.target.files[0];
       event.target.value = "";
-      if (file) importFile(file.size > 3e6 ? "" : await file.text());
+      if (file) importFile(file.size > MAX_SIZE ? "" : await file.text());
     },
   });
   if (app.state.window)

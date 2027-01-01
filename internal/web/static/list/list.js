@@ -28,8 +28,10 @@ import {
 import { dataTable, sortOf } from "../core/sorting.js";
 import { $, app, page, selected } from "../core/state.js";
 import { nothing } from "./blank.js";
-import { groupList, groupTable, picked } from "./tables.js";
+import { MEASURED, groupList, groupTable, picked } from "./tables.js";
 import { unsubList } from "./unsubscribe.js";
+
+const WAITING_ROWS = 3;
 
 export function render() {
   page.visit();
@@ -174,7 +176,7 @@ function moreMails(body, grown) {
   async function next() {
     let ok = true;
     app.pager?.disconnect();
-    box.replaceChildren(skeleton(3));
+    box.replaceChildren(skeleton(WAITING_ROWS));
     try {
       await page.loadMails(true);
     } catch (error) {
@@ -298,7 +300,7 @@ function mailTable(label, spam, live, all) {
       },
       single && {
         at: "acts",
-        w: Math.max(TOOL, ...app.mails.items.slice(0, 50).map((mail) => widthOf(tools(mail)))) + "px",
+        w: Math.max(TOOL, ...app.mails.items.slice(0, MEASURED).map((mail) => widthOf(tools(mail)))) + "px",
         cell: (mail) => el("div", { class: "acts" }, tools(mail)),
       },
     ].filter(Boolean),

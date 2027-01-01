@@ -1,3 +1,4 @@
+import { PORT } from "../base/values.js";
 import { closed, help } from "../base/help.js";
 import { num, srv, tr } from "../base/l10n.js";
 import { avatar, el, icon, iconBtn, note, select, toast } from "../base/ui.js";
@@ -134,8 +135,8 @@ function accountForm() {
       field(tr("server"), "host", { placeholder: "imap.example.com" }),
       "security",
       "port",
-      993,
-      143,
+      PORT.IMAP_TLS,
+      PORT.IMAP,
       field(tr("user"), "username", { placeholder: "you@example.com" }),
     ),
     server(
@@ -143,8 +144,8 @@ function accountForm() {
       field(tr("server"), "smtpHost", { placeholder: "smtp.example.com" }),
       "smtpSecurity",
       "smtpPort",
-      465,
-      587,
+      PORT.SMTP_TLS,
+      PORT.SMTP,
     ),
   );
   // A field that needs an answer must be in sight.

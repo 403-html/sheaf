@@ -1,11 +1,13 @@
-import { size } from "../base/format.js";
+import { MEGABYTE, size } from "../base/format.js";
 import { srv, tr } from "../base/l10n.js";
 import { el, icon, iconBtn, parts, toast } from "../base/ui.js";
 import { api } from "../core/api.js";
 import { $, app } from "../core/state.js";
 import { showSave } from "./compose.js";
 
-const MAX_FILES = 20 * 1024 * 1024; // the same limit as on the server
+const LETTER_BTNS = 3; // bold, italic and link stand apart
+const MAX_MB = 20;
+const MAX_FILES = MAX_MB * MEGABYTE; // the same limit as on the server
 export function addFiles(list) {
   const draft = app.compose;
   const all = [...draft.files, ...[...list].map((file) => ({ file, name: file.name, size: file.size }))];
@@ -98,7 +100,7 @@ function addLink(area) {
   const url = /^https?:\/\/\S+$/.test(chosen);
   const link = url ? `[](${chosen})` : `[${chosen}](https://)`;
   if (url || !chosen) put(area, start, area.selectionEnd, link, start + 1);
-  else put(area, start, area.selectionEnd, link, start + chosen.length + 3, start + link.length - 1);
+  else put(area, start, area.selectionEnd, link, start + `[${chosen}](`.length, start + link.length - 1);
 }
 // Enter goes on with a list. Enter on an empty item ends it.
 function nextItem(event) {
@@ -106,11 +108,12 @@ function nextItem(event) {
   const cursor = area.selectionStart;
   const from = area.value.lastIndexOf("\n", cursor - 1) + 1;
   const match = area.value.slice(from, cursor).match(/^(\s*)(?:([-*])|(\d+)\.) (.*)$/);
+  const [, indent, bullet, number, text] = match ?? [];
   if (!match || event.isComposing || event.shiftKey || cursor !== area.selectionEnd) return;
   if (
-    match[3] &&
-    match[4] &&
-    match[3] !== "1" &&
+    number &&
+    text &&
+    number !== "1" &&
     !/^\s*\d+\. /.test(
       area.value
         .slice(0, Math.max(0, from - 1))
@@ -120,7 +123,7 @@ function nextItem(event) {
   )
     return; // a date, such as "30. grudnia"
   event.preventDefault();
-  if (match[4].trim()) put(area, cursor, cursor, `\n${match[1]}${match[2] ?? +match[3] + 1 + "."} `);
+  if (text.trim()) put(area, cursor, cursor, `\n${indent}${bullet ?? +number + 1 + "."} `);
   else put(area, from, cursor, "");
 }
 const FORMAT = {
@@ -178,7 +181,7 @@ export function formatBar(draft, text) {
     el(
       "div",
       { class: "fmt", role: "toolbar", "aria-label": tr("formatting") },
-      parts(btns.slice(0, 3), btns.slice(3)),
+      parts(btns.slice(0, LETTER_BTNS), btns.slice(LETTER_BTNS)),
       el("span", { class: "grow" }),
       eye,
     ),

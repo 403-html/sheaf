@@ -1,3 +1,4 @@
+import { dateOf } from "../base/format.js";
 import { locale, tr } from "../base/l10n.js";
 import { avatar, chip, el, icon, iconBtn, parts, select } from "../base/ui.js";
 import { arrange } from "../core/panes.js";
@@ -161,7 +162,7 @@ export function composeView() {
           "span",
           { class: "copied" },
           tr("copy-of", {
-            date: new Date(draft.copied * 1000).toLocaleDateString(locale(), {
+            date: dateOf(draft.copied).toLocaleDateString(locale(), {
               day: "numeric",
               month: "long",
               year: "numeric",

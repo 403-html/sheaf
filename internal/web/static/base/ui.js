@@ -1,5 +1,20 @@
 // Components of the design system. See design.html.
 import { tr } from "./l10n.js";
+
+const LONG_TIP = 50; // letters, then the tip gets two lines
+const TIP_ROOM = 34; // pixels below a button that a tip needs
+const TIP_GAP = 5;
+const EDGE = 8; // pixels that stay free at the edge of the window
+const MENU_GAP = 6;
+const MENU_WIDTH = 180;
+const MENU_INDENT = 20; // for a menu that the keyboard opens
+const SAME_CLICK = 250; // milliseconds: the click that closed the menu does not open it again
+const TYPE_TIME = 700; // milliseconds between two letters of one word
+const TOAST_TIME = 3500;
+const UNDO_TIME = 9000;
+const SKELETON_ROWS = 12;
+const POINT_LIFT = 4; // pixels between the mouse and its menu
+const HASH_STEP = 31; // a prime number spreads the colors
 // Mail text goes in as text nodes only, never as HTML.
 export function el(tag, props = {}, ...kids) {
   const node = document.createElement(tag);
@@ -7,7 +22,7 @@ export function el(tag, props = {}, ...kids) {
     if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
     else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
   }
-  node.append(...kids.flat(3).filter((kid) => kid != null && kid !== false && kid !== ""));
+  node.append(...kids.flat(Infinity).filter((kid) => kid != null && kid !== false && kid !== ""));
   return node;
 }
 // Browsers keep an old icon file after an update, so each page load asks for it again.
@@ -57,7 +72,7 @@ export function avatar(name, addr) {
       .join("")
       .toUpperCase() || "?";
   let hash = 0;
-  for (const letter of addr || text) hash = (hash * 31 + letter.codePointAt(0)) >>> 0;
+  for (const letter of addr || text) hash = (hash * HASH_STEP + letter.codePointAt(0)) >>> 0;
   return el("span", { class: "av c-" + COLORS[hash % COLORS.length], "aria-hidden": "true" }, initials);
 }
 export const chip = (text, color) => el("span", { class: "chip c-" + color }, text);
@@ -272,7 +287,7 @@ export function pattern(words, holes = []) {
 // Groups of buttons with a thin line between them. Empty groups leave no line.
 export const parts = (...groups) =>
   groups
-    .map((group) => [group].flat(4).filter(Boolean))
+    .map((group) => [group].flat(Infinity).filter(Boolean))
     .filter((group) => group.length)
     .flatMap((group, i) => (i ? [el("span", { class: "split" }), ...group] : group));
 // Two lines in one cell. A narrow list shows only the first one.
@@ -394,7 +409,7 @@ export function tokens(label, key, values, placeholder, onchange) {
   return el("div", { class: "lab" }, label, box);
 }
 // Grey bars that blink while mails load. They need no words.
-export const skeleton = (count = 12) =>
+export const skeleton = (count = SKELETON_ROWS) =>
   el(
     "div",
     { class: "skel", role: "status", "aria-label": tr("loading") },
@@ -428,12 +443,13 @@ const showTip = (event) => {
   tip.hidden = !anchor;
   if (!anchor) return;
   tip.textContent = anchor.dataset.tip;
-  tip.classList.toggle("wide", anchor.dataset.tip.length > 50);
+  tip.classList.toggle("wide", anchor.dataset.tip.length > LONG_TIP);
   const rect = anchor.getBoundingClientRect();
   const width = tip.offsetWidth;
-  const below = rect.bottom + 34 < innerHeight;
-  tip.style.left = Math.max(6, Math.min(innerWidth - width - 6, rect.left + rect.width / 2 - width / 2)) + "px";
-  tip.style.top = (below ? rect.bottom + 5 : rect.top - tip.offsetHeight - 5) + "px";
+  const below = rect.bottom + TIP_ROOM < innerHeight;
+  tip.style.left =
+    Math.max(MENU_GAP, Math.min(innerWidth - width - MENU_GAP, rect.left + rect.width / 2 - width / 2)) + "px";
+  tip.style.top = (below ? rect.bottom + TIP_GAP : rect.top - tip.offsetHeight - TIP_GAP) + "px";
 };
 document.addEventListener("pointerover", showTip);
 document.addEventListener("focusin", (event) => event.target.matches(":focus-visible") && showTip(event));
@@ -455,7 +471,7 @@ menuBox.addEventListener("beforetoggle", (event) => {
 });
 function popup(anchor, items, role) {
   // A click on the open button closes the popup first. Do not open it again.
-  if (menuAnchor === anchor && performance.now() - closedAt < 250) return;
+  if (menuAnchor === anchor && performance.now() - closedAt < SAME_CLICK) return;
   menuAnchor = anchor;
   // A window blocks clicks on all that is outside of it.
   const home = anchor.closest("dialog") ?? document.body;
@@ -485,14 +501,14 @@ function popup(anchor, items, role) {
       ),
     ),
   );
-  menuBox.style.minWidth = Math.max(180, anchor.offsetWidth) + "px";
+  menuBox.style.minWidth = Math.max(MENU_WIDTH, anchor.offsetWidth) + "px";
   menuBox.showPopover();
   anchor.setAttribute("aria-expanded", "true");
   const rect = anchor.getBoundingClientRect();
   const left = role === "listbox" || anchor.classList.contains("spot") ? rect.left : rect.right - menuBox.offsetWidth;
-  const fits = rect.bottom + 6 + menuBox.offsetHeight < innerHeight - 8;
-  menuBox.style.left = Math.max(8, Math.min(innerWidth - menuBox.offsetWidth - 8, left)) + "px";
-  menuBox.style.top = Math.max(8, fits ? rect.bottom + 6 : rect.top - 6 - menuBox.offsetHeight) + "px";
+  const fits = rect.bottom + MENU_GAP + menuBox.offsetHeight < innerHeight - EDGE;
+  menuBox.style.left = Math.max(EDGE, Math.min(innerWidth - menuBox.offsetWidth - EDGE, left)) + "px";
+  menuBox.style.top = Math.max(EDGE, fits ? rect.bottom + MENU_GAP : rect.top - MENU_GAP - menuBox.offsetHeight) + "px";
   (menuBox.children[items.findIndex((i) => i.on)] ?? menuBox.firstChild).focus();
 }
 let typed = "";
@@ -510,7 +526,7 @@ menuBox.addEventListener("keydown", (event) => {
     menuBox.hidePopover();
     menuAnchor.focus();
   } else if (event.key.length === 1 && event.key !== " ") {
-    typed = event.timeStamp - typedAt < 700 ? typed + event.key.toLowerCase() : event.key.toLowerCase();
+    typed = event.timeStamp - typedAt < TYPE_TIME ? typed + event.key.toLowerCase() : event.key.toLowerCase();
     typedAt = event.timeStamp;
     all.find((button) => button.querySelector(".name").textContent.toLowerCase().startsWith(typed))?.focus();
   }
@@ -527,14 +543,14 @@ export function context(event, items) {
   const back = document.activeElement;
   const rect = event.target.getBoundingClientRect();
   const key = !event.clientX && !event.clientY;
-  const left = key ? rect.left + 20 : event.clientX;
+  const left = key ? rect.left + MENU_INDENT : event.clientX;
   const top = key ? rect.bottom : event.clientY;
   // Each menu gets a new point, so that a second menu can open from the first.
   const spot = () => {
     document.querySelector(".spot")?.remove();
     const point = el("i", { class: "spot" });
     point.style.left = left + "px";
-    point.style.top = top - 4 + "px";
+    point.style.top = top - POINT_LIFT + "px";
     point.focus = () => back?.isConnected && back.focus();
     document.body.append(point);
     return point;
@@ -650,7 +666,7 @@ export function toast(text, { bad, undo, stay, time, act } = {}) {
     time ? el("i") : "",
   );
   if (time) toastBox.style.setProperty("--time", time + "ms");
-  if (!bad && !stay) toastTimer = setTimeout(hide, undo ? 9000 : 3500);
+  if (!bad && !stay) toastTimer = setTimeout(hide, undo ? UNDO_TIME : TOAST_TIME);
 }
 
 // The logo of Sheaf: a hand holds two envelopes. The colours come from the theme.

@@ -3,6 +3,8 @@ import { app } from "../core/state.js";
 import { showSave } from "./compose.js";
 import { named } from "./contacts.js";
 
+const OFFERS = 6; // suggestions at once
+
 export function addressInput(draft, name, label) {
   let list = [];
   let index = -1;
@@ -68,7 +70,7 @@ export function addressInput(draft, name, label) {
       .map((person) => [score(person), person])
       .filter(([points, person]) => points && !used.includes(person.addr.toLowerCase()))
       .sort((first, second) => second[0] - first[0])
-      .slice(0, 6)
+      .slice(0, OFFERS)
       .map(([, person]) => person);
     if (!list.length || (list.length === 1 && input.value.slice(i).trim().toLowerCase() === list[0].addr.toLowerCase()))
       return hide();

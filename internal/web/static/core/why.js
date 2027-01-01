@@ -4,6 +4,9 @@ import { GROUP } from "../base/values.js";
 import { guarded, kindName } from "./groups.js";
 import { page } from "./state.js";
 
+const FOLD_FROM = 20; // a longer list is folded
+const FOLDED = 16; // and shows so many
+
 // Scam signs of several mails make one sentence. Protected mail tells the word that decided.
 export function why(row) {
   if (row.group === GROUP.PROTECTED)
@@ -25,8 +28,8 @@ export function why(row) {
 const unfolded = new Set(); // the term lists that show everything
 export function terms(label, items, key) {
   if (!items?.length) return null;
-  const open = unfolded.has(key) || items.length < 20;
-  const shown = open ? items : items.slice(0, 16);
+  const open = unfolded.has(key) || items.length < FOLD_FROM;
+  const shown = open ? items : items.slice(0, FOLDED);
   return el(
     "div",
     { class: "lab" },

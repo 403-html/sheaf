@@ -9,6 +9,8 @@ import { wait, working } from "../core/queue.js";
 import { archived, deleted, run, spammed } from "../core/run.js";
 import { $, app, page, sum } from "../core/state.js";
 
+const OFFERS = 8; // patterns or senders to pick from
+
 // One form for new and edited rules. "rule" is a rule for a pattern, with the action in "act".
 export async function newRule(start = {}) {
   beside();
@@ -233,7 +235,7 @@ export function renderRule() {
     pats.replaceChildren(
       ...app.state.rows
         .filter((row) => row.group === GROUP.PATTERNS && row.sender === sender && sum(row.counts))
-        .slice(0, 8)
+        .slice(0, OFFERS)
         .map((row) =>
           pick(
             maker.text === row.pattern,
@@ -266,7 +268,7 @@ export function renderRule() {
           "div",
           { class: "pats" },
           maker.known
-            .slice(0, 8)
+            .slice(0, OFFERS)
             .map((sender) =>
               pick(maker.sender === sender, () => set({ sender: sender }), el("span", { class: "cut" }, sender)),
             ),

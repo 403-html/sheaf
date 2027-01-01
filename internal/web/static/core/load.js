@@ -10,6 +10,10 @@ import { filter, folder, insideAt, parse, showsMails } from "./route.js";
 import { orderOfList } from "./sorting.js";
 import { $, PAGE, app, chosen, page, selected } from "./state.js";
 
+const AFTER_ALL = 1e6; // a place behind all mails that were there before
+const SHORTEST_QUERY = 3; // letters
+const SKELETON_WAIT = 120; // milliseconds
+
 export async function loadMails(more) {
   // A full load already brings the newest list.
   if (more && app.loading) return;
@@ -37,11 +41,12 @@ function pour(more) {
     items: app.mails.near && !more ? [...extra, ...app.mails.items] : [...app.mails.items, ...extra],
     keys: { ...app.mails.keys },
   };
-  for (const mail of extra) app.mails.keys[mail.key] ??= (app.mails.near ? 0 : 1e6) + app.mails.items.indexOf(mail);
+  for (const mail of extra)
+    app.mails.keys[mail.key] ??= (app.mails.near ? 0 : AFTER_ALL) + app.mails.items.indexOf(mail);
 }
 async function look4text(query) {
   const key = insideAt();
-  if (app.inside.at === key || app.query.length < 3 || parse().arg === String(GROUP.SPAM)) return;
+  if (app.inside.at === key || app.query.length < SHORTEST_QUERY || parse().arg === String(GROUP.SPAM)) return;
   app.inside.stop?.abort();
   const stop = new AbortController();
   const mine = (app.inside = { at: key, stop, wait: true });
@@ -167,7 +172,7 @@ export async function showPage() {
     page.openAccount(app.account || app.state.accounts[0].id, true);
   // Local data is fast. A skeleton for a few milliseconds would only flicker.
   const box = folder();
-  const slow = setTimeout(page.render, box && !box.local ? 0 : 120);
+  const slow = setTimeout(page.render, box && !box.local ? 0 : SKELETON_WAIT);
   try {
     await loadMails();
   } catch (error) {

@@ -1,4 +1,4 @@
-import { bare } from "../base/format.js";
+import { bare, dateOf } from "../base/format.js";
 import { locale, srv, tr } from "../base/l10n.js";
 import { el, icon, iconBtn, toast, toastBox } from "../base/ui.js";
 import { api } from "../core/api.js";
@@ -7,6 +7,8 @@ import { unsafeMail } from "../core/links.js";
 import { folder, inDrafts, isMine, roleIn, sourceOf } from "../core/route.js";
 import { $, app, page } from "../core/state.js";
 import { loadContacts } from "./contacts.js";
+
+const WAIT_NOTE = 400; // milliseconds, then a message says that it takes time
 
 const savedText = ({ saving, savedAt }) => {
   if (saving) return tr("draft-saving");
@@ -264,7 +266,7 @@ export function reply(all) {
   const copies = all
     ? [...(own ? [] : body.to), ...body.cc].filter((address) => !seen.has(bare(address)) && seen.add(bare(address)))
     : [];
-  const day = new Date(mail.date * 1000).toLocaleString(locale(), {
+  const day = dateOf(mail.date).toLocaleString(locale(), {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -301,10 +303,7 @@ export async function forward() {
         "",
         `---------- ${tr("forwarded")} ----------`,
         line("col-from", from),
-        line(
-          "col-date",
-          new Date(mail.date * 1000).toLocaleString(locale(), { dateStyle: "long", timeStyle: "short" }),
-        ),
+        line("col-date", dateOf(mail.date).toLocaleString(locale(), { dateStyle: "long", timeStyle: "short" })),
         line("col-subject", mail.subject),
         line("to", body.to.join(", ")),
         line("Cc", body.cc.join(", ")),
@@ -336,7 +335,7 @@ export async function similar() {
   const line = (people) => people.join(", ");
   if (!body || copying || !isMine(mail)) return;
   copying = true;
-  const slow = setTimeout(() => toast(tr("copy-wait")), 400);
+  const slow = setTimeout(() => toast(tr("copy-wait")), WAIT_NOTE);
   try {
     await write({
       account: mail.account,

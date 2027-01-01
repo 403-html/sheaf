@@ -33,6 +33,8 @@ import { app, chosen, count, page, sum } from "../core/state.js";
 import { why } from "../core/why.js";
 import { nothing } from "./blank.js";
 
+export const MEASURED = 50; // the first rows tell how wide the buttons are
+
 const oursSwitch = () =>
   el(
     "label",
@@ -188,7 +190,7 @@ export function groupTable(group, rows) {
     page.renderList();
   });
   every.indeterminate = chosen.size > 0 && !full;
-  const wide = Math.max(TOOL, ...rows.slice(0, 50).map((row) => widthOf(rowTools(row))));
+  const wide = Math.max(TOOL, ...rows.slice(0, MEASURED).map((row) => widthOf(rowTools(row))));
   return rows.length
     ? dataTable({ [GROUP.PROTECTED]: "protected", [GROUP.PEOPLE]: "people", [GROUP.SPAM]: "spam" }[group] ?? "group", {
         label: group ? groupName(group) : tr("groups"),

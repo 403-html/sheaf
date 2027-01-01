@@ -21,6 +21,10 @@ import { pref } from "../core/look.js";
 import { hasPlace, inSpam, parse, searchBox, shown } from "../core/route.js";
 import { $, app, page, selected, sum } from "../core/state.js";
 
+const LONGEST = 100; // letters of a search that the app remembers
+const SOME = 3; // results of each kind, then a line leads to all
+const TYPE_WAIT = 120; // milliseconds
+
 const found = $("#found");
 let typing;
 let asked = 0;
@@ -69,7 +73,7 @@ const recent = () => {
   }
 };
 const remember = (text) => {
-  if (text.length > 1 && text.length < 100)
+  if (text.length > 1 && text.length < LONGEST)
     pref(
       "recent",
       JSON.stringify(
@@ -234,7 +238,7 @@ async function offer() {
         wordsOf(name).join(" ").startsWith(typed) ||
         (typed.length > 2 && wordsOf(name).some((word) => word.startsWith(typed))),
     )
-    .slice(0, 3);
+    .slice(0, SOME);
   const some = people.total > 0;
   const similar = people.near ? people.items : (people.similar ?? []);
   show(
@@ -262,7 +266,7 @@ async function offer() {
         !people.near && [
           part(tr("groups")),
           ...rows
-            .slice(0, 3)
+            .slice(0, SOME)
             .map((row) =>
               opt(
                 "",
@@ -280,7 +284,7 @@ async function offer() {
                 ),
               ),
             ),
-          rows.length > 3 && all("groups", tr("all-groups"), rows.length),
+          rows.length > SOME && all("groups", tr("all-groups"), rows.length),
         ],
       some &&
         !people.near && [
@@ -311,7 +315,7 @@ searchBox.addEventListener("input", () => {
     if (app.query) search();
     return offer();
   }
-  typing = setTimeout(offer, 120);
+  typing = setTimeout(offer, TYPE_WAIT);
 });
 searchBox.addEventListener("focus", () => {
   if (!searchBox.value.trim() || searchBox.value.trim() !== app.query) offer();

@@ -6,6 +6,8 @@ import { api } from "./api.js";
 import { iconSpin } from "./frames.js";
 import { app, page } from "./state.js";
 
+const BAR_LEAST = 0.04; // so that the bar shows at once
+
 // The title of the window shows how many mails came since the user looked at it. Spam and suspicious mail do not count.
 let unseen = 0;
 let lastFresh = null;
@@ -66,7 +68,7 @@ export function tellFresh() {
     if (!status.classList.contains("on")) status.replaceChildren(iconSpin(), el("span", { class: "cut" }), el("i"));
     set("on" + (all > 0 ? "" : " blind"), text, text);
     status.children[1].textContent = text;
-    status.children[2].style.setProperty("--done", all > 0 ? Math.max(0.04, done / all) : 0);
+    status.children[2].style.setProperty("--done", all > 0 ? Math.max(BAR_LEAST, done / all) : 0);
     return;
   }
   // The note about a failed scan stays until a scan works.

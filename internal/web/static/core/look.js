@@ -3,6 +3,8 @@ import { GROUP } from "../base/values.js";
 import { api } from "./api.js";
 import { app } from "./state.js";
 
+const WIDE = 1080; // pixels, the same as in the CSS
+
 export const pref = (name, value) => {
   app.state.prefs[name] = value;
   api("pref", { Name: name, Value: value }).catch(() => {});
@@ -28,4 +30,4 @@ export const look = () => {
   }
 };
 export const home = () => look().start;
-export const wide = () => innerWidth > 1080 && look().reader === "beside"; // the list stays next to the mail
+export const wide = () => innerWidth > WIDE && look().reader === "beside"; // the list stays next to the mail

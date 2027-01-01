@@ -7,6 +7,8 @@ import { look } from "./look.js";
 import { parse, showsMails } from "./route.js";
 import { app, page } from "./state.js";
 
+const SEND_WAIT = 400; // milliseconds, so that many clicks go out together
+
 // New stars are off at the start: a star is a decision for later. Removing always works.
 const unstarred = new Set(); // these can get their star back, because a click can be a mistake
 export const nextStar = (mails) => {
@@ -123,5 +125,5 @@ export function flag(ids, seen, star) {
     app.marks.set(id, { m: mail, was, ...old, [seen ? "seen" : "flagged"]: star });
   }
   clearTimeout(markTimer);
-  markTimer = setTimeout(sendMarks, 400);
+  markTimer = setTimeout(sendMarks, SEND_WAIT);
 }

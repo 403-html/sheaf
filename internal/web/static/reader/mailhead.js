@@ -1,4 +1,4 @@
-import { GROUPS, ago, bare, size } from "../base/format.js";
+import { GROUPS, ago, bare, dateOf, size } from "../base/format.js";
 import { locale, num, srv, tr } from "../base/l10n.js";
 import { avatar, chip, el, icon, iconBtn, toast } from "../base/ui.js";
 import { GROUP } from "../base/values.js";
@@ -25,7 +25,7 @@ export function senderView(mail, body) {
   const all = body ? [...body.to, ...body.cc] : [];
   const [before, after] = tr("to-names", { names: "|" }).split("|");
   const open = app.state.prefs.details === "1";
-  const date = new Date(mail.date * 1000);
+  const date = dateOf(mail.date);
   const more =
     body &&
     el(
@@ -151,7 +151,7 @@ export function detailsView(mail, body, row, box) {
     ["cc", lines(body.cc)],
     ["bcc", lines(body.bcc)],
     ["reply-to", body.replyTo.some((address) => bare(address) !== mail.addr.toLowerCase()) && lines(body.replyTo)],
-    ["col-date", new Date(mail.date * 1000).toLocaleString(locale(), { dateStyle: "full", timeStyle: "medium" })],
+    ["col-date", dateOf(mail.date).toLocaleString(locale(), { dateStyle: "full", timeStyle: "medium" })],
     ["place", `${accName(mail.account)}, ${placeOf(mail, box)}`],
     [
       "this-sender",

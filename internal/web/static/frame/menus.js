@@ -16,7 +16,7 @@ const itemsOf = (...parts) =>
   parts
     .map((part) =>
       part
-        .flat(3)
+        .flat(Infinity)
         .filter(Boolean)
         .map((button) => button.item ?? button),
     )

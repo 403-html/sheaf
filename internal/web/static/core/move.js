@@ -15,7 +15,8 @@ export const grouping = (target, sender, pat, row) => [
 export const moveTo = (...args) => enqueue(...grouping(...args));
 // Settings, Layout: the protected groups as icons, in place of "Change group". The right-click menu keeps all targets.
 const quicks = () => (look().quick ? guarded().filter((kind) => !ruleOf(kind).off) : []);
-const QUICK = 28;
+const QUICK = 28; // pixels for one button
+const QUICK_EDGE = 9; // and for the line after the last one
 export const TOOL = 36;
 export const quickBtns = (row) =>
   !row || row.moving || row.group > GROUP.PEOPLE || !row.sender.includes("@")
@@ -33,7 +34,7 @@ export const quickBtns = (row) =>
       });
 export const widthOf = (tools) => {
   const count = tools.filter((button) => button.classList.contains("quick")).length;
-  return count * QUICK + (count ? 9 : 0) + (tools.length - count) * TOOL;
+  return count * QUICK + (count ? QUICK_EDGE : 0) + (tools.length - count) * TOOL;
 };
 export async function make(sender, subject) {
   beside();

@@ -16,6 +16,8 @@ import { listed, why } from "../core/why.js";
 import { detailsView, factsView, links, printMail, senderView } from "./mailhead.js";
 import { open, threadView } from "./open.js";
 
+const WAITING_ROWS = 4;
+
 export function renderRead() {
   const pane = $("#read");
   const mail = app.current;
@@ -157,7 +159,7 @@ export function renderRead() {
     kind === "error"
       ? empty("suspicious", tr("blank-read"), srv(mail.error), [tr("try-again"), () => open(mail)])
       : kind === "wait"
-        ? skeleton(4)
+        ? skeleton(WAITING_ROWS)
         : kind === "html"
           ? el("iframe", {
               title: tr("mail-content"),

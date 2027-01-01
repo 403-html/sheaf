@@ -3,6 +3,18 @@ import { el, icon } from "../base/ui.js";
 import { look, pref, wide } from "./look.js";
 import { $, app } from "./state.js";
 
+// The same limits as in the CSS, in pixels.
+const LIST_LEAST = 300;
+const READ_LEAST = 400;
+const BESIDE = 720;
+const STACKED = 420;
+const ROOMY = 900; // from here on, two mails start next to each other
+const UPRIGHT_LEAST = { mail: 340, draft: 340 };
+const LYING_LEAST = { mail: 150, draft: 200 };
+const ALL = 100; // percent
+const HALF = ALL / 2;
+const DRAG_START = 6; // pixels, less is a click
+
 const light = matchMedia("(prefers-color-scheme: light)");
 export function applyLook() {
   const { theme, density, size, reader } = look();
@@ -23,13 +35,12 @@ const panes = $("#panes");
 function setSplit(percent) {
   if (percent) panes.style.setProperty("--split", percent + "%");
   else panes.style.removeProperty("--split");
-  const now = Math.round(($("#list").offsetWidth / panes.offsetWidth) * 100);
+  const now = Math.round(($("#list").offsetWidth / panes.offsetWidth) * ALL);
   if (now) split.setAttribute("aria-valuenow", now);
 }
 const keepSplit = (pixels) => {
-  // the same limits as in the CSS
   const width = panes.offsetWidth;
-  const percent = ((Math.max(300, Math.min(width - 400, pixels)) / width) * 100).toFixed(1);
+  const percent = ((Math.max(LIST_LEAST, Math.min(width - READ_LEAST, pixels)) / width) * ALL).toFixed(1);
   setSplit(percent);
   return percent;
 };
@@ -65,11 +76,11 @@ const desk = $("#desk");
 export const cut = $("#cut");
 const dock = $("#dock");
 const SIDES = { left: "right", right: "left", above: "below", below: "above" };
-const fits = () => ({ beside: desk.offsetWidth >= 720, stacked: desk.offsetHeight >= 420 });
+const fits = () => ({ beside: desk.offsetWidth >= BESIDE, stacked: desk.offsetHeight >= STACKED });
 // Where the mail goes. Without a choice of the user, the space decides.
 function sideOf() {
   const { beside, stacked } = fits();
-  const wanted = app.state?.prefs.place || (desk.offsetWidth >= 900 ? "left" : "above");
+  const wanted = app.state?.prefs.place || (desk.offsetWidth >= ROOMY ? "left" : "above");
   const side = wanted === "left" || wanted === "right";
   if (side && !beside) return wanted === "left" ? "above" : "below";
   if (!side && !stacked && beside) return wanted === "above" ? "left" : "right";
@@ -100,15 +111,14 @@ export function arrange() {
 function setCut(percent) {
   if (percent) desk.style.setProperty("--mail", percent + "%");
   else desk.style.removeProperty("--mail");
-  cut.setAttribute("aria-valuenow", Math.round(percent || 50));
+  cut.setAttribute("aria-valuenow", Math.round(percent || HALF));
 }
 const upright = () => ["left", "right"].includes(desk.dataset.place);
 const mailSize = () => $("#read")[upright() ? "offsetWidth" : "offsetHeight"];
 const keepCut = (pixels) => {
-  // the same limits as in the CSS
   const all = desk[upright() ? "offsetWidth" : "offsetHeight"];
-  const [least, rest] = upright() ? [340, 340] : [150, 200];
-  const percent = ((Math.max(least, Math.min(all - rest, pixels)) / all) * 100).toFixed(1);
+  const least = upright() ? UPRIGHT_LEAST : LYING_LEAST;
+  const percent = ((Math.max(least.mail, Math.min(all - least.draft, pixels)) / all) * ALL).toFixed(1);
   setCut(percent);
   return percent;
 };
@@ -171,7 +181,7 @@ function mover(pane) {
       if (save) putAt(pane, moved ? side : SIDES[sideNow(pane)]); // a click swaps the two
     };
     btn.onpointermove = (move) => {
-      if (!moved && Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) < 6) return;
+      if (!moved && Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) < DRAG_START) return;
       moved = true;
       const rect = desk.getBoundingClientRect();
       const across = (move.clientX - rect.left) / rect.width;

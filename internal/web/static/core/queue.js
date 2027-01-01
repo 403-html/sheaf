@@ -1,3 +1,4 @@
+import { sleep } from "../base/format.js";
 import { srv, tr } from "../base/l10n.js";
 import { toast } from "../base/ui.js";
 import { GROUP } from "../base/values.js";
@@ -7,6 +8,8 @@ import { marked, sendMarks, tallyAll } from "./marks.js";
 import { parse } from "./route.js";
 import { app, page, selected, sum } from "./state.js";
 import { tell, tellWindow } from "./tell.js";
+
+const ASK_AGAIN = 800; // milliseconds
 
 // Clicks on mail wait here, so that many of them go to the mail server together.
 const GAP = 2500;
@@ -248,8 +251,7 @@ export async function catchUp() {
   setWorking(true);
   round = (async () => {
     try {
-      for (let left; (left = await api("queued")); await new Promise((resolve) => setTimeout(resolve, 800)))
-        tell(tr("queue-late", { n: left }));
+      for (let left; (left = await api("queued")); await sleep(ASK_AGAIN)) tell(tr("queue-late", { n: left }));
       await page.refresh();
     } catch {
       // The next check tells what is wrong.

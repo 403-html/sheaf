@@ -1,4 +1,4 @@
-import { daysOf, when } from "../base/format.js";
+import { dateOf, daysOf, when } from "../base/format.js";
 import { locale, num, srv, tr } from "../base/l10n.js";
 import { chip, choice, el, empty, icon, iconBtn, pattern, tabs, toast } from "../base/ui.js";
 import { api } from "../core/api.js";
@@ -12,6 +12,8 @@ import { app, page } from "../core/state.js";
 import { editGroup } from "./groupedit.js";
 import { newRule } from "./newrule.js";
 import { groupUnits } from "./order.js";
+
+const TO_GROUP = "group:"; // the start of an action that moves to a group
 
 const KINDS = ["archive", "later", "spam", "delete", "group", "keep", "sender", "left", "folder"];
 let ruleKind = "";
@@ -32,7 +34,7 @@ function myRules() {
   return [
     ...app.state.rules.map((row) => {
       const days = daysOf(row.action);
-      const group = row.action.startsWith("group:") && row.action.slice(6);
+      const group = row.action.startsWith(TO_GROUP) && row.action.slice(TO_GROUP.length);
       const kind = (days && "later") || (group && "group") || row.action;
       const does = {
         later: () => tr("after-days", { n: days }),
@@ -301,7 +303,7 @@ export function rules(arg) {
                             class: "when num",
                             title: tr("used-tip", {
                               n: row.used.count,
-                              date: new Date(row.used.at * 1000).toLocaleString(locale(), {
+                              date: dateOf(row.used.at).toLocaleString(locale(), {
                                 dateStyle: "medium",
                                 timeStyle: "short",
                               }),

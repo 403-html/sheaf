@@ -9,6 +9,9 @@ import { $, app, page } from "../core/state.js";
 import { CHECKS, terms } from "../core/why.js";
 import { editGroup, removeGroup } from "./groupedit.js";
 
+const SCROLL_ZONE = 40; // pixels at the edge of the list
+const SCROLL_STEP = 12;
+
 const unitsOf = (list) => [...document.querySelectorAll(`#list [data-unit="${list}"]`)];
 function setOrder(list, id, before) {
   const now = list === "kinds" ? guarded() : groupOrder().slice(1);
@@ -63,8 +66,8 @@ function grip(list, item, name) {
       const box = $("#list .scroll")?.getBoundingClientRect();
       if (!box) return end(false);
       document.body.classList.add("dragging");
-      if (move.clientY < box.top + 40) $("#list .scroll").scrollTop -= 12;
-      else if (move.clientY > box.bottom - 40) $("#list .scroll").scrollTop += 12;
+      if (move.clientY < box.top + SCROLL_ZONE) $("#list .scroll").scrollTop -= SCROLL_STEP;
+      else if (move.clientY > box.bottom - SCROLL_ZONE) $("#list .scroll").scrollTop += SCROLL_STEP;
       const next = unitsOf(list)
         .filter((one) => one.dataset.id !== id)
         .find((one) => {

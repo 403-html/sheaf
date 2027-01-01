@@ -38,6 +38,13 @@ import { openAccount } from "./settings/accounts.js";
 import { renderAccount } from "./settings/accountview.js";
 import { settings } from "./settings/settings.js";
 
+// All in milliseconds.
+const PROGRESS_EVERY = 400;
+const SCAN_EVERY = 300000;
+const NEWS_WAIT = 1500; // more mails often come together
+const RETRY_WAIT = 30000;
+const LONGEST_BEACON = 60000; // letters that the browser still sends from a closed page
+
 Object.assign(page, {
   renderList,
   renderRead,
@@ -112,10 +119,10 @@ setInterval(async () => {
     } catch {
       // Only the progress is missing. The action itself tells an error.
     }
-}, 400);
+}, PROGRESS_EVERY);
 // A closed page still sends what waits. The browser drops a very long list, so the page asks first.
 addEventListener("beforeunload", (event) => {
-  if (app.queue.length && JSON.stringify(stepsOf(app.queue)).length > 60000) event.preventDefault();
+  if (app.queue.length && JSON.stringify(stepsOf(app.queue)).length > LONGEST_BEACON) event.preventDefault();
 });
 addEventListener("pagehide", () => {
   for (const change of flagsOf(app.marks))
@@ -325,21 +332,18 @@ try {
 } catch (error) {
   toast(srv(error.message), { bad: true });
 }
-setInterval(
-  () => {
-    if (!app.busy && !queuing()) page.scan(true);
-  },
-  5 * 60 * 1000,
-);
+setInterval(() => {
+  if (!app.busy && !queuing()) page.scan(true);
+}, SCAN_EVERY);
 for (let known = -1; ;) {
   try {
     const now = await api("news?since=" + known);
     if (known >= 0 && now !== known) {
-      await sleep(1500);
+      await sleep(NEWS_WAIT);
       page.scan("again");
     }
     known = now;
   } catch {
-    await sleep(30000);
+    await sleep(RETRY_WAIT);
   }
 }

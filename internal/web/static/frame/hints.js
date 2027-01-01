@@ -6,6 +6,12 @@ import { firstScan } from "../core/load.js";
 import { pref } from "../core/look.js";
 import { $, app, count } from "../core/state.js";
 
+// In pixels, for the bubble next to a line of the menu.
+const EDGE = 8;
+const BUBBLE_GAP = 14;
+const TIP_AT = 28; // from the top of the bubble
+const TIP_HALF = 6;
+
 // Two bubbles, one time each: what "Whole inbox" is, then a review of the starred mail.
 export const hintBox = el("div", { id: "hint", role: "status", hidden: true });
 document.body.append(hintBox);
@@ -73,10 +79,10 @@ export function placeHint() {
     hintBox.hidden = true;
     return;
   } // the line is scrolled away
-  const top = Math.max(8, Math.min(innerHeight - hintBox.offsetHeight - 8, rect.top + rect.height / 2 - 28));
-  hintBox.style.left = rect.right + 14 + "px";
+  const top = Math.max(EDGE, Math.min(innerHeight - hintBox.offsetHeight - EDGE, rect.top + rect.height / 2 - TIP_AT));
+  hintBox.style.left = rect.right + BUBBLE_GAP + "px";
   hintBox.style.top = top + "px";
-  hintBox.style.setProperty("--tip", rect.top + rect.height / 2 - top - 6 + "px");
+  hintBox.style.setProperty("--tip", rect.top + rect.height / 2 - top - TIP_HALF + "px");
 }
 new ResizeObserver(() => {
   placeHint.step = "";

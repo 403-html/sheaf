@@ -1,3 +1,4 @@
+import { PORT } from "../base/values.js";
 import { srv, tr } from "../base/l10n.js";
 import { el, icon, menu, select, skeleton, toast, toggle } from "../base/ui.js";
 import { api } from "../core/api.js";
@@ -145,7 +146,7 @@ export function sendForm(account, save) {
     name: "smtpSecurity",
     value: account.smtpSecurity,
     onchange: (value) => {
-      form.smtpPort.value = value === "tls" ? 465 : 587;
+      form.smtpPort.value = value === "tls" ? PORT.SMTP_TLS : PORT.SMTP;
       changed();
     },
     options: [

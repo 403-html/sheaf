@@ -11,8 +11,12 @@ import { run } from "../core/run.js";
 import { dataTable } from "../core/sorting.js";
 import { app, page, sum } from "../core/state.js";
 
+// eslint-disable-next-line no-magic-numbers -- the choices in days for the age of an entry
+const AGES = [30, 7];
+const DID = ["did-archived", "did-deleted", "did-spam"];
+
 async function cleanLog() {
-  let days = 30;
+  let [days] = AGES;
   let turn = 0;
   const picks = el("div");
   const about = el("b", { class: "num" });
@@ -25,7 +29,7 @@ async function cleanLog() {
       choice(
         tr("log-clean"),
         days,
-        [...[30, 7].map((age) => [age, tr("log-older", { n: age })]), [0, tr("log-all")]],
+        [...AGES.map((age) => [age, tr("log-older", { n: age })]), [0, tr("log-all")]],
         (value) => {
           days = value;
           show().then(() => picks.querySelector("[aria-pressed=true]")?.focus());
@@ -60,7 +64,7 @@ export function log() {
   };
   // One mail moved by hand has its real subject here.
   const isPattern = (batch) => part(batch)[1] && (batch.automatic || /(^| )(\*\*?|\?)( |$)/.test(part(batch)[1]));
-  const did = (batch) => (batch.to === 3 ? batch.folder : tr(["did-archived", "did-deleted", "did-spam"][batch.to]));
+  const did = (batch) => (DID[batch.to] ? tr(DID[batch.to]) : batch.folder);
   return [
     bar(
       tr("undo-log"),

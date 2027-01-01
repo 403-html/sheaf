@@ -7,6 +7,12 @@ import { parse } from "./route.js";
 import { app, page } from "./state.js";
 import { tell } from "./tell.js";
 
+// All in milliseconds.
+const QUEUE_WAIT = 5000; // a quiet scan waits for the clicks of the user
+const SHOW_EVERY = 1500; // new mails come into the page in steps
+const ASK_EVERY = 700;
+const ASK_FIRST = 80;
+
 let again = false;
 export async function scan(quiet) {
   if (app.scanning) {
@@ -15,7 +21,7 @@ export async function scan(quiet) {
   }
   if (!app.state?.accounts.length) return;
   if (queuing()) {
-    if (quiet) return void setTimeout(() => scan(quiet), 5000);
+    if (quiet) return void setTimeout(() => scan(quiet), QUEUE_WAIT);
     await drain();
     if (app.scanning) return;
   }
@@ -38,7 +44,7 @@ export async function scan(quiet) {
         pull ||
         progress === said ||
         !progress.includes(": reading ") ||
-        Date.now() - shownAt < 1500 ||
+        Date.now() - shownAt < SHOW_EVERY ||
         app.compose ||
         app.maker ||
         ["settings", "rules"].includes(parse().kind)
@@ -56,8 +62,8 @@ export async function scan(quiet) {
       // Only the progress is missing. The scan itself tells an error.
     }
   };
-  const poll = setInterval(step, 700);
-  setTimeout(step, 80);
+  const poll = setInterval(step, ASK_EVERY);
+  setTimeout(step, ASK_FIRST);
   let text = "";
   let bad = false;
   try {
