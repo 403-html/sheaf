@@ -99,8 +99,11 @@ func (s *Session) messageIDs(uids []uint32) (map[uint32]string, error) {
 	return out, nil
 }
 
-// find locates a mail by its exact Message-ID.
+// find locates a mail by its exact Message-ID. Without an ID, nobody can tell which mail it is.
 func (s *Session) find(id string) (uint32, error) {
+	if id == "" {
+		return 0, nil
+	}
 	uids, err := s.search(&imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: id}}})
 	if err != nil || len(uids) == 0 {
 		return 0, err

@@ -12,6 +12,8 @@ func TestParseHeader(t *testing.T) {
 		{"From: a@b.co, c@d.co\r\n\r\n", "", "a@b.co", "", true},
 		{"From: a@b.co\r\nFrom: c@d.co\r\n\r\n", "", "a@b.co", "", true},
 		{"Subject: x\r\n\r\n", "", "", "x", true},
+		{"From: no address here\r\n\r\n", "no address here", "", "", true},
+		{"no header line\r\n\r\n", "", "", "", true},
 	} {
 		msg := ParseHeader([]byte(test.raw))
 		if msg.FromName != test.name || msg.FromAddr != test.addr || msg.Subject != test.subj || msg.ManyFrom != test.many {

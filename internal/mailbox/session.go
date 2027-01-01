@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -55,6 +56,9 @@ var ErrLogin = errors.New("login failed")
 // ErrDropped means that the connection broke during the login. The password can be good.
 var ErrDropped = errors.New("the mail server closed the connection during the login. The app tries again at the next scan")
 
+// helloTime is the longest wait for a safe connection. Tests change it.
+var helloTime = 30 * time.Second //nomutant:arithmetic-base no test waits so long
+
 // pauses are the waits before a new try. Some servers drop logins that come too fast.
 var pauses = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second}
 
@@ -81,7 +85,7 @@ func open(cfg Config) (*Session, error) {
 	case TLS:
 		client, err = imapclient.DialTLS(addr, opt)
 	case StartTLS:
-		client, err = imapclient.DialStartTLS(addr, opt)
+		client, err = dialStartTLS(cfg.Host, addr, opt)
 	case "insecure":
 		client, err = imapclient.DialInsecure(addr, opt)
 	default:
@@ -100,6 +104,22 @@ func open(cfg Config) (*Session, error) {
 		return nil, fmt.Errorf("%w: %w", ErrLogin, err)
 	}
 	return session, nil
+}
+
+// dialStartTLS limits the time. The library waits forever if the server is silent after its OK.
+func dialStartTLS(host, addr string, opt *imapclient.Options) (*imapclient.Client, error) {
+	conn, err := net.DialTimeout("tcp", addr, helloTime)
+	if err != nil {
+		return nil, err
+	}
+	late := time.AfterFunc(helloTime, func() { conn.Close() })
+	defer late.Stop()
+	safe := imapclient.Options{}
+	if opt != nil {
+		safe = *opt
+	}
+	safe.TLSConfig = &tls.Config{ServerName: host}
+	return imapclient.NewStartTLS(conn, &safe)
 }
 
 func (s *Session) step() { s.timer.Reset(stepTimeout) }
