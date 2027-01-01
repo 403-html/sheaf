@@ -45,10 +45,10 @@ export function renderList() {
   const list = $("#list");
   const focus = document.activeElement;
   const held = focus?.closest?.(".grip")?.closest(".unit")?.dataset;
-  const goBack = keepPlace();
+  const restore = keepPlace();
   arrange();
   list.replaceChildren(...content());
-  goBack();
+  restore();
   if (focus !== document.activeElement && list.contains(focus)) focus.focus({ preventScroll: true });
   if (held) page.focusGrip(held.unit, held.id);
 }

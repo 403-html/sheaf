@@ -87,70 +87,66 @@ export function rowMenu(row) {
 export function mailMenu(mail) {
   const mails = selected.has(mail.id) ? app.mails.items.filter((listed) => selected.has(listed.id)) : [mail];
   const ids = mails.map((each) => each.id);
-  const one = mails.length === 1;
-  const group = mail.group;
-  const row = rowOf(mail.key);
-  const plain = group < GROUP.SPAM;
-  const box = folder();
-  const role = roleIn(box);
-  const seen = mails.some((each) => !each.seen);
-  const risky = mails.some((each) => each.group === GROUP.SUSPICIOUS);
+  const isOne = mails.length === 1;
+  const isNew = mails.some((each) => !each.seen);
   return itemsOf(
-    (one && [
-      { icon: "read", text: tr("ctx-open"), run: () => page.open(mail) },
-      !unsafeMail(mail) &&
-        group !== GROUP.OTHER && {
-          icon: "reply",
-          text: tr("reply"),
-          run: async () => {
-            await page.open(mail);
-            if (app.current === mail) page.reply(false);
-          },
-        },
-      isMine(mail) &&
-        role !== "drafts" && {
-          icon: "copy",
-          text: tr("send-similar"),
-          run: async () => {
-            await page.open(mail);
-            if (app.current === mail) page.similar();
-          },
-        },
-    ]) ||
-      [],
-    group !== GROUP.SPAM
-      ? [
+    isOne ? openItems(mail) : [],
+    mail.group === GROUP.SPAM
+      ? []
+      : [
           starBtn(mails),
-          iconBtn(seen ? "read" : "unread", tr(seen ? "mark-read" : "mark-unread"), () => flag(ids, true, seen)),
-        ]
-      : [],
-    one && plain
-      ? [
-          row &&
-            group !== GROUP.SINGLE &&
-            parse().kind !== "key" &&
-            iconBtn(GROUPS[group], tr("show-group"), () => {
-              location.hash = encodeURIComponent("key/" + mail.key);
-            }),
-          sortBtns({ sender: mail.addr, subject: mail.subject, group, why: row?.reasons, pat: row?.pattern }),
-        ]
-      : [],
-    [
-      group === GROUP.SPAM || (group === GROUP.OTHER && !["sent", "drafts"].includes(role))
-        ? iconBtn("toinbox", tr(group === GROUP.SPAM ? "not-spam" : "move-to-inbox"), () => toInbox(ids))
-        : null,
-      plain && !risky && iconBtn("archive", tr("archive"), () => archive(ids)),
-      plain && canSpam(mails) && iconBtn("spam", tr("group-spam"), () => toSpam(ids)),
-      one && plain && group !== GROUP.PROTECTED && banBtn(mail.addr),
-    ],
-    one
+          iconBtn(isNew ? "read" : "unread", tr(isNew ? "mark-read" : "mark-unread"), () => flag(ids, true, isNew)),
+        ],
+    isOne && mail.group < GROUP.SPAM ? groupItemsOf(mail) : [],
+    moveItems(mail, mails, ids),
+    isOne
       ? [
           mail.unsub && !unsafeMail(mail) && unsubBtn(mail.id, mail.unsub, mail.name || mail.addr),
           bySender(mail.addr, !unsafeMail(mail) && mail.account),
         ]
       : [],
-    group !== GROUP.OTHER ? [iconBtn("remove", tr("delete"), () => trash(ids))] : [],
+    mail.group === GROUP.OTHER ? [] : [iconBtn("remove", tr("delete"), () => trash(ids))],
   );
+}
+function openItems(mail) {
+  const then = (run) => async () => {
+    await page.open(mail);
+    if (app.current === mail) run();
+  };
+  return [
+    { icon: "read", text: tr("ctx-open"), run: () => page.open(mail) },
+    !unsafeMail(mail) &&
+      mail.group !== GROUP.OTHER && { icon: "reply", text: tr("reply"), run: then(() => page.reply(false)) },
+    isMine(mail) &&
+      roleIn(folder()) !== "drafts" && { icon: "copy", text: tr("send-similar"), run: then(() => page.similar()) },
+  ];
+}
+function groupItemsOf(mail) {
+  const row = rowOf(mail.key);
+  const show = () => {
+    location.hash = encodeURIComponent("key/" + mail.key);
+  };
+  return [
+    row && mail.group !== GROUP.SINGLE && parse().kind !== "key" && iconBtn(GROUPS[mail.group], tr("show-group"), show),
+    sortBtns({
+      sender: mail.addr,
+      subject: mail.subject,
+      group: mail.group,
+      why: row?.reasons,
+      pat: row?.pattern,
+    }),
+  ];
+}
+function moveItems(mail, mails, ids) {
+  const isSpam = mail.group === GROUP.SPAM;
+  const isAway = mail.group === GROUP.OTHER && !["sent", "drafts"].includes(roleIn(folder()));
+  if (isSpam || isAway) return [iconBtn("toinbox", tr(isSpam ? "not-spam" : "move-to-inbox"), () => toInbox(ids))];
+  if (mail.group === GROUP.OTHER) return [];
+  return [
+    !mails.some((each) => each.group === GROUP.SUSPICIOUS) && iconBtn("archive", tr("archive"), () => archive(ids)),
+    canSpam(mails) && iconBtn("spam", tr("group-spam"), () => toSpam(ids)),
+    mails.length === 1 && mail.group !== GROUP.PROTECTED && banBtn(mail.addr),
+  ];
 }
 // A page of the left menu can only mark its mail as read.
 export const viewMenu = (to) => {

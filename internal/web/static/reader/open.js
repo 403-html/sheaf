@@ -50,55 +50,62 @@ export function threadView(mail) {
   );
 }
 export async function open(mail) {
+  const isDraft = mail.group === GROUP.OTHER && inDrafts();
   // Only another draft needs the editor. All other mail opens next to it.
-  if (app.compose && mail.group === GROUP.OTHER && inDrafts()) {
-    if (app.compose.draft === mail.id) {
-      app.compose.small = false;
-      arrange();
-      return $("#draft form").text.focus();
-    }
+  if (app.compose && isDraft) {
+    if (app.compose.draft === mail.id) return showDraft();
     if (!(await page.leaveCompose())) return;
   }
   beside();
   app.current = mail;
   app.images = false;
   app.cursor = app.mails.items.findIndex((other) => other.id === mail.id);
-  if (!mail.body) {
-    page.renderRead();
-    page.renderList();
-    try {
-      mail.body = await api("mail/" + mail.id);
-    } catch (error) {
-      mail.error = error.message;
-    }
-    if (app.current !== mail) return;
-  }
-  // A draft opens for writing.
-  if (mail.group === GROUP.OTHER && !mail.error && inDrafts()) {
-    const body = mail.body;
-    const line = (people) => people.join(", ");
-    try {
-      const draft = {
-        account: mail.account,
-        draft: mail.id,
-        to: line(body.to),
-        cc: line(body.cc),
-        bcc: line(body.bcc),
-        subject: mail.subject,
-        ...(await sourceOf(mail)),
-        files: body.files.map((file, keep) => ({ keep, name: file.name, size: file.size })),
-      };
-      if (app.current !== mail) return;
-      app.current = null;
-      return page.write(draft);
-    } catch (error) {
-      mail.error = error.message;
-    }
-  }
+  if (!mail.body) await download(mail);
+  if (app.current !== mail) return;
+  if (isDraft && !mail.error && (await writeOn(mail))) return;
   page.renderRead();
   page.renderList();
   loadThread(mail);
   if (!mail.seen && mail.group !== GROUP.SPAM && !mail.error && !mail.warn) flag([mail.id], true, true);
+}
+async function download(mail) {
+  page.renderRead();
+  page.renderList();
+  try {
+    mail.body = await api("mail/" + mail.id);
+  } catch (error) {
+    mail.error = error.message;
+  }
+}
+function showDraft() {
+  app.compose.small = false;
+  arrange();
+  $("#draft form").text.focus();
+}
+// A draft opens for writing. This is false if it cannot, and then the mail opens to read.
+async function writeOn(mail) {
+  const { to, cc, bcc, files } = mail.body;
+  const line = (people) => people.join(", ");
+  try {
+    const draft = {
+      account: mail.account,
+      draft: mail.id,
+      to: line(to),
+      cc: line(cc),
+      bcc: line(bcc),
+      subject: mail.subject,
+      ...(await sourceOf(mail)),
+      files: files.map((file, keep) => ({ keep, name: file.name, size: file.size })),
+    };
+    if (app.current === mail) {
+      app.current = null;
+      await page.write(draft);
+    }
+    return true;
+  } catch (error) {
+    mail.error = error.message;
+    return false;
+  }
 }
 // The open group is seen. A page in the background is not.
 export function visit() {

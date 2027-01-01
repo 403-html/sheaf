@@ -27,93 +27,68 @@ import { viewMenu } from "./menus.js";
 import { tool } from "./status.js";
 
 const openTrees = new Set();
+const totalOf = (counts) => Object.values(counts).reduce((one, two) => one + two, 0);
 export function renderSide() {
   hintSoon();
-  const { h: address } = parse();
   const inbox = app.state.rows.filter((row) => row.group !== GROUP.SPAM);
-  // Protected and its groups stay in the menu with a 0.
-  const link = (to, mark, text, total, fresh, came = 0) =>
-    el(
-      "a",
-      {
-        class: "nav",
-        oncontextmenu: (event) => context(event, () => viewMenu(to)),
-        href: "#" + encodeURIComponent(to),
-        "aria-current": address === to ? "page" : null,
-        "aria-label": came ? `${text}, ${tr("arrived", { n: came })}` : text,
-        title: text,
-      },
-      typeof mark === "string" ? icon(mark) : mark,
-      el("span", { class: "name" }, text),
-      arrow(came) || null,
-      total || to.startsWith(pageOf(GROUP.PROTECTED))
-        ? el("span", { class: "num" + (fresh ? " new" : "") }, num(total))
-        : null,
-    );
-  const size = (id) =>
-    num(
-      inbox.reduce(
-        (total, row) =>
-          total + (id ? (row.counts[id] ?? 0) : Object.values(row.counts).reduce((one, two) => one + two, 0)),
-        0,
-      ),
-    );
   const top = $("#side").scrollTop;
   $("#side").replaceChildren(
-    ...groupOrder()
-      .map((group) => {
-        const total = count(app.state.rows.filter(inGroup(group)), "counts");
-        const to = link(
-          pageOf(group),
-          GROUPS[group],
-          groupName(group),
-          total,
-          false,
-          group === GROUP.SPAM ? 0 : freshIn(app.state.rows.filter(inGroup(group))),
-        );
-        return total || group === GROUP.PATTERNS || group === GROUP.PROTECTED || (group === GROUP.SPAM && ourSpam())
-          ? [
-              group === GROUP.PROTECTED && (total || guarded().some((key) => !ruleOf(key).off)) ? foldRow(to) : to,
-              group === GROUP.PROTECTED &&
-                kindsOpen() &&
-                guarded().map((key) => {
-                  const mails = count(ofKind(key), "counts");
-                  return (
-                    (mails > 0 || !ruleOf(key).off) &&
-                    el(
-                      "div",
-                      { class: "kind" },
-                      link(
-                        pageOf(GROUP.PROTECTED, key),
-                        kindIcon(key),
-                        kindName(key),
-                        mails,
-                        false,
-                        freshIn(ofKind(key)),
-                      ),
-                    )
-                  );
-                }),
-            ]
-          : "";
-      })
-      .flat(2)
-      .filter(Boolean),
+    ...groupOrder().flatMap(groupLinks).filter(Boolean),
     el("div", { class: "sep" }),
-    ...[
-      !off("inbox") && link("inbox", "inbox", tr("whole-inbox"), count(inbox, "counts")),
-      !off("unread") && link("unread", "unread", tr("unread"), count(inbox, "unread"), true),
-      !off("starred") && link("starred", "star", tr("starred"), count(inbox, "starred")),
-      ...PLACES.map((place) => !off(place) && hasPlace(place) && link(place, ROLES[place], roleName(place))),
-      !off("unsub") &&
-        app.state.unsubs > 0 &&
-        link("unsub", "leave", tr("unsubscribe"), app.account ? 0 : app.state.unsubs),
-    ].filter(Boolean),
-    folderTree(link),
+    ...viewLinks(inbox).filter(Boolean),
+    folderTree(),
   );
   $("#side").scrollTop = top;
-  page.renderMe(size);
+  page.renderMe((id) =>
+    num(inbox.reduce((total, row) => total + (id ? (row.counts[id] ?? 0) : totalOf(row.counts)), 0)),
+  );
 }
+// A line of the menu. "came" is the number of mails since the last visit.
+function link(to, mark, text, { total, isNew, came = 0 } = {}) {
+  const hasZero = to.startsWith(pageOf(GROUP.PROTECTED)); // Protected and its groups stay in the menu with a 0
+  return el(
+    "a",
+    {
+      class: "nav",
+      oncontextmenu: (event) => context(event, () => viewMenu(to)),
+      href: "#" + encodeURIComponent(to),
+      "aria-current": parse().h === to ? "page" : null,
+      "aria-label": came ? `${text}, ${tr("arrived", { n: came })}` : text,
+      title: text,
+    },
+    typeof mark === "string" ? icon(mark) : mark,
+    el("span", { class: "name" }, text),
+    arrow(came) || null,
+    (total || hasZero) && el("span", { class: "num" + (isNew ? " new" : "") }, num(total)),
+  );
+}
+function groupLinks(group) {
+  const rows = app.state.rows.filter(inGroup(group));
+  const total = count(rows, "counts");
+  const isSpam = group === GROUP.SPAM;
+  const stays = [GROUP.PATTERNS, GROUP.PROTECTED].includes(group) || (isSpam && ourSpam());
+  if (!total && !stays) return [];
+  const line = link(pageOf(group), GROUPS[group], groupName(group), { total, came: isSpam ? 0 : freshIn(rows) });
+  if (group !== GROUP.PROTECTED) return [line];
+  const canFold = total || guarded().some((key) => !ruleOf(key).off);
+  return [canFold ? foldRow(line) : line, ...(kindsOpen() ? guarded().map(kindLink) : [])];
+}
+function kindLink(key) {
+  const rows = ofKind(key);
+  const total = count(rows, "counts");
+  if (!total && ruleOf(key).off) return null;
+  const line = link(pageOf(GROUP.PROTECTED, key), kindIcon(key), kindName(key), { total, came: freshIn(rows) });
+  return el("div", { class: "kind" }, line);
+}
+const viewLinks = (inbox) => [
+  !off("inbox") && link("inbox", "inbox", tr("whole-inbox"), { total: count(inbox, "counts") }),
+  !off("unread") && link("unread", "unread", tr("unread"), { total: count(inbox, "unread"), isNew: true }),
+  !off("starred") && link("starred", "star", tr("starred"), { total: count(inbox, "starred") }),
+  ...PLACES.map((place) => !off(place) && hasPlace(place) && link(place, ROLES[place], roleName(place))),
+  !off("unsub") &&
+    app.state.unsubs > 0 &&
+    link("unsub", "leave", tr("unsubscribe"), { total: app.account ? 0 : app.state.unsubs }),
+];
 // The kinds below "Protected" fold away. The page of a kind keeps them open.
 const kindsOpen = () => app.state.prefs.kinds !== "0" || !!parse().sub;
 function foldRow(row) {
@@ -139,11 +114,11 @@ function foldRow(row) {
   );
 }
 // The folders of the provider. They stay closed, so they do not mix with our groups.
-function folderTree(link) {
+function folderTree() {
   if (off("folders")) return "";
   const mine = app.state.accounts
     .filter((account) => !app.account || account.id === app.account)
-    .map((account) => tree(account, link))
+    .map((account) => tree(account))
     .filter(Boolean);
   if (!mine.length) return "";
   const open = app.state.prefs.folders === "1";
@@ -168,7 +143,7 @@ function folderTree(link) {
   return toggle;
 }
 // Folders only show how the mail server looks. All work happens in groups.
-function tree(account, link) {
+function tree(account) {
   const links = account.folders
     .filter((entry) => entry.name && !PLACES.includes(entry.role))
     .sort(
