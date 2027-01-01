@@ -133,14 +133,14 @@ func itemOf(row *Row, msg *classify.Msg) *Item {
 }
 
 // markFakes finds spam with a false sender. Such a mail gets no button to unsubscribe.
-func (x *index) markFakes() {
-	for _, item := range x.items {
+func (ix *index) markFakes() {
+	for _, item := range ix.items {
 		if item.Group != Spam {
 			continue
 		}
 		msg := *item.msg
 		msg.SpamFlag = false // the flag alone does not mean fake
-		if item.fake = len(x.known.Suspicious(&msg)) > 0; item.fake {
+		if item.fake = len(ix.known.Suspicious(&msg)) > 0; item.fake {
 			item.Unsub = nil
 		}
 	}
@@ -655,11 +655,10 @@ func byRank(lists map[int][]*Item) (out []*Item) {
 
 // fits tells if a mail is in the view. The words of a search do not count here.
 func (f Filter) fits(item *Item) bool {
-	if item.Group == Spam && f.Group != Spam && f.Key != item.Key || f.Unread && item.Seen || f.Starred && !item.Flagged {
+	if item.Group == Spam && f.Group != Spam && f.Key != item.Key || f.Group != 0 && (item.Group != f.Group || strings.HasPrefix(item.Key, sentKey)) {
 		return false
 	}
-	if f.Group != 0 && (item.Group != f.Group || strings.HasPrefix(item.Key, sentKey)) {
-		return false
-	}
-	return (f.Account == 0 || item.Account == f.Account) && (f.Key == "" || item.Key == f.Key) && (f.Folder == "" || item.Folder == f.Folder)
+	isSame := func(wanted, value string) bool { return wanted == "" || wanted == value }
+	return (f.Account == 0 || item.Account == f.Account) && isSame(f.Key, item.Key) && isSame(f.Folder, item.Folder) &&
+		!(f.Unread && item.Seen) && !(f.Starred && !item.Flagged)
 }

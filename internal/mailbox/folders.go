@@ -103,44 +103,47 @@ func (s *Session) UserFolders(not []string) ([]string, error) {
 		return nil, err
 	}
 	skip := map[string]bool{}
-	for _, role := range not {
-		skip[role] = true
+	for _, name := range not {
+		skip[name] = true
 	}
 	for _, role := range roles {
 		skip[role.Name] = skip[role.Name] || role.Role != ""
 	}
-	special := func(leaf string) bool {
-		return notMail.MatchString(leaf) || slices.ContainsFunc(roleName, func(known struct {
-			role string
-			re   *regexp.Regexp
-		}) bool {
-			return known.re.MatchString(leaf)
-		})
-	}
 	var out []string
 	for _, listed := range boxes {
-		if listed.Mailbox == Inbox || slices.ContainsFunc(listed.Attrs, func(attr imap.MailboxAttr) bool {
-			return attr == imap.MailboxAttrNoSelect || attr == imap.MailboxAttrNonExistent || attr == imap.MailboxAttrFlagged || attr == imap.MailboxAttrImportant
-		}) {
-			continue
-		}
-		// A folder below the archive or the trash belongs to it.
-		parts, delimiter, ok := []string{listed.Mailbox}, "", true
-		if listed.Delim != 0 {
-			parts = strings.Split(listed.Mailbox, string(listed.Delim))
-		}
-		for i, part := range parts {
-			if i > 0 {
-				delimiter += string(listed.Delim)
-			}
-			delimiter += part
-			ok = ok && !skip[delimiter] && !special(part)
-		}
-		if ok {
+		if listed.Mailbox != Inbox && !slices.ContainsFunc(listed.Attrs, isOdd) && !hasPurpose(listed, skip) {
 			out = append(out, listed.Mailbox)
 		}
 	}
 	return out, nil
+}
+
+// isOdd is a mark of a folder that has no own mail.
+func isOdd(attr imap.MailboxAttr) bool {
+	return attr == imap.MailboxAttrNoSelect || attr == imap.MailboxAttrNonExistent || attr == imap.MailboxAttrFlagged || attr == imap.MailboxAttrImportant
+}
+
+// hasPurpose also looks at the parents: a folder below the archive or the trash belongs to it.
+func hasPurpose(listed *imap.ListData, skip map[string]bool) bool {
+	parts := []string{listed.Mailbox}
+	if listed.Delim != 0 {
+		parts = strings.Split(listed.Mailbox, string(listed.Delim))
+	}
+	for i, part := range parts {
+		if skip[strings.Join(parts[:i+1], string(listed.Delim))] || notMail.MatchString(part) || roleByName(part) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func roleByName(leaf string) string {
+	for _, known := range roleName {
+		if known.re.MatchString(leaf) {
+			return known.role
+		}
+	}
+	return ""
 }
 
 // Refused reports that the server said no, but the connection still works.
@@ -297,32 +300,7 @@ var textLink = regexp.MustCompile(`https?://[^\s<>"]+`)
 // findUnsub looks for an unsubscribe link in the text of a mail.
 func findUnsub(htm, text string) string {
 	if htm != "" {
-		tokens := html.NewTokenizer(strings.NewReader(htm))
-		href, label, found := "", "", ""
-		for {
-			kind := tokens.Next()
-			if kind == html.ErrorToken {
-				break
-			}
-			tok := tokens.Token()
-			switch {
-			case kind == html.StartTagToken && tok.Data == "a":
-				href, label = "", ""
-				for _, attr := range tok.Attr {
-					if attr.Key == "href" {
-						href = strings.TrimSpace(attr.Val)
-					}
-				}
-			case kind == html.TextToken:
-				label += tok.Data
-			case kind == html.EndTagToken && tok.Data == "a":
-				if WebLink(href) && (leave.MatchString(label) || leave.MatchString(href)) {
-					found = href // the last one is normally in the footer
-				}
-				href = ""
-			}
-		}
-		return found
+		return unsubInHTML(htm)
 	}
 	lines := strings.Split(text, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
@@ -332,6 +310,35 @@ func findUnsub(htm, text string) string {
 		}
 	}
 	return ""
+}
+
+func unsubInHTML(htm string) (found string) {
+	href, label := "", ""
+	tokens := html.NewTokenizer(strings.NewReader(htm))
+	for kind := tokens.Next(); kind != html.ErrorToken; kind = tokens.Next() {
+		token := tokens.Token()
+		isLink := token.Data == "a"
+		switch {
+		case kind == html.StartTagToken && isLink:
+			href, label = strings.TrimSpace(attrOf(token.Attr, "href")), ""
+		case kind == html.TextToken:
+			label += token.Data
+		case kind == html.EndTagToken && isLink:
+			if WebLink(href) && (leave.MatchString(label) || leave.MatchString(href)) {
+				found = href // the last one is normally in the footer
+			}
+			href = ""
+		}
+	}
+	return found
+}
+
+func attrOf(list []html.Attribute, key string) string {
+	i := slices.IndexFunc(list, func(attr html.Attribute) bool { return attr.Key == key })
+	if i < 0 {
+		return ""
+	}
+	return list[i].Val
 }
 
 // WebLink accepts absolute http and https links only.

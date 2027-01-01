@@ -284,9 +284,9 @@ func (a *App) Inside(ctx context.Context, filter Filter) (*Page, error) {
 }
 
 // notFound are the mails of a view that List does not find, and their folders in order.
-func (x *index) notFound(filter Filter, wanted *wanted) (places map[mailPlace]map[serverID]*Item, order []mailPlace) {
+func (ix *index) notFound(filter Filter, wanted *wanted) (places map[mailPlace]map[serverID]*Item, order []mailPlace) {
 	places = map[mailPlace]map[serverID]*Item{}
-	for _, item := range x.items {
+	for _, item := range ix.items {
 		if item.Group == Spam || !filter.fits(item) || wanted.rank(item.text) >= 0 {
 			continue
 		}

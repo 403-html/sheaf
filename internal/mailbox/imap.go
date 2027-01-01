@@ -560,37 +560,9 @@ func (s *Session) Restore(folder, to string, items []Item) (ok []bool, err error
 	if err != nil {
 		return ok, err
 	}
-	s.step()
-	box, err := s.c.Select(folder, nil).Wait()
+	places, uids, absent, err := s.locate(folder, items)
 	if err != nil {
 		return ok, err
-	}
-	var known []uint32
-	for _, item := range items {
-		if item.UID != 0 && item.Validity == box.UIDValidity {
-			known = append(known, item.UID)
-		}
-	}
-	ids, err := s.messageIDs(known)
-	if err != nil {
-		return ok, err
-	}
-	places := map[uint32]int{}
-	var uids []uint32
-	var absent []int
-	for i, item := range items {
-		uid := item.UID
-		if uid == 0 || item.Validity != box.UIDValidity || ids[uid] != item.MessageID {
-			if uid, err = s.find(item.MessageID); err != nil {
-				return ok, err
-			}
-		}
-		if _, dup := places[uid]; uid == 0 || dup {
-			absent = append(absent, i)
-			continue
-		}
-		places[uid] = i
-		uids = append(uids, uid)
 	}
 	for chunk := range slices.Chunk(uids, Chunk) {
 		if all {
@@ -607,19 +579,55 @@ func (s *Session) Restore(folder, to string, items []Item) (ok []bool, err error
 			ok[places[uid]] = true
 		}
 	}
+	if len(absent) == 0 {
+		return ok, nil
+	}
 	// A mail that the user already moved back counts as restored.
-	if len(absent) > 0 {
-		s.step()
-		if _, err = s.c.Select(to, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+	s.step()
+	if _, err = s.c.Select(to, &imap.SelectOptions{ReadOnly: true}).Wait(); err != nil {
+		return ok, err
+	}
+	for _, i := range absent {
+		uid, err := s.find(items[i].MessageID)
+		if err != nil {
 			return ok, err
 		}
-		for _, i := range absent {
-			uid, err := s.find(items[i].MessageID)
-			if err != nil {
-				return ok, err
-			}
-			ok[i] = uid != 0
-		}
+		ok[i] = uid != 0
 	}
 	return ok, nil
+}
+
+// locate finds the mails in a folder by their number, or by their id if the number is not right any more.
+func (s *Session) locate(folder string, items []Item) (places map[uint32]int, uids []uint32, absent []int, err error) {
+	s.step()
+	box, err := s.c.Select(folder, nil).Wait()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var known []uint32
+	for _, item := range items {
+		if item.UID != 0 && item.Validity == box.UIDValidity {
+			known = append(known, item.UID)
+		}
+	}
+	ids, err := s.messageIDs(known)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	places = map[uint32]int{}
+	for i, item := range items {
+		uid := item.UID
+		if uid == 0 || item.Validity != box.UIDValidity || ids[uid] != item.MessageID {
+			if uid, err = s.find(item.MessageID); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		if _, isTaken := places[uid]; uid == 0 || isTaken {
+			absent = append(absent, i)
+			continue
+		}
+		places[uid] = i
+		uids = append(uids, uid)
+	}
+	return places, uids, absent, nil
 }

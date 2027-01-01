@@ -17,66 +17,89 @@ const (
 // Rich makes HTML from the small Markdown of the editor. used is false if the
 // text has no formatting, and then a plain mail is enough. Quotes do not count.
 func Rich(text string) (out string, used bool) {
-	var builder strings.Builder
-	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
-	write := func(piece string) {
-		markup, isRich := inline(piece)
-		used = used || isRich
-		builder.WriteString(markup)
-	}
-	for i := 0; i < len(lines); {
-		next := i
-		switch line := lines[i]; {
+	page := &writer{lines: strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")}
+	for i := 0; i < len(page.lines); {
+		switch line := page.lines[i]; {
 		case strings.TrimSpace(line) == "":
 			i++
-		case strings.HasPrefix(line, ">"):
-			var quote []string
-			for ; next < len(lines) && strings.HasPrefix(lines[next], ">"); next++ {
-				quote = append(quote, strings.TrimPrefix(lines[next][1:], " "))
-			}
-			markup, _ := Rich(strings.Join(quote, "\n"))
-			builder.WriteString("<blockquote>" + markup + "</blockquote>\n")
-			i = next
+		case isQuote(line):
+			i = page.quote(i)
 		case heading.MatchString(line):
-			match := heading.FindStringSubmatch(line)
-			fmt.Fprintf(&builder, "<h%d>", len(match[1]))
-			write(match[2])
-			fmt.Fprintf(&builder, "</h%d>\n", len(match[1]))
-			used = true
+			page.heading(line)
 			i++
-		case listEnd(lines, i) > i:
-			tag, end := "ul", listEnd(lines, i)
-			if match := number.FindStringSubmatch(line); match != nil {
-				tag = "ol"
-				builder.WriteString(`<ol start="` + match[1] + `">`)
-			} else {
-				builder.WriteString("<ul>")
-			}
-			for ; i < end; i++ {
-				_, item, _ := strings.Cut(strings.TrimSpace(lines[i]), " ")
-				builder.WriteString("<li>")
-				write(item)
-				builder.WriteString("</li>")
-			}
-			builder.WriteString("</" + tag + ">\n")
-			used = true
+		case listEnd(page.lines, i) > i:
+			i = page.list(i, listEnd(page.lines, i))
 		default:
-			builder.WriteString("<p>")
-			for ; next < len(lines); next++ {
-				follow := lines[next]
-				if strings.TrimSpace(follow) == "" || next > i && (strings.HasPrefix(follow, ">") || heading.MatchString(follow) || listEnd(lines, next) > next) {
-					break
-				}
-				if next > i {
-					builder.WriteString("<br>\n")
-				}
-				write(follow)
-			}
-			builder.WriteString("</p>\n")
-			i = next
+			i = page.paragraph(i)
 		}
 	}
-	return builder.String(), used
+	return page.out.String(), page.used
+}
+
+func isQuote(line string) bool { return strings.HasPrefix(line, ">") }
+
+// writer turns lines into HTML. Each block returns the number of the next line.
+type writer struct {
+	lines []string
+	out   strings.Builder
+	used  bool
+}
+
+func (w *writer) piece(text string) {
+	markup, used := inline(text)
+	w.used = w.used || used
+	w.out.WriteString(markup)
+}
+
+func (w *writer) quote(i int) int {
+	var inside []string
+	for ; i < len(w.lines) && isQuote(w.lines[i]); i++ {
+		inside = append(inside, strings.TrimPrefix(w.lines[i][1:], " "))
+	}
+	markup, _ := Rich(strings.Join(inside, "\n"))
+	w.out.WriteString("<blockquote>" + markup + "</blockquote>\n")
+	return i
+}
+
+func (w *writer) heading(line string) {
+	match := heading.FindStringSubmatch(line)
+	fmt.Fprintf(&w.out, "<h%d>", len(match[1]))
+	w.piece(match[2])
+	fmt.Fprintf(&w.out, "</h%d>\n", len(match[1]))
+	w.used = true
+}
+
+func (w *writer) list(i, end int) int {
+	tag, start := "ul", "<ul>"
+	if match := number.FindStringSubmatch(w.lines[i]); match != nil {
+		tag, start = "ol", `<ol start="`+match[1]+`">`
+	}
+	w.out.WriteString(start)
+	for ; i < end; i++ {
+		_, item, _ := strings.Cut(strings.TrimSpace(w.lines[i]), " ")
+		w.out.WriteString("<li>")
+		w.piece(item)
+		w.out.WriteString("</li>")
+	}
+	w.out.WriteString("</" + tag + ">\n")
+	w.used = true
+	return end
+}
+
+func (w *writer) paragraph(start int) int {
+	w.out.WriteString("<p>")
+	next := start
+	for ; next < len(w.lines); next++ {
+		if line := w.lines[next]; strings.TrimSpace(line) == "" || next > start && (isQuote(line) || heading.MatchString(line) || listEnd(w.lines, next) > next) {
+			break
+		}
+		if next > start {
+			w.out.WriteString("<br>\n")
+		}
+		w.piece(w.lines[next])
+	}
+	w.out.WriteString("</p>\n")
+	return next
 }
 
 var (
@@ -112,60 +135,64 @@ func letter(char byte) bool {
 // inline handles **bold**, *italic*, `code`, [text](link) and bare links.
 func inline(text string) (out string, used bool) {
 	var builder strings.Builder
-	wrap := func(tag, inner string) {
-		markup, _ := inline(inner)
-		builder.WriteString("<" + tag + ">" + markup + "</" + tag + ">")
-		used = true
-	}
 	for i := 0; i < len(text); {
-		rest, word := text[i:], i > 0 && letter(text[i-1])
-		if len(rest) > 1 && rest[0] == '\\' && strings.IndexByte("*`[", rest[1]) >= 0 {
-			builder.WriteByte(rest[1])
-			used = true
-			i += 2
-			continue
+		inWord := i > 0 && letter(text[i-1])
+		markup, size := formatted(text[i:], inWord)
+		used = used || size > 0
+		if size == 0 {
+			markup, size = bareLink(text[i:], inWord)
 		}
-		if strings.HasPrefix(rest, "**") && !space(rest[2:]) {
-			if end := closing(rest[2:], "**"); end > 0 {
-				wrap("strong", rest[2:2+end])
-				i += end + 2*len(bold)
-				continue
-			}
-		} else if rest[0] == '*' && !word && !space(rest[1:]) {
-			if end := closing(rest[1:], "*"); end > 0 {
-				wrap("em", rest[1:1+end])
-				i += end + 2
-				continue
-			}
+		if size == 0 {
+			markup, size = html.EscapeString(text[i:i+1]), 1
 		}
-		if rest[0] == '`' {
-			if end := strings.IndexByte(rest[1:], '`'); end > 0 {
-				builder.WriteString("<code>" + html.EscapeString(rest[1:1+end]) + "</code>")
-				used = true
-				i += end + 2
-				continue
-			}
-		}
-		if rest[0] == '[' {
-			if match := link.FindStringSubmatch(rest); match != nil {
-				builder.WriteString(`<a href="` + html.EscapeString(match[2]) + `">`)
-				markup, _ := inline(noLink.Replace(match[1]))
-				builder.WriteString(markup + "</a>")
-				used = true
-				i += len(match[0])
-				continue
-			}
-		}
-		if address := webURL.FindString(rest); address != "" && !word {
-			address = html.EscapeString(address)
-			builder.WriteString(`<a href="` + address + `">` + noLink.Replace(address) + `</a>`)
-			i += len(webURL.FindString(rest))
-			continue
-		}
-		builder.WriteString(html.EscapeString(rest[:1]))
-		i++
+		builder.WriteString(markup)
+		i += size
 	}
 	return strings.ReplaceAll(builder.String(), "\u200b", ""), used
+}
+
+// formatted reads one formatted piece at the start. size is 0 if there is none.
+func formatted(text string, inWord bool) (markup string, size int) {
+	switch {
+	case len(text) > 1 && text[0] == '\\' && strings.IndexByte("*`[", text[1]) >= 0:
+		return text[1:2], 2
+	case strings.HasPrefix(text, bold) && !space(text[len(bold):]):
+		return wrapped(text, bold, "strong")
+	case text[0] == '*' && !inWord:
+		return wrapped(text, "*", "em")
+	case text[0] == '`':
+		if end := strings.IndexByte(text[1:], '`'); end > 0 {
+			return "<code>" + html.EscapeString(text[1:1+end]) + "</code>", end + 2
+		}
+	case text[0] == '[':
+		if match := link.FindStringSubmatch(text); match != nil {
+			label, _ := inline(noLink.Replace(match[1]))
+			return `<a href="` + html.EscapeString(match[2]) + `">` + label + "</a>", len(match[0])
+		}
+	}
+	return "", 0
+}
+
+func wrapped(text, mark, tag string) (markup string, size int) {
+	inner := text[len(mark):]
+	if space(inner) {
+		return "", 0
+	}
+	end := closing(inner, mark)
+	if end <= 0 {
+		return "", 0
+	}
+	markup, _ = inline(inner[:end])
+	return "<" + tag + ">" + markup + "</" + tag + ">", end + 2*len(mark)
+}
+
+func bareLink(text string, inWord bool) (markup string, size int) {
+	found := webURL.FindString(text)
+	if found == "" || inWord {
+		return "", 0
+	}
+	address := html.EscapeString(found)
+	return `<a href="` + address + `">` + noLink.Replace(address) + `</a>`, len(found)
 }
 
 var (
@@ -271,34 +298,17 @@ var (
 )
 
 func (r *reader) read(node *xhtml.Node, state mood) string {
-	if node.Type == xhtml.TextNode {
-		text := strings.ReplaceAll(node.Data, "\u00a0", " ")
-		if state.pre {
-			text = strings.NewReplacer("\r", "", line, "", para, "").Replace(text)
-		} else {
-			text = spaces.ReplaceAllString(text, " ")
-		}
-		if _, used := inline(text); used {
-			text = marks.Replace(text)
-		}
-		return text
-	}
-	if node.Type != xhtml.ElementNode && node.Type != xhtml.DocumentNode {
+	switch node.Type {
+	case xhtml.TextNode:
+		return readText(node.Data, state.pre)
+	case xhtml.ElementNode, xhtml.DocumentNode:
+	default:
 		return ""
 	}
-	attr := func(key string) string {
-		for _, one := range node.Attr {
-			if one.Key == key {
-				return one.Val
-			}
-		}
-		return ""
-	}
-	style, was := strings.ToLower(attr("style")), state
+	style := strings.ToLower(attrOf(node.Attr, "style"))
 	if hidden.MatchString(style) {
 		return ""
 	}
-	head := len(node.Data) == 2 && node.Data[0] == 'h' && node.Data[1] >= '1' && node.Data[1] <= '6'
 	switch node.Data {
 	case "script", "style", "title", "head":
 		return ""
@@ -309,71 +319,98 @@ func (r *reader) read(node *xhtml.Node, state mood) string {
 		return ""
 	case "table":
 		r.lost = true
-	case "b", "strong":
-		state.bold = true
-	case "i", "em":
-		state.italic = true
-	case "pre":
-		state.pre = true
 	}
-	if heavy.MatchString(style) {
-		state.bold = true
-	} else if light.MatchString(style) && !was.bold {
-		state.bold = false
-	}
-	if slant.MatchString(style) {
-		state.italic = true
-	}
+	inside := state.in(node.Data, style)
 	mark := ""
-	if state.bold && !was.bold && !head {
-		mark = "**"
+	if inside.bold && !state.bold && headSize(node.Data) == 0 {
+		mark = bold
 	}
-	if state.italic && !was.italic {
+	if inside.italic && !state.italic {
 		mark += "*"
 	}
-	if head {
-		state.bold = true // a heading is bold already
+	inside.bold = inside.bold || headSize(node.Data) > 0 // a heading is bold already
+	content := r.children(node, inside)
+	if mark != "" {
+		content = around(content, mark)
 	}
+	return block(node, content)
+}
+
+func readText(text string, pre bool) string {
+	text = strings.ReplaceAll(text, "\u00a0", " ")
+	if pre {
+		text = strings.NewReplacer("\r", "", line, "", para, "").Replace(text)
+	} else {
+		text = spaces.ReplaceAllString(text, " ")
+	}
+	if _, used := inline(text); used {
+		text = marks.Replace(text)
+	}
+	return text
+}
+
+// headSize is 1 to 6 for a heading, and 0 for all other tags.
+func headSize(tag string) int {
+	if len(tag) == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6' {
+		return int(tag[1] - '0')
+	}
+	return 0
+}
+
+// in is the mood inside of a tag.
+func (m mood) in(tag, style string) mood {
+	out := m
+	switch tag {
+	case "b", "strong":
+		out.bold = true
+	case "i", "em":
+		out.italic = true
+	case "pre":
+		out.pre = true
+	}
+	if heavy.MatchString(style) {
+		out.bold = true
+	} else if light.MatchString(style) && !m.bold {
+		out.bold = false
+	}
+	out.italic = out.italic || slant.MatchString(style)
+	return out
+}
+
+func (r *reader) children(node *xhtml.Node, state mood) string {
 	var builder strings.Builder
 	item := 0
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		text := r.read(child, state)
 		if child.Data == "li" && child.Type == xhtml.ElementNode {
 			item++
 			sign := "- "
 			if node.Data == "ol" {
 				sign = fmt.Sprintf("%d. ", item)
 			}
-			builder.WriteString(line + sign + strings.TrimLeft(lay(r.read(child, state)), " ") + line)
-			continue
+			text = line + sign + strings.TrimLeft(lay(text), " ") + line
 		}
-		builder.WriteString(r.read(child, state))
+		builder.WriteString(text)
 	}
-	content := builder.String()
-	if mark != "" {
-		content = around(content, mark)
-	}
-	switch {
-	case head:
+	return builder.String()
+}
+
+// block puts the content of a tag on its own lines, if the tag asks for it.
+func block(node *xhtml.Node, content string) string {
+	if size := headSize(node.Data); size > 0 {
 		if text := strings.TrimSpace(spaces.ReplaceAllString(content, " ")); text != "" {
-			return para + strings.Repeat("#", min(maxHead, int(node.Data[1]-'0'))) + " " + text + para
+			return para + strings.Repeat("#", min(maxHead, size)) + " " + text + para
 		}
 		return para
-	case node.Data == "a":
-		href, label := strings.TrimSpace(attr("href")), strings.TrimSpace(spaces.ReplaceAllString(content, " "))
-		href = strings.NewReplacer("(", "%28", ")", "%29", " ", "%20").Replace(href)
-		full := "[" + label + "](" + href + ")"
-		if label == "" || label == href || label+"/" == href || "mailto:"+label == href || link.FindString(full) != full {
-			return content
-		}
-		return full
-	case node.Data == "blockquote":
-		text := lay(content)
-		if text == "" {
-			return para
-		}
-		return para + "> " + strings.ReplaceAll(text, "\n", "\n> ") + para
 	}
 	switch node.Data {
+	case "a":
+		return linkText(attrOf(node.Attr, "href"), content)
+	case "blockquote":
+		if text := lay(content); text != "" {
+			return para + "> " + strings.ReplaceAll(text, "\n", "\n> ") + para
+		}
+		return para
 	case "p", "ul", "ol", "table", "hr", "pre":
 		return para + content + para
 	case "div", "tr", "section", "article", "address", "dt", "dd":
@@ -382,6 +419,17 @@ func (r *reader) read(node *xhtml.Node, state mood) string {
 		return content + " "
 	}
 	return content
+}
+
+// linkText writes a link, or only its text if the address says the same.
+func linkText(href, content string) string {
+	label := strings.TrimSpace(spaces.ReplaceAllString(content, " "))
+	href = strings.NewReplacer("(", "%28", ")", "%29", " ", "%20").Replace(strings.TrimSpace(href))
+	full := "[" + label + "](" + href + ")"
+	if label == "" || label == href || label+"/" == href || "mailto:"+label == href || link.FindString(full) != full {
+		return content
+	}
+	return full
 }
 
 // around puts the mark next to the words, on each line.

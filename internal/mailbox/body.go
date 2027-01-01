@@ -2,6 +2,7 @@ package mailbox
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -85,47 +86,21 @@ func ParseBody(raw []byte) *Body {
 	body := &Body{Files: []File{}}
 	entity, err := message.Read(bytes.NewReader(raw))
 	if entity == nil {
-		body.Text = strings.ToValidUTF8(string(raw), "\uFFFD")
+		body.Text = valid(raw)
 		return body
 	}
 	_ = err // an unknown charset still gives a usable entity
-	inline := map[string]string{}
+	images := map[string]string{}
 	replyInfo(body, entity)
 	body.Origin = originOf(entity.Header)
-	_ = entity.Walk(func(_ []int, part *message.Entity, err error) error {
+	_ = entity.Walk(func(_ []int, part *message.Entity, err error) error { // a broken part ends the walk, and the others stay
 		if part == nil {
 			return err
 		}
-		typ, params, _ := part.Header.ContentType()
-		if strings.HasPrefix(typ, "multipart/") {
-			return nil
-		}
-		disp, dparams, _ := part.Header.ContentDisposition()
-		data, _ := io.ReadAll(part.Body)
-		name := dparams["filename"]
-		if name == "" {
-			name = params["name"]
-		}
-		text := strings.ToValidUTF8(string(data), "\uFFFD")
-		switch {
-		case disp != "attachment" && name == "" && (typ == "text/plain" || typ == ""):
-			body.Text += text
-		case disp != "attachment" && name == "" && typ == "text/html":
-			body.HTML += text
-		default:
-			id := strings.Trim(part.Header.Get("Content-Id"), "<> ")
-			if id != "" && disp != "attachment" && imageType[typ] {
-				inline[id] = "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)
-				return nil
-			}
-			if name = clean(decode(name)); name == "" {
-				name = "file"
-			}
-			body.Files = append(body.Files, File{name, len(data), data})
-		}
+		body.add(part, images)
 		return nil
 	})
-	for id, uri := range inline {
+	for id, uri := range images {
 		body.HTML = strings.ReplaceAll(body.HTML, "cid:"+id, uri)
 	}
 	if body.Text == "" && body.HTML != "" {
@@ -133,6 +108,31 @@ func ParseBody(raw []byte) *Body {
 	}
 	body.Unsub = findUnsub(body.HTML, body.Text)
 	return body
+}
+
+func valid(data []byte) string { return strings.ToValidUTF8(string(data), "\uFFFD") }
+
+// add puts one part of a mail in its place: the text, a picture of the text, or a file.
+func (b *Body) add(part *message.Entity, images map[string]string) {
+	typ, params, _ := part.Header.ContentType()
+	if strings.HasPrefix(typ, "multipart/") {
+		return
+	}
+	disposition, more, _ := part.Header.ContentDisposition()
+	data, _ := io.ReadAll(part.Body)
+	name := cmp.Or(more["filename"], params["name"])
+	isFile := disposition == "attachment"
+	id := strings.Trim(part.Header.Get("Content-Id"), "<> ")
+	switch {
+	case !isFile && name == "" && (typ == "text/plain" || typ == ""):
+		b.Text += valid(data)
+	case !isFile && name == "" && typ == "text/html":
+		b.HTML += valid(data)
+	case !isFile && id != "" && imageType[typ]:
+		images[id] = "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data)
+	default:
+		b.Files = append(b.Files, File{cmp.Or(clean(decode(name)), "file"), len(data), data})
+	}
 }
 
 var imageType = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
