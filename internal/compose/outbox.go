@@ -145,7 +145,7 @@ func (c *Composer) keep(draft Draft, mail *mailbox.Mail) {
 	if err == nil {
 		return
 	}
-	if storeErr := c.store(draft.Account, mail); storeErr != nil {
+	if storeErr := c.store(draft.Account, mail); storeErr != nil { //nomutant:conditionals-negation it only writes a line in the log
 		log.Print("outbox: ", errors.Join(err, storeErr))
 	}
 }
@@ -268,7 +268,7 @@ func (c *Composer) Flush() {
 		select {
 		case <-waiting.done:
 		case <-late.Done():
-			if err := box.save(waiting); err != nil {
+			if err := box.save(waiting); err != nil { //nomutant:conditionals-negation it only writes a line in the log
 				log.Print("outbox: ", err)
 			}
 		}

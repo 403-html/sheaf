@@ -28,6 +28,8 @@ func TestLastOneKeepsTheMail(t *testing.T) {
 		"it is sent, the page closes":     {true, []step{finish(nil), leave}, 0},
 		"the program ends first":          {true, []step{save}, 1},
 		"the program ends, then it fails": {false, []step{save, finish(failed)}, 1},
+		"it fails, then two sides end it": {false, []step{finish(failed), leave}, 1},
+		"it is sent, the program ends":    {true, []step{finish(nil), save}, 0},
 		"the program ends after the end":  {false, []step{finish(failed), save}, 1},
 	} {
 		kept := 0

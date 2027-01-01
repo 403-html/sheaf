@@ -10,6 +10,7 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - Check before each commit: `tools/check` (format, lint, vet for Linux, Windows and macOS, tests). `npm run lint` runs only the lint.
 - The real program: `tools/desktop` builds it, `tools/install` puts it in the app menu. A plain `go build` has no window and is only for tests.
 - Tests of the page logic, without a browser: `npm test`. They are in `internal/web/pagetest/`, and `tools/check` runs them.
+- Mutation tests for the changed lines: `tools/mutants.mjs [go|page] [base]`. GitHub runs them for each commit of a PR. Each mistake needs a test that finds it, or a named reason.
 - Page tests: `go build -o sheaf . && e2e/run`, or `e2e/run <name>` for one. Results are in `e2e/out/`.
 - Downloads for each system: `tools/package`, and the "build" workflow. A tag `v1.2.3` makes a release. Tag only when the user asks for it.
 - After you clone: `git config core.hooksPath tools/hooks`
