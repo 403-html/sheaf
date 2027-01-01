@@ -1,39 +1,39 @@
 // The button for a new version, and the switch. The answers are made up, because a demo has no updates.
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-p.setDefaultTimeout(8000);
-const ok = (n, v, x = "") => {
-  console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.setDefaultTimeout(8000);
+const ok = (oneName, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", oneName, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-let u = { now: "0.1.0", version: "", step: "", byHand: false };
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+let address = { now: "0.1.0", version: "", step: "", byHand: false };
 let bad = false;
 const asked = [];
-await p.route("**/api/state", async (r) => {
-  const s = await (await r.fetch()).json();
-  if (s.window) s.window.update = u;
-  await r.fulfill({ json: s });
+await page.route("**/api/state", async (route) => {
+  const state = await (await route.fetch()).json();
+  if (state.window) state.window.update = address;
+  await route.fulfill({ json: state });
 });
-await p.route("**/api/window/update", async (r) => {
-  const { Do } = r.request().postDataJSON();
-  asked.push(Do);
-  await new Promise((f) => setTimeout(f, 400));
-  if (bad) return r.fulfill({ status: 409, json: { error: "Cannot download the new version. Try again later" } });
-  if (Do === "get" && !u.byHand) u = { ...u, step: "ready" };
-  await r.fulfill({ json: u });
+await page.route("**/api/window/update", async (route) => {
+  const { Do: body } = route.request().postDataJSON();
+  asked.push(body);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  if (bad) return route.fulfill({ status: 409, json: { error: "Cannot download the new version. Try again later" } });
+  if (body === "get" && !address.byHand) address = { ...address, step: "ready" };
+  await route.fulfill({ json: address });
 });
-const btn = p.locator("#renewal");
-const said = p.locator("#toast");
+const btn = page.locator("#renewal");
+const said = page.locator("#toast");
 const again = async () => {
-  await p.reload();
-  await p.locator("#status:not(.on)").waitFor({ timeout: 25000 });
+  await page.reload();
+  await page.locator("#status:not(.on)").waitFor({ timeout: 25000 });
 };
-await p.goto(url + "&window");
+await page.goto(url + "&window");
 await said.filter({ hasText: "new" }).waitFor({ timeout: 25000 });
-await p.evaluate(() =>
+await page.evaluate(() =>
   fetch("/api/pref", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -41,20 +41,20 @@ await p.evaluate(() =>
   }),
 );
 ok("no button without a new version", !(await btn.locator("*").count()));
-u = { ...u, version: "0.2.0", step: "new" };
+address = { ...address, version: "0.2.0", step: "new" };
 await again();
 ok(
   "switch off: only the button",
   (await btn.locator("button").getAttribute("aria-label")) === "Download Sheaf 0.2.0" && !asked.length,
   asked.join(),
 );
-const gap = await p.evaluate(
+const gap = await page.evaluate(
   () =>
     document.querySelector("#status").getBoundingClientRect().left -
     document.querySelector("#renewal").getBoundingClientRect().right,
 );
 ok("next to the status", gap >= 0 && gap < 20, gap);
-await p.screenshot({ path: S + "/o/update-new.png" });
+await page.screenshot({ path: folder + "/o/update-new.png" });
 bad = true;
 await btn.locator("button").click();
 await said.filter({ hasText: "Cannot download" }).waitFor();
@@ -65,33 +65,33 @@ await btn.locator("button").click();
 await btn.locator(".spin").waitFor();
 await said.filter({ hasText: "0.2.0 is ready" }).waitFor();
 ok("download after a click", asked.at(-1) === "get", asked.join());
-await p.screenshot({ path: S + "/o/update-ready.png" });
+await page.screenshot({ path: folder + "/o/update-ready.png" });
 await said.locator("button", { hasText: "Restart" }).click();
-await p.waitForTimeout(900);
+await page.waitForTimeout(900);
 ok("restart after a click", asked.at(-1) === "restart", asked.join());
-u = { ...u, step: "new" };
+address = { ...address, step: "new" };
 await again();
-await p.evaluate(() => {
+await page.evaluate(() => {
   location.hash = "settings%2Flayout";
 });
-const sw = p.locator('#list [data-word="update"]');
-await sw.scrollIntoViewIfNeeded();
-await p.screenshot({ path: S + "/o/update-set.png" });
-const n = asked.length;
-await sw.click();
+const toggle = page.locator('#list [data-word="update"]');
+await toggle.scrollIntoViewIfNeeded();
+await page.screenshot({ path: folder + "/o/update-set.png" });
+const name = asked.length;
+await toggle.click();
 await said.filter({ hasText: "is ready" }).waitFor();
 ok(
   "switch on: downloads",
-  asked.length === n + 1 && asked.at(-1) === "get" && (await sw.getAttribute("aria-checked")) === "true",
+  asked.length === name + 1 && asked.at(-1) === "get" && (await toggle.getAttribute("aria-checked")) === "true",
 );
-await p.reload();
-await p.waitForTimeout(1000);
-ok("the switch stays on", (await sw.getAttribute("aria-checked")) === "true");
-u = { now: "0.1.0", version: "0.2.0", step: "new", byHand: true };
+await page.reload();
+await page.waitForTimeout(1000);
+ok("the switch stays on", (await toggle.getAttribute("aria-checked")) === "true");
+address = { now: "0.1.0", version: "0.2.0", step: "new", byHand: true };
 await again();
 ok(
   "by hand: opens the page",
-  /download page/.test(await btn.locator("button").getAttribute("aria-label")) && (await sw.isDisabled()),
+  /download page/.test(await btn.locator("button").getAttribute("aria-label")) && (await toggle.isDisabled()),
 );
-await p.unrouteAll({ behavior: "ignoreErrors" });
-await b.close();
+await page.unrouteAll({ behavior: "ignoreErrors" });
+await browser.close();

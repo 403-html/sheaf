@@ -1,68 +1,68 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1300, height: 800 } });
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1300, height: 800 } });
 const reqs = [];
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.locator("#hint button").click();
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
 for (let i = 0; i < 3; i++) {
-  const t = Date.now();
-  await p.reload({ waitUntil: "commit" });
-  await p.locator(".row").first().waitFor();
-  console.log("reload to first row ms", Date.now() - t);
-  await p.waitForTimeout(1500);
+  const oneStart = Date.now();
+  await page.reload({ waitUntil: "commit" });
+  await page.locator(".row").first().waitFor();
+  console.log("reload to first row ms", Date.now() - oneStart);
+  await page.waitForTimeout(1500);
 }
-p.on("request", (r) =>
+page.on("request", (request) =>
   reqs.push(
-    r
+    request
       .url()
       .replace(/.*\/api/, "api")
       .slice(0, 60),
   ),
 );
-await p.evaluate(() => {
+await page.evaluate(() => {
   window.long = [];
-  new PerformanceObserver((l) => l.getEntries().forEach((e) => long.push(Math.round(e.duration)))).observe({
+  new PerformanceObserver((line) => line.getEntries().forEach((node) => long.push(Math.round(node.duration)))).observe({
     entryTypes: ["longtask"],
   });
 });
-for (const h of ["g/3", "g/6", "inbox", "unread", "rules", "settings/layout", "g/3"]) {
-  const ms = await p.evaluate(async (h) => {
-    const t = performance.now();
-    location.hash = encodeURIComponent(h);
-    await new Promise((r) => setTimeout(r, 0));
-    const l = document.querySelector("#list");
-    await new Promise((r) => {
-      const m = new MutationObserver(() => {
-        m.disconnect();
-        r();
+for (const hash of ["g/3", "g/6", "inbox", "unread", "rules", "settings/layout", "g/3"]) {
+  const oneStart = await page.evaluate(async (target) => {
+    const otherStart = performance.now();
+    location.hash = encodeURIComponent(target);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const node = document.querySelector("#list");
+    await new Promise((resolve) => {
+      const mail = new MutationObserver(() => {
+        mail.disconnect();
+        resolve();
       });
-      m.observe(l, { childList: true, subtree: true });
-      setTimeout(r, 1000);
+      mail.observe(node, { childList: true, subtree: true });
+      setTimeout(resolve, 1000);
     });
-    return Math.round(performance.now() - t);
-  }, h);
-  await p.waitForTimeout(300);
-  console.log("page", h, ms, "nodes", await p.evaluate(() => document.querySelectorAll("*").length));
+    return Math.round(performance.now() - otherStart);
+  }, hash);
+  await page.waitForTimeout(300);
+  console.log("page", hash, oneStart, "nodes", await page.evaluate(() => document.querySelectorAll("*").length));
 }
-await p.evaluate(() => {
+await page.evaluate(() => {
   location.hash = "inbox";
 });
-await p.waitForTimeout(400);
+await page.waitForTimeout(400);
 reqs.length = 0;
-console.log("long before", await p.evaluate(() => long.splice(0)));
-await p.locator(".row.mail").first().hover();
-await p.locator(".row.mail").first().getByRole("button", { name: "Archive" }).click();
-const t = Date.now();
-await p.locator("#toast", { hasText: "archived" }).waitFor();
-console.log("archive total ms", Date.now() - t);
-await p.waitForTimeout(300);
+console.log("long before", await page.evaluate(() => long.splice(0)));
+await page.locator(".row.mail").first().hover();
+await page.locator(".row.mail").first().getByRole("button", { name: "Archive" }).click();
+const start = Date.now();
+await page.locator("#toast", { hasText: "archived" }).waitFor();
+console.log("archive total ms", Date.now() - start);
+await page.waitForTimeout(300);
 console.log(reqs.join(" | "));
-console.log("long tasks", await p.evaluate(() => long));
+console.log("long tasks", await page.evaluate(() => long));
 reqs.length = 0;
-await p.locator("#status").click();
-await p.waitForTimeout(2500);
+await page.locator("#status").click();
+await page.waitForTimeout(2500);
 console.log("scan:", reqs.join(" | "));
-console.log("long", await p.evaluate(() => long));
-await b.close();
+console.log("long", await page.evaluate(() => long));
+await browser.close();

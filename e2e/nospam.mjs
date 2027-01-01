@@ -1,63 +1,67 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1440, height: 760 } });
-p.setDefaultTimeout(8000);
-const ok = (n, v, x = "") => {
-  console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 760 } });
+page.setDefaultTimeout(8000);
+const ok = (name, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", name, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-const go = async (h) => {
-  await p.evaluate((h) => {
-    location.hash = encodeURIComponent(h);
-  }, h);
-  await p.waitForTimeout(600);
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+const goTo = async (hash) => {
+  await page.evaluate((target) => {
+    location.hash = encodeURIComponent(target);
+  }, hash);
+  await page.waitForTimeout(600);
 };
-const spam = (l) => l.locator('[aria-label*="pam"]').count();
+const spam = (line) => line.locator('[aria-label*="pam"]').count();
 const menu = async () => {
-  const t = await p.locator("#menu").innerText();
-  await p.keyboard.press("Escape");
-  return t;
+  const oneText = await page.locator("#menu").innerText();
+  await page.keyboard.press("Escape");
+  return oneText;
 };
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.evaluate(async () => {
-  const post = (u, d) =>
-    fetch("/api/" + u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
-  for (const n of ["Security", "HR", "Bank"]) await post("builtin", { Name: n, auto: true });
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.evaluate(async () => {
+  const post = (address, data) =>
+    fetch("/api/" + address, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  for (const name of ["Security", "HR", "Bank"]) await post("builtin", { Name: name, auto: true });
   await post("pref", { Name: "intro", Value: "2" });
 });
-await p.reload();
-await p.locator("#list .row").first().waitFor();
-await go("g/3");
-ok("Patterns keeps it", (await spam(p.locator("#list .row").first())) > 0);
-await go("g/6");
-ok("People keeps it", (await spam(p.locator("#list .row").first())) > 0);
-await go("g/2");
-const row = p.locator("#list .row", { hasText: "mBank" });
-ok("no button in the list", (await spam(p.locator("#list"))) === 0);
+await page.reload();
+await page.locator("#list .row").first().waitFor();
+await goTo("g/3");
+ok("Patterns keeps it", (await spam(page.locator("#list .row").first())) > 0);
+await goTo("g/6");
+ok("People keeps it", (await spam(page.locator("#list .row").first())) > 0);
+await goTo("g/2");
+const row = page.locator("#list .row", { hasText: "mBank" });
+ok("no button in the list", (await spam(page.locator("#list"))) === 0);
 await row.click({ button: "right" });
-let t = await menu();
-ok("not in the row menu", /archive/i.test(t) && !/spam/i.test(t), t);
+let text = await menu();
+ok("not in the row menu", /archive/i.test(text) && !/spam/i.test(text), text);
 await row.getByRole("button", { name: /group/i }).click();
-t = await menu();
-ok("not in change group", /Patterns/.test(t) && !/spam/i.test(t), t);
+text = await menu();
+ok("not in change group", /Patterns/.test(text) && !/spam/i.test(text), text);
 await row.click();
-await p.waitForTimeout(700);
-ok("not in the open group", (await spam(p.locator("#list"))) === 0);
-const m = p.locator("#list .row.mail").first();
-await m.click({ button: "right" });
-t = await menu();
-ok("not in the mail menu", /archive/i.test(t) && !/spam/i.test(t), t);
-await m.click();
-await p.waitForTimeout(700);
+await page.waitForTimeout(700);
+ok("not in the open group", (await spam(page.locator("#list"))) === 0);
+const part = page.locator("#list .row.mail").first();
+await part.click({ button: "right" });
+text = await menu();
+ok("not in the mail menu", /archive/i.test(text) && !/spam/i.test(text), text);
+await part.click();
+await page.waitForTimeout(700);
 ok(
   "not in the open mail",
-  (await p.locator("#read .tools button").count()) > 3 && (await spam(p.locator("#read .tools"))) === 0,
+  (await page.locator("#read .tools button").count()) > 3 && (await spam(page.locator("#read .tools"))) === 0,
 );
-const n = await p.locator("#list .row.mail").count();
-await p.keyboard.press("!");
-await p.waitForTimeout(500);
-ok("the key does nothing", (await p.locator("#list .row.mail").count()) === n);
-await b.close();
+const total = await page.locator("#list .row.mail").count();
+await page.keyboard.press("!");
+await page.waitForTimeout(500);
+ok("the key does nothing", (await page.locator("#list .row.mail").count()) === total);
+await browser.close();

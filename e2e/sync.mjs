@@ -1,49 +1,49 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1300, height: 760 }, locale: "pl-PL" });
-p.setDefaultTimeout(6000);
-const ok = (n, v) => {
-  console.log(v ? "ok  " : "FAIL", n);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1300, height: 760 }, locale: "pl-PL" });
+page.setDefaultTimeout(6000);
+const ok = (name, passed) => {
+  console.log(passed ? "ok  " : "FAIL", name);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok(e.message, false));
+page.on("pageerror", (error) => ok(error.message, false));
 const why = "the mail server closed the connection during the login. The app tries again at the next scan";
 let bad = true;
-await p.route("**/api/state", async (r) => {
-  const s = await (await r.fetch()).json();
-  if (bad) s.accounts[1].lastError = why;
-  await r.fulfill({ json: s });
+await page.route("**/api/state", async (route) => {
+  const state = await (await route.fetch()).json();
+  if (bad) state.accounts[1].lastError = why;
+  await route.fulfill({ json: state });
 });
-await p.route("**/api/scan", async (r) => {
-  const s = await (await r.fetch()).json();
-  await r.fulfill({ json: { ...s, new: 0, errors: bad ? ["Private: " + why] : [] } });
+await page.route("**/api/scan", async (route) => {
+  const state = await (await route.fetch()).json();
+  await route.fulfill({ json: { ...state, new: 0, errors: bad ? ["Private: " + why] : [] } });
 });
-await p.goto(url);
-await p.waitForSelector("#status.bad");
-await p.waitForTimeout(400);
-ok("quiet scan shows no message on the mail", await p.locator("#toast").isHidden());
-ok("text", /Nie sprawdzono: Private/.test(await p.textContent("#status.bad")));
-await p.hover("#status.bad");
-ok("reason in Polish", /Private: serwer poczty przerwał/.test(await p.textContent("#tip")));
-await p.screenshot({ path: S + "/sync.png", clip: { x: 0, y: 0, width: 1300, height: 200 } });
-await p.click(".select.who");
-await p.getByRole("option", { name: "Work" }).click();
-await p.waitForTimeout(200);
-ok("other account has no note", (await p.locator("#status.bad").count()) === 0);
-await p.click(".select.who");
-await p.getByRole("option", { name: "Private" }).click();
-await p.click("#status.bad");
-await p.locator("#toast", { hasText: "przerwał" }).waitFor();
+await page.goto(url);
+await page.waitForSelector("#status.bad");
+await page.waitForTimeout(400);
+ok("quiet scan shows no message on the mail", await page.locator("#toast").isHidden());
+ok("text", /Nie sprawdzono: Private/.test(await page.textContent("#status.bad")));
+await page.hover("#status.bad");
+ok("reason in Polish", /Private: serwer poczty przerwał/.test(await page.textContent("#tip")));
+await page.screenshot({ path: folder + "/sync.png", clip: { x: 0, y: 0, width: 1300, height: 200 } });
+await page.click(".select.who");
+await page.getByRole("option", { name: "Work" }).click();
+await page.waitForTimeout(200);
+ok("other account has no note", (await page.locator("#status.bad").count()) === 0);
+await page.click(".select.who");
+await page.getByRole("option", { name: "Private" }).click();
+await page.click("#status.bad");
+await page.locator("#toast", { hasText: "przerwał" }).waitFor();
 ok("a click tries again and answers", true);
 bad = false;
-await p.locator("#toast").getByRole("button", { name: "Spróbuj ponownie" }).click();
-await p.waitForFunction(() => !document.querySelector("#status.bad") && !document.querySelector("#scan .spin"));
+await page.locator("#toast").getByRole("button", { name: "Spróbuj ponownie" }).click();
+await page.waitForFunction(() => !document.querySelector("#status.bad") && !document.querySelector("#scan .spin"));
 ok("gone after a good scan", true);
 await Promise.all(
-  b
+  browser
     .contexts()
-    .flatMap((c) => [c, ...c.pages()])
-    .map((x) => x.unrouteAll({ behavior: "ignoreErrors" })),
+    .flatMap((part) => [part, ...part.pages()])
+    .map((one) => one.unrouteAll({ behavior: "ignoreErrors" })),
 );
-await b.close();
+await browser.close();

@@ -1,138 +1,142 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1300, height: 800 } });
-p.setDefaultTimeout(8000);
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1300, height: 800 } });
+page.setDefaultTimeout(8000);
 let bad = 0;
-const ok = (n, v) => {
-  if (!v) bad++;
-  console.log(v ? "ok  " : "FAIL", n);
+const ok = (name, passed) => {
+  if (!passed) bad++;
+  console.log(passed ? "ok  " : "FAIL", name);
 };
-p.on("pageerror", (e) => ok("PAGEERROR " + e.message, false));
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.locator("#hint button").click();
-const q = p.locator("#q");
-const f = p.locator("#found");
-const txt = async () => (await f.innerText()).replace(/\s+/g, " ");
-const type = async (t) => {
-  await q.fill(t);
-  await p.waitForTimeout(450);
+page.on("pageerror", (error) => ok("PAGEERROR " + error.message, false));
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
+const search = page.locator("#q");
+const found = page.locator("#found");
+const txt = async () => (await found.innerText()).replace(/\s+/g, " ");
+const type = async (text) => {
+  await search.fill(text);
+  await page.waitForTimeout(450);
 };
 await type("GITHUB");
-ok("case: " + (await txt()).slice(0, 160), /Groups/.test(await txt()) && (await f.locator("mark").count()) > 0);
-await p.screenshot({ path: S + "/find1.png" });
+ok("case: " + (await txt()).slice(0, 160), /Groups/.test(await txt()) && (await found.locator("mark").count()) > 0);
+await page.screenshot({ path: folder + "/find1.png" });
 await type("gthub");
-ok("typo: " + (await txt()).slice(0, 120), /Similar/.test(await txt()) && (await f.locator("mark").count()) > 0);
-await p.screenshot({ path: S + "/find2.png" });
+ok("typo: " + (await txt()).slice(0, 120), /Similar/.test(await txt()) && (await found.locator("mark").count()) > 0);
+await page.screenshot({ path: folder + "/find2.png" });
 await type("prot");
 ok("go to a page", /Go to Protected/.test(await txt()));
-await p.keyboard.press("ArrowDown");
-await p.keyboard.press("Enter");
-await p.waitForTimeout(300);
-ok("opens it", /g%2F2/.test(p.url()) && (await q.inputValue()) === "");
-await p.evaluate(() => {
+await page.keyboard.press("ArrowDown");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(300);
+ok("opens it", /g%2F2/.test(page.url()) && (await search.inputValue()) === "");
+await page.evaluate(() => {
   location.hash = "inbox";
 });
-await p.waitForTimeout(200);
-await q.fill("gthub");
-await p.keyboard.press("Enter");
-await p.waitForTimeout(700);
+await page.waitForTimeout(200);
+await search.fill("gthub");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(700);
 ok(
   "note",
-  /These are similar/.test(await p.locator("#list").innerText()) && (await p.locator(".row.mail").count()) > 0,
+  /These are similar/.test(await page.locator("#list").innerText()) && (await page.locator(".row.mail").count()) > 0,
 );
-await p.screenshot({ path: S + "/find3.png" });
-await q.fill("");
-await p.waitForTimeout(300);
+await page.screenshot({ path: folder + "/find3.png" });
+await search.fill("");
+await page.waitForTimeout(300);
 ok("last searches: " + (await txt()), /Last searches/.test(await txt()) && /gthub/.test(await txt()));
-await p.screenshot({ path: S + "/find4.png" });
+await page.screenshot({ path: folder + "/find4.png" });
 {
-  const n = await f.locator(".opt").count();
-  await f.getByRole("button", { name: 'Remove "gthub"' }).click();
-  await p.waitForTimeout(200);
+  const oneTotal = await found.locator(".opt").count();
+  await found.getByRole("button", { name: 'Remove "gthub"' }).click();
+  await page.waitForTimeout(200);
   ok(
-    "x removes one search, box stays: " + n,
-    ((await f.isHidden()) || !/gthub/.test(await txt())) &&
-      (await q.inputValue()) === "" &&
-      (n === 1 ? await f.isHidden() : (await f.locator(".opt").count()) === n - 1),
+    "x removes one search, box stays: " + oneTotal,
+    ((await found.isHidden()) || !/gthub/.test(await txt())) &&
+      (await search.inputValue()) === "" &&
+      (oneTotal === 1 ? await found.isHidden() : (await found.locator(".opt").count()) === oneTotal - 1),
   );
 }
-const subj = await p.evaluate(async () => (await (await fetch("api/inside?q=hello")).json()).total);
+const subj = await page.evaluate(async () => (await (await fetch("api/inside?q=hello")).json()).total);
 console.log("text hits for hello", subj);
-for (const w of ["hello", "content", "text", "please", "demo"])
+for (const word of ["hello", "content", "text", "please", "demo"])
   console.log(
-    w,
-    await p.evaluate(async (w) => {
-      const r = await (await fetch("api/inside?q=" + w)).json();
-      return [r.total, r.items[0]?.hit, r.errors];
-    }, w),
+    word,
+    await page.evaluate(async (value) => {
+      const row = await (await fetch("api/inside?q=" + value)).json();
+      return [row.total, row.items[0]?.hit, row.errors];
+    }, word),
   );
 // late text results
-await p.route("**/api/inside?**", async (r) => {
-  const m = await (await p.request.get(new URL("api/mails?limit=300", p.url()).href)).json();
-  await new Promise((f) => setTimeout(f, 700));
-  await r.fulfill({ json: { total: 2, items: m.items.slice(-2).map((x, i) => ({ ...x, hit: i ? "head" : "text" })) } });
+await page.route("**/api/inside?**", async (route) => {
+  const mail = await (await page.request.get(new URL("api/mails?limit=300", page.url()).href)).json();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  await route.fulfill({
+    json: { total: 2, items: mail.items.slice(-2).map((one, i) => ({ ...one, hit: i ? "head" : "text" })) },
+  });
 });
-await q.fill("anna");
-await p.keyboard.press("Enter");
-await p.waitForTimeout(350);
-const n = await p.locator(".row.mail").count();
-ok("looking", /Searching the text/.test(await p.locator("#list .bar").innerText()));
-await p.waitForTimeout(900);
+await search.fill("anna");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(350);
+const total = await page.locator(".row.mail").count();
+ok("looking", /Searching the text/.test(await page.locator("#list .bar").innerText()));
+await page.waitForTimeout(900);
 ok(
   "text hits come last",
-  (await p.locator(".row.mail").count()) === n + 2 &&
-    /in the headers/.test(await p.locator(".row.mail").last().innerText()),
+  (await page.locator(".row.mail").count()) === total + 2 &&
+    /in the headers/.test(await page.locator(".row.mail").last().innerText()),
 );
-await p.screenshot({ path: S + "/find5.png" });
-await p.locator(".row.mail").last().hover();
-await p.locator(".row.mail").last().getByRole("button", { name: "Archive" }).click();
-await p.waitForTimeout(200);
-ok("archive a text hit", (await p.locator(".row.mail").count()) === n + 1);
+await page.screenshot({ path: folder + "/find5.png" });
+await page.locator(".row.mail").last().hover();
+await page.locator(".row.mail").last().getByRole("button", { name: "Archive" }).click();
+await page.waitForTimeout(200);
+ok("archive a text hit", (await page.locator(".row.mail").count()) === total + 1);
 // status
-await p.route("**/api/progress", (r) => r.fulfill({ json: "Work: archiving 120 of 300 mails" }));
-await p.route("**/api/batch", async (r) => {
-  await new Promise((f) => setTimeout(f, 1500));
-  await r.continue();
+await page.route("**/api/progress", (route) => route.fulfill({ json: "Work: archiving 120 of 300 mails" }));
+await page.route("**/api/batch", async (route) => {
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await route.continue();
 });
-await p.locator("#status.on", { hasText: "archiving 120 of 300" }).waitFor();
-ok("status", await p.locator("#toast").isHidden());
-await p.screenshot({ path: S + "/find6.png" });
-await p.locator("#toast", { hasText: "archived" }).waitFor();
-await p.locator("#toast").getByRole("button", { name: "Close" }).click();
-await p.locator("#status:not(.on)").waitFor();
-ok("idle: " + (await p.locator("#status").innerText()), /Checked/.test(await p.locator("#status").innerText()));
-ok("stays away", (await p.locator(".row.mail").count()) === n + 1);
-await p.setViewportSize({ width: 390, height: 700 });
-await q.click();
+await page.locator("#status.on", { hasText: "archiving 120 of 300" }).waitFor();
+ok("status", await page.locator("#toast").isHidden());
+await page.screenshot({ path: folder + "/find6.png" });
+await page.locator("#toast", { hasText: "archived" }).waitFor();
+await page.locator("#toast").getByRole("button", { name: "Close" }).click();
+await page.locator("#status:not(.on)").waitFor();
+ok("idle: " + (await page.locator("#status").innerText()), /Checked/.test(await page.locator("#status").innerText()));
+ok("stays away", (await page.locator(".row.mail").count()) === total + 1);
+await page.setViewportSize({ width: 390, height: 700 });
+await search.click();
 await type("git");
-ok("no phone overflow", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-await p.screenshot({ path: S + "/find7.png" });
-await p.keyboard.press("Escape");
-await p.setViewportSize({ width: 1300, height: 800 });
-await p.evaluate(() =>
+ok("no phone overflow", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+await page.screenshot({ path: folder + "/find7.png" });
+await page.keyboard.press("Escape");
+await page.setViewportSize({ width: 1300, height: 800 });
+await page.evaluate(() =>
   fetch("/api/pref", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ Name: "lang", Value: "pl" }),
   }),
 );
-await p.reload();
-await p.locator("#side .nav").first().waitFor();
-await p.waitForTimeout(500);
+await page.reload();
+await page.locator("#side .nav").first().waitFor();
+await page.waitForTimeout(500);
 ok(
   "tools fit in Polish",
-  await p.evaluate(() => [...document.querySelectorAll("#foot span")].every((s) => s.scrollWidth <= s.clientWidth)),
+  await page.evaluate(() =>
+    [...document.querySelectorAll("#foot span")].every((text) => text.scrollWidth <= text.clientWidth),
+  ),
 );
-await p.locator("#foot a").last().click();
-await p.waitForTimeout(300);
-await p.screenshot({ path: S + "/find8.png" });
+await page.locator("#foot a").last().click();
+await page.waitForTimeout(300);
+await page.screenshot({ path: folder + "/find8.png" });
 await Promise.all(
-  b
+  browser
     .contexts()
-    .flatMap((c) => [c, ...c.pages()])
-    .map((x) => x.unrouteAll({ behavior: "ignoreErrors" })),
+    .flatMap((part) => [part, ...part.pages()])
+    .map((one) => one.unrouteAll({ behavior: "ignoreErrors" })),
 );
-await b.close();
+await browser.close();
 process.exit(bad ? 1 : 0);

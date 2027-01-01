@@ -1,79 +1,79 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1300, height: 700 } });
-p.setDefaultTimeout(8000);
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1300, height: 700 } });
+page.setDefaultTimeout(8000);
 let bad = 0;
-const ok = (n, v) => {
-  if (!v) bad++;
-  console.log(v ? "ok  " : "FAIL", n);
+const ok = (name, passed) => {
+  if (!passed) bad++;
+  console.log(passed ? "ok  " : "FAIL", name);
 };
-p.on("pageerror", (e) => ok("PAGEERROR " + e.message, false));
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.screenshot({ path: S + "/b0.png" });
-await p.locator("#hint button").click();
-await p.getByRole("button", { name: "Not now" }).click();
-const go = async (h) => {
-  await p.evaluate((h) => {
-    location.hash = encodeURIComponent(h);
-  }, h);
-  await p.waitForTimeout(350);
+page.on("pageerror", (error) => ok("PAGEERROR " + error.message, false));
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.screenshot({ path: folder + "/b0.png" });
+await page.locator("#hint button").click();
+await page.getByRole("button", { name: "Not now" }).click();
+const goTo = async (hash) => {
+  await page.evaluate((target) => {
+    location.hash = encodeURIComponent(target);
+  }, hash);
+  await page.waitForTimeout(350);
 };
-const e = async () =>
+const text = async () =>
   (
-    await p
+    await page
       .locator("#list .empty")
       .innerText()
       .catch(() => "-")
   ).replace(/\n+/g, " | ");
-await p.locator(".row .acts .ib").nth(3).click();
-await p.locator("#toast.waits").waitFor();
-await p.waitForTimeout(700);
-await p.screenshot({ path: S + "/b1.png" });
-await p.locator("#toast", { hasText: "archived" }).waitFor();
-await p.screenshot({ path: S + "/b2.png" });
-await p.locator("#toast").getByRole("button", { name: "Undo" }).click();
-await p.locator("#toast", { hasText: "put back" }).waitFor();
-await go("g/2/Health");
-console.log(await e());
-await p.screenshot({ path: S + "/b3.png" });
-await p.route("**/api/inside?**", async (r) => {
-  await new Promise((f) => setTimeout(f, 900));
-  await r.fulfill({ json: { total: 0, items: [] } });
+await page.locator(".row .acts .ib").nth(3).click();
+await page.locator("#toast.waits").waitFor();
+await page.waitForTimeout(700);
+await page.screenshot({ path: folder + "/b1.png" });
+await page.locator("#toast", { hasText: "archived" }).waitFor();
+await page.screenshot({ path: folder + "/b2.png" });
+await page.locator("#toast").getByRole("button", { name: "Undo" }).click();
+await page.locator("#toast", { hasText: "put back" }).waitFor();
+await goTo("g/2/Health");
+console.log(await text());
+await page.screenshot({ path: folder + "/b3.png" });
+await page.route("**/api/inside?**", async (route) => {
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  await route.fulfill({ json: { total: 0, items: [] } });
 });
-await go("inbox");
-await p.locator("#q").fill("zzqqxx");
-await p.keyboard.press("Enter");
-await p.waitForTimeout(400);
-console.log(await e());
-await p.waitForTimeout(900);
-console.log(await e());
-await p.screenshot({ path: S + "/b4.png" });
-await p.getByRole("button", { name: "Search in spam" }).click();
-await p.waitForTimeout(400);
-console.log(await e());
-await p.getByRole("button", { name: "Clear the search" }).last().click();
-await p.route("**/api/mails?**", (r) => r.fulfill({ json: { total: 0, items: [], keys: {} } }));
-await p.route("**/api/place", (r) => r.fulfill({ json: { total: 0, items: [] } }));
-await p.route("**/api/unsubs", (r) => r.fulfill({ json: [] }));
+await goTo("inbox");
+await page.locator("#q").fill("zzqqxx");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(400);
+console.log(await text());
+await page.waitForTimeout(900);
+console.log(await text());
+await page.screenshot({ path: folder + "/b4.png" });
+await page.getByRole("button", { name: "Search in spam" }).click();
+await page.waitForTimeout(400);
+console.log(await text());
+await page.getByRole("button", { name: "Clear the search" }).last().click();
+await page.route("**/api/mails?**", (route) => route.fulfill({ json: { total: 0, items: [], keys: {} } }));
+await page.route("**/api/place", (route) => route.fulfill({ json: { total: 0, items: [] } }));
+await page.route("**/api/unsubs", (route) => route.fulfill({ json: [] }));
 let mode = "";
-await p.route("**/api/state", async (r) => {
-  const s = await (await r.fetch()).json();
-  s.rows = [];
-  s.batches = [];
-  s.accounts.forEach((a, i) => {
-    a.fromName = "Alex Doe";
+await page.route("**/api/state", async (route) => {
+  const state = await (await route.fetch()).json();
+  state.rows = [];
+  state.batches = [];
+  state.accounts.forEach((first, i) => {
+    first.fromName = "Alex Doe";
     if (mode === "dead" || (mode === "one" && !i)) {
-      a.lastError = "login failed";
-      if (mode === "dead") a.lastScan = 0;
+      first.lastError = "login failed";
+      if (mode === "dead") first.lastScan = 0;
     }
   });
-  await r.fulfill({ json: s });
+  await route.fulfill({ json: state });
 });
-await p.reload();
-await p.waitForTimeout(1500);
-for (const h of [
+await page.reload();
+await page.waitForTimeout(1500);
+for (const hash of [
   "g/1",
   "g/2",
   "g/3",
@@ -92,37 +92,37 @@ for (const h of [
   "log",
   "inbox",
 ]) {
-  await go(h);
-  const t = await e();
-  console.log(h, t);
-  ok(h, /\|/.test(t) && !/blank-|\{/.test(t));
+  await goTo(hash);
+  const oneText = await text();
+  console.log(hash, oneText);
+  ok(hash, /\|/.test(oneText) && !/blank-|\{/.test(oneText));
 }
-await p.screenshot({ path: S + "/b5.png" });
-await p.locator("#me .who").click();
-await p.getByRole("option", { name: /^Work/ }).click();
-await p.waitForTimeout(300);
-ok("other accounts", /Show all accounts/.test(await e()));
-await p.getByRole("button", { name: "Show all accounts" }).click();
+await page.screenshot({ path: folder + "/b5.png" });
+await page.locator("#me .who").click();
+await page.getByRole("option", { name: /^Work/ }).click();
+await page.waitForTimeout(300);
+ok("other accounts", /Show all accounts/.test(await text()));
+await page.getByRole("button", { name: "Show all accounts" }).click();
 mode = "one";
-await p.reload();
-await p.waitForTimeout(1500);
-console.log("one:", await p.locator("#signal").innerText());
-await p.screenshot({ path: S + "/b6.png" });
+await page.reload();
+await page.waitForTimeout(1500);
+console.log("one:", await page.locator("#signal").innerText());
+await page.screenshot({ path: folder + "/b6.png" });
 mode = "dead";
-await p.reload();
-await p.waitForTimeout(1500);
-await go("inbox");
-console.log("dead:", await e(), await p.locator("#signal").innerText());
-await p.setViewportSize({ width: 390, height: 700 });
-await p.locator("#status").click();
-await p.locator("#toast:visible").waitFor();
-await p.screenshot({ path: S + "/b7.png" });
-ok("no overflow", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+await page.reload();
+await page.waitForTimeout(1500);
+await goTo("inbox");
+console.log("dead:", await text(), await page.locator("#signal").innerText());
+await page.setViewportSize({ width: 390, height: 700 });
+await page.locator("#status").click();
+await page.locator("#toast:visible").waitFor();
+await page.screenshot({ path: folder + "/b7.png" });
+ok("no overflow", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 await Promise.all(
-  b
+  browser
     .contexts()
-    .flatMap((c) => [c, ...c.pages()])
-    .map((x) => x.unrouteAll({ behavior: "ignoreErrors" })),
+    .flatMap((part) => [part, ...part.pages()])
+    .map((one) => one.unrouteAll({ behavior: "ignoreErrors" })),
 );
-await b.close();
+await browser.close();
 process.exit(bad ? 1 : 0);

@@ -1,108 +1,110 @@
 import { chromium } from "playwright";
 const [, , out, url] = process.argv;
-const b = await chromium.launch();
-const pg = await b.newPage({ viewport: { width: 1300, height: 700 } });
-pg.setDefaultTimeout(8000);
-pg.on("pageerror", (e) => console.log("PAGEERROR", e.message));
-const ev = (f, a) => pg.evaluate(f, a);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1300, height: 700 } });
+page.setDefaultTimeout(8000);
+page.on("pageerror", (error) => console.log("PAGEERROR", error.message));
+const inPage = (folder, first) => page.evaluate(folder, first);
 const info = () =>
-  ev(() => {
-    const s = document.querySelector("#list .scroll");
-    const t = s.querySelector(".table");
-    const r = [...t.querySelectorAll(".row")];
-    const v = s.getBoundingClientRect();
-    const seen = r.filter((x) => {
-      const b = x.getBoundingClientRect();
-      return b.bottom > v.top + 34 && b.top < v.bottom;
+  inPage(() => {
+    const node = document.querySelector("#list .scroll");
+    const oneNode = node.querySelector(".table");
+    const nodes = [...oneNode.querySelectorAll(".row")];
+    const rect = node.getBoundingClientRect();
+    const seen = nodes.filter((one) => {
+      const oneRect = one.getBoundingClientRect();
+      return oneRect.bottom > rect.top + 34 && oneRect.top < rect.bottom;
     });
     return {
-      total: t.getAttribute("aria-rowcount") - 1,
-      drawn: r.length,
-      heights: [...new Set(r.map((x) => x.getBoundingClientRect().height))].join(),
+      total: oneNode.getAttribute("aria-rowcount") - 1,
+      drawn: nodes.length,
+      heights: [...new Set(nodes.map((one) => one.getBoundingClientRect().height))].join(),
       first: seen[0]?.getAttribute("aria-rowindex") - 2,
       visible: seen.length,
-      order: r.every((x, i) => !i || +x.getAttribute("aria-rowindex") === +r[i - 1].getAttribute("aria-rowindex") + 1),
+      order: nodes.every(
+        (one, i) => !i || +one.getAttribute("aria-rowindex") === +nodes[i - 1].getAttribute("aria-rowindex") + 1,
+      ),
     };
   });
-await pg.goto(url);
-await pg.locator("#toast", { hasText: "new" }).waitFor();
-await pg.locator("#hint button").click();
-await pg.locator("#toast button").last().click();
-await pg.locator("#side .nav", { hasText: "Whole inbox" }).click();
-await pg.locator(".row.mail").first().waitFor();
-await pg.waitForTimeout(200);
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
+await page.locator("#toast button").last().click();
+await page.locator("#side .nav", { hasText: "Whole inbox" }).click();
+await page.locator(".row.mail").first().waitFor();
+await page.waitForTimeout(200);
 console.log("start", JSON.stringify(await info()));
 // a failed load shows the button, and the button continues
-await pg.route("**/api/mails?*offset=200*", (r) => r.abort());
-await ev(() => {
+await page.route("**/api/mails?*offset=200*", (route) => route.abort());
+await inPage(() => {
   document.querySelector("#list .scroll").scrollTop = 1e7;
 });
-await pg.locator("#toast").waitFor();
-await pg.locator(".more button").waitFor();
-await pg.waitForTimeout(300);
-await pg.screenshot({ path: out + "/more1.png" });
-console.log("failed:", (await pg.locator(".more").innerText()).replace(/\n/g, " "));
-await pg.unroute("**/api/mails?*offset=200*");
-await pg.locator(".more button").click();
-await pg.waitForFunction(() => document.querySelector("#list .table").getAttribute("aria-rowcount") > 300);
-const left = () => ev(() => Math.round(document.querySelector(".row.mail .end").getBoundingClientRect().left));
-const xs = new Set();
-const t = Date.now();
+await page.locator("#toast").waitFor();
+await page.locator(".more button").waitFor();
+await page.waitForTimeout(300);
+await page.screenshot({ path: out + "/more1.png" });
+console.log("failed:", (await page.locator(".more").innerText()).replace(/\n/g, " "));
+await page.unroute("**/api/mails?*offset=200*");
+await page.locator(".more button").click();
+await page.waitForFunction(() => document.querySelector("#list .table").getAttribute("aria-rowcount") > 300);
+const left = () => inPage(() => Math.round(document.querySelector(".row.mail .end").getBoundingClientRect().left));
+const oneSeen = new Set();
+const start = Date.now();
 let i;
 do {
-  await ev(() => {
-    const s = document.querySelector("#list .scroll");
-    s.scrollTop = s.scrollHeight;
+  await inPage(() => {
+    const node = document.querySelector("#list .scroll");
+    node.scrollTop = node.scrollHeight;
   });
-  await pg.waitForTimeout(30);
+  await page.waitForTimeout(30);
   i = await info();
-  xs.add(await left());
-} while ((i.total < 3700 || (await pg.locator(".more").count())) && Date.now() - t < 25000);
-console.log("all", JSON.stringify(i), "ms", Date.now() - t, "chip x", [...xs].join());
+  oneSeen.add(await left());
+} while ((i.total < 3700 || (await page.locator(".more").count())) && Date.now() - start < 25000);
+console.log("all", JSON.stringify(i), "ms", Date.now() - start, "chip x", [...oneSeen].join());
 const tick = () =>
-  ev(() => {
-    const k = document.querySelectorAll(".row.mail .tick")[5];
-    const a = performance.now();
-    k.click();
+  inPage(() => {
+    const nodes = document.querySelectorAll(".row.mail .tick")[5];
+    const oneStart = performance.now();
+    nodes.click();
     document.body.offsetHeight;
-    return Math.round(performance.now() - a);
+    return Math.round(performance.now() - oneStart);
   });
-await ev(() => {
+await inPage(() => {
   document.querySelector("#list .scroll").scrollTop = 90000;
 });
-await pg.waitForTimeout(100);
-const a = await info();
+await page.waitForTimeout(100);
+const oneInfo = await info();
 console.log("tick ms", await tick());
-const c = await info();
-console.log("place kept", a.first === c.first, a.first, c.first, JSON.stringify(c));
+const otherInfo = await info();
+console.log("place kept", oneInfo.first === otherInfo.first, oneInfo.first, otherInfo.first, JSON.stringify(otherInfo));
 await tick();
-await pg.screenshot({ path: out + "/more2.png" });
-await pg.locator(".row.mail").nth(18).click();
-await pg.locator("#read .text, #read iframe").first().waitFor();
-await pg.waitForTimeout(200);
-const d = await info();
-console.log("reader open", JSON.stringify(d));
-await pg.keyboard.press("j");
-await pg.waitForTimeout(250);
-console.log("cursor drawn", await pg.locator(".row.at").count());
-await pg.keyboard.press("Escape");
-await pg.waitForTimeout(100);
+await page.screenshot({ path: out + "/more2.png" });
+await page.locator(".row.mail").nth(18).click();
+await page.locator("#read .text, #read iframe").first().waitFor();
+await page.waitForTimeout(200);
+const nextInfo = await info();
+console.log("reader open", JSON.stringify(nextInfo));
+await page.keyboard.press("j");
+await page.waitForTimeout(250);
+console.log("cursor drawn", await page.locator(".row.at").count());
+await page.keyboard.press("Escape");
+await page.waitForTimeout(100);
 console.log("closed", (await info()).first);
-await pg.setViewportSize({ width: 390, height: 800 });
-await pg.waitForTimeout(200);
+await page.setViewportSize({ width: 390, height: 800 });
+await page.waitForTimeout(200);
 console.log("phone", JSON.stringify(await info()));
-await pg.setViewportSize({ width: 1300, height: 700 });
-await pg.locator('#list [data-sort="from"]').click();
-await pg.waitForTimeout(300);
-const f = await info();
-console.log("sorted", f.total, f.first);
-await pg.locator("#side .nav", { hasText: "Unread" }).click();
-await pg.waitForTimeout(300);
+await page.setViewportSize({ width: 1300, height: 700 });
+await page.locator('#list [data-sort="from"]').click();
+await page.waitForTimeout(300);
+const lastInfo = await info();
+console.log("sorted", lastInfo.total, lastInfo.first);
+await page.locator("#side .nav", { hasText: "Unread" }).click();
+await page.waitForTimeout(300);
 console.log("unread", JSON.stringify(await info()));
 await Promise.all(
-  b
+  browser
     .contexts()
-    .flatMap((c) => [c, ...c.pages()])
-    .map((x) => x.unrouteAll({ behavior: "ignoreErrors" })),
+    .flatMap((part) => [part, ...part.pages()])
+    .map((one) => one.unrouteAll({ behavior: "ignoreErrors" })),
 );
-await b.close();
+await browser.close();

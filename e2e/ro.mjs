@@ -1,101 +1,104 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
-p.setDefaultTimeout(8000);
-const ok = (n, v, x = "") => {
-  console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
+page.setDefaultTimeout(8000);
+const ok = (name, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", name, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
-const go = async (h) => {
-  await p.evaluate((h) => {
-    location.hash = encodeURIComponent(h);
-  }, h);
-  await p.waitForTimeout(400);
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+page.on("console", (message) => message.type() === "error" && ok("console " + message.text(), false));
+const goTo = async (hash) => {
+  await page.evaluate((target) => {
+    location.hash = encodeURIComponent(target);
+  }, hash);
+  await page.waitForTimeout(400);
 };
-const items = async () => (await p.getByRole("menuitem").allInnerTexts()).join("|");
+const items = async () => (await page.getByRole("menuitem").allInnerTexts()).join("|");
 const esc = async () => {
-  await p.keyboard.press("Escape");
-  await p.waitForTimeout(100);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
 };
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.locator("#hint button").click();
-await p.waitForTimeout(400);
-await p.locator("#list .row.group").first().click({ button: "right" });
-let t = await items();
-ok("group menu", /Archive always/.test(t) && !/folder/i.test(t), t);
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
+await page.waitForTimeout(400);
+await page.locator("#list .row.group").first().click({ button: "right" });
+let text = await items();
+ok("group menu", /Archive always/.test(text) && !/folder/i.test(text), text);
 await esc();
-await go("inbox");
-await p.locator("#list .row.mail").first().click({ button: "right" });
-t = await items();
-ok("mail menu", /Archive/.test(t) && !/folder/i.test(t), t);
+await goTo("inbox");
+await page.locator("#list .row.mail").first().click({ button: "right" });
+text = await items();
+ok("mail menu", /Archive/.test(text) && !/folder/i.test(text), text);
 await esc();
-await p.locator("#list .row .tick").first().click();
+await page.locator("#list .row .tick").first().click();
 ok(
   "selection bar",
-  !(await p
+  !(await page
     .locator("#list")
     .getByRole("button", { name: /folder/i })
     .count()),
 );
-await p.locator("#list .row .tick").first().click();
-await p.locator("#list .row.mail").first().click();
-await p.locator(".whom").waitFor();
+await page.locator("#list .row .tick").first().click();
+await page.locator("#list .row.mail").first().click();
+await page.locator(".whom").waitFor();
 ok(
   "open mail",
-  !(await p
+  !(await page
     .locator("#read")
     .getByRole("button", { name: /folder/i })
     .count()),
 );
-await go("settings/layout");
-const sw = p.locator('#list [data-line="folders"]');
-await sw.click();
-await p.waitForTimeout(200);
-await p.locator(".folders-all > summary").click();
-for (const d of await p.locator("#side details.tree summary").all()) await d.click();
-await p.waitForTimeout(200);
-const own = p.locator("#side .own");
-const n = await own.count();
-ok("own folders are there", n > 0);
-ok("no New folder, no menu button", !(await p.locator("#side .add").count()) && !(await own.locator("button").count()));
-const col = (s) =>
-  p
-    .locator(s)
+await goTo("settings/layout");
+const toggle = page.locator('#list [data-line="folders"]');
+await toggle.click();
+await page.waitForTimeout(200);
+await page.locator(".folders-all > summary").click();
+for (const data of await page.locator("#side details.tree summary").all()) await data.click();
+await page.waitForTimeout(200);
+const own = page.locator("#side .own");
+const total = await own.count();
+ok("own folders are there", total > 0);
+ok(
+  "no New folder, no menu button",
+  !(await page.locator("#side .add").count()) && !(await own.locator("button").count()),
+);
+const col = (wanted) =>
+  page
+    .locator(wanted)
     .first()
-    .evaluate((e) => getComputedStyle(e).color);
+    .evaluate((node) => getComputedStyle(node).color);
 ok("dimmer than Sent", (await col("#side .own .nav")) !== (await col('#side a.nav[href="#sent"]')));
 await own.first().scrollIntoViewIfNeeded();
-await p.mouse.move(700, 5);
-await p.screenshot({ path: S + "/ro1.png" });
+await page.mouse.move(700, 5);
+await page.screenshot({ path: folder + "/ro1.png" });
 await own.first().click({ button: "right" });
-await p.waitForTimeout(200);
-ok("no menu on a folder", !(await p.getByRole("menuitem").count()));
+await page.waitForTimeout(200);
+ok("no menu on a folder", !(await page.getByRole("menuitem").count()));
 await esc();
 await own.first().locator("a").click();
-await p.waitForTimeout(400);
+await page.waitForTimeout(400);
 ok(
   "a folder opens, without tools",
-  !(await p
+  !(await page
     .locator("#list > .bar")
     .getByRole("button", { name: /folder/i })
-    .count()) && decodeURIComponent(await p.evaluate(() => location.hash)).startsWith("#f/"),
-  await p.locator("#list").innerText(),
+    .count()) && decodeURIComponent(await page.evaluate(() => location.hash)).startsWith("#f/"),
+  await page.locator("#list").innerText(),
 );
-await go("settings/layout");
-await p.screenshot({ path: S + "/ro2.png" });
-await sw.click();
-await p.waitForTimeout(300);
-const sec = p.locator("#side .folders-all");
+await goTo("settings/layout");
+await page.screenshot({ path: folder + "/ro2.png" });
+await toggle.click();
+await page.waitForTimeout(300);
+const sec = page.locator("#side .folders-all");
 ok("the section is gone", !(await sec.count()) && !(await own.count()));
-await p.reload();
-await sw.waitFor();
-await p.waitForTimeout(500);
+await page.reload();
+await toggle.waitFor();
+await page.waitForTimeout(500);
 ok("still hidden after a reload", !(await sec.count()));
-await sw.click();
-await p.waitForTimeout(300);
-ok("back", (await own.count()) === n);
-await b.close();
+await toggle.click();
+await page.waitForTimeout(300);
+ok("back", (await own.count()) === total);
+await browser.close();
