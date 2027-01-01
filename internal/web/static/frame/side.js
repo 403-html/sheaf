@@ -128,8 +128,7 @@ function foldRow(row) {
       renderSide();
       $("#side .foldrow .ib")?.focus();
     },
-    open ? "down" : "",
-    { "aria-expanded": String(open) },
+    { class: open ? "down" : "", "aria-expanded": String(open) },
   );
   // The hidden copy of the name puts the arrow next to it.
   return el(

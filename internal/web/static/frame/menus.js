@@ -132,7 +132,7 @@ export function mailMenu(mail) {
             iconBtn(GROUPS[group], tr("show-group"), () => {
               location.hash = encodeURIComponent("key/" + mail.key);
             }),
-          sortBtns(mail.addr, mail.subject, group, row?.reasons, row?.pattern),
+          sortBtns({ sender: mail.addr, subject: mail.subject, group, why: row?.reasons, pat: row?.pattern }),
         ]
       : [],
     [

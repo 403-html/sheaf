@@ -129,9 +129,9 @@ export async function editGroup(key = "", sender = "", pat = "") {
         .map(kindName),
       ...Object.keys(GROUPS).map(groupName),
     ].some((used) => used.toLowerCase() === wanted.toLowerCase());
-  const answer = await ask(
-    tr(key ? "group-edit" : "group-new"),
-    [
+  const answer = await ask({
+    title: tr(key ? "group-edit" : "group-new"),
+    body: [
       el("div", { class: "lab" }, tr("group-name"), name, bad, slash.n),
       el(
         "div",
@@ -143,8 +143,8 @@ export async function editGroup(key = "", sender = "", pat = "") {
       ),
       !key && el("div", { class: "dim" }, tr(sender ? "group-new-with" : "group-new-note", { sender })),
     ],
-    tr(key ? "save" : "group-make"),
-    () => {
+    yes: tr(key ? "save" : "group-make"),
+    read: () => {
       const title = name.value.trim();
       if (taken(title)) {
         bad.textContent = tr("srv-name-used");
@@ -153,7 +153,7 @@ export async function editGroup(key = "", sender = "", pat = "") {
       }
       return { t: title };
     },
-  );
+  });
   if (!answer) return;
   // The default name and icon of a built-in group are not saved, so they follow the language.
   const Title = !isOwn(key) && key && answer.t === tr("kind-" + key) ? "" : answer.t;
@@ -184,16 +184,15 @@ export async function removeGroup(key) {
   const total =
     rule.also.length + rule.except.length + app.state.rules.filter((row) => row.action === "group:" + key).length;
   if (
-    !(await ask(
-      tr("group-remove-ask", { name }),
-      [
+    !(await ask({
+      title: tr("group-remove-ask", { name }),
+      body: [
         el("div", {}, tr("group-remove-note")),
         total > 0 && el("div", { class: "dim" }, tr("group-remove-rules", { n: total })),
       ],
-      tr("group-remove"),
-      () => true,
-      true,
-    ))
+      yes: tr("group-remove"),
+      danger: true,
+    }))
   )
     return;
   if (parse().sub === key) location.hash = encodeURIComponent(pageOf(GROUP.PROTECTED));

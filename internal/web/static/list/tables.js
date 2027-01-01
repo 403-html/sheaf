@@ -123,17 +123,16 @@ export function bulk(rows) {
     if (
       whole.length &&
       look().ask &&
-      !(await ask(
-        tr("ban"),
-        el(
+      !(await ask({
+        title: tr("ban"),
+        body: el(
           "div",
           {},
           tr("ban-many", { n: new Set(whole.map((row) => row.sender)).size }),
           el("div", { class: "dim" }, tr("ban-note")),
         ),
-        tr("spam-always"),
-        () => true,
-      ))
+        yes: tr("spam-always"),
+      }))
     )
       return;
     send(

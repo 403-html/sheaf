@@ -204,13 +204,12 @@ export function renderAccount() {
   const remove = async () => {
     const last = app.state.accounts.length === 1;
     if (
-      await ask(
-        tr("account-remove"),
-        [el("div", {}, tr(last ? "account-remove-last-ask" : "account-remove-ask", { name: account.name }))],
-        tr("account-remove"),
-        () => true,
-        true,
-      )
+      await ask({
+        title: tr("account-remove"),
+        body: [el("div", {}, tr(last ? "account-remove-last-ask" : "account-remove-ask", { name: account.name }))],
+        yes: tr("account-remove"),
+        danger: true,
+      })
     ) {
       shut();
       run("account/remove", { ID: account.id }, () => tr("removed"));

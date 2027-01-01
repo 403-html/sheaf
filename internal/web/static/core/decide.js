@@ -31,7 +31,7 @@ export const allAway = (path, question, done) =>
       ),
     }),
   ) && run(path, { All: true, Account: app.account }, done);
-function regroup(anchor, sender, group, why = [], pat = "") {
+function regroup(anchor, { sender, group, why = [], pat = "" }) {
   // A pattern can go to a person or a protected group. "Patterns" puts it back.
   const here = {
     [GROUP.PATTERNS]: "Patterns",
@@ -64,12 +64,13 @@ function regroup(anchor, sender, group, why = [], pat = "") {
     ...(spam && !spam.item.on ? [[tr("group-spam"), tr("always"), () => spam.item.run(anchor)]] : []),
   ]);
 }
+const anchorOf = (event) => event.currentTarget ?? event.target.closest("button");
 // For mail in a pattern, the group changes only for that pattern.
-export const sortBtns = (sender, subject, group, why, pat) =>
+export const sortBtns = ({ sender, subject, group, why, pat }) =>
   sender.includes("@") && group < GROUP.SPAM
     ? [
         iconBtn("tag", tr(group === GROUP.SUSPICIOUS ? "safe-move" : "change-group"), (event) =>
-          regroup(event.currentTarget ?? event.target.closest("button"), sender, group, why, pat),
+          regroup(anchorOf(event), { sender, group, why, pat }),
         ),
         group > GROUP.PROTECTED &&
           (!pat || pat === OTHERS) &&
@@ -164,9 +165,7 @@ export const settle = (row, action) => {
 };
 export function decide(row, action, anchor) {
   if (row.moving) return; // it has a new key soon
-  const ids = Object.keys(row.counts)
-    .map(Number)
-    .filter((id) => !app.account || id === app.account);
+  const ids = idsOf(row);
   const send = (acc) =>
     MOVES.includes(action)
       ? enqueue(...decision(row, action, acc))
@@ -186,17 +185,16 @@ async function ban(sender, row) {
   const groups = [...new Set(rows.map((one) => groupName(one.group)))].join(", ");
   if (look().ask && (!row || rows.length > 1 || row.group === GROUP.PEOPLE))
     if (
-      !(await ask(
-        tr("ban"),
-        el(
+      !(await ask({
+        title: tr("ban"),
+        body: el(
           "div",
           {},
           tr("ban-text", { n: total, sender: rows[0]?.real || sender, groups }),
           el("div", { class: "dim" }, tr("ban-note")),
         ),
-        tr("spam-always"),
-        () => true,
-      ))
+        yes: tr("spam-always"),
+      }))
     )
       return;
   enqueue(...spamRule(sender, ALL, total, row ?? rows[0]));
@@ -219,92 +217,83 @@ export const banBtn = (sender, row) =>
 export const rowActions = (row, only) =>
   ACTIONS[row.group]
     .filter(([action]) => !only || only.includes(action))
-    .map(([action, name, tip]) => {
-      const ids = Object.keys(row.counts)
-        .map(Number)
-        .filter((id) => !app.account || id === app.account);
-      const want = { always: "archive", keep: "keep" }[action];
-      const set = want ? ids.filter((id) => row.decisions[id]?.action === want) : [];
-      const lit = set.length > 0 && set.length === ids.length;
-      if (action === "automated" && row.mine) return null;
-      if (action === "ban") return banBtn(row.sender, row) || null;
-      // One click makes the rule and moves the mail. A second click removes the rule.
-      if (action === "spam" && row.group === GROUP.PATTERNS) {
-        const spamRules = ids.filter((id) => row.decisions[id]?.action === "spam");
-        const isOn = spamRules.length > 0 && spamRules.length === ids.length;
-        return iconBtn(
-          name,
-          isOn ? tr("spam-always-off") : tr(tip),
-          () =>
-            isOn
-              ? run("rule/remove", { IDs: [...new Set(spamRules.map((id) => row.decisions[id].ruleId))] }, () =>
-                  tr("rule-cleared"),
-                )
-              : enqueue(...spamRule(row.sender, row.pattern, sum(row.counts), row)),
-          isOn ? "lit" : "",
-          { "aria-pressed": String(isOn) },
-        );
-      }
-      if (action === "later") {
-        const laterRules = ids.filter((id) => daysOf(row.decisions[id]?.action));
-        const now = laterRules.length ? daysOf(row.decisions[laterRules[0]].action) : 0;
-        const drop = () =>
-          run("rule/remove", { IDs: [...new Set(laterRules.map((id) => row.decisions[id].ruleId))] }, () =>
-            tr("rule-cleared"),
-          );
-        return iconBtn(
-          name,
-          now ? tr("after-days", { n: now }) : tr(tip),
-          (event) =>
-            menu(event.currentTarget ?? event.target.closest("button"), [
-              ...DAYS.map((days) => [
-                tr("after-days", { n: days }),
-                days === now ? "✓" : "",
-                () =>
-                  run(
-                    "rule/make",
-                    { Sender: row.sender, Pattern: row.pattern, Days: days, Account: app.account },
-                    (result) => (result.archived ? archived(result) : tr("saved")),
-                  ),
-              ]),
-              ...(now ? [[tr("rule-drop"), "", drop]] : []),
-            ]),
-          now ? "lit" : "",
-          { "aria-pressed": String(now > 0) },
-        );
-      }
-      // "Change group" protects better, so "keep" shows only where such a rule exists.
-      if (action === "keep" && !set.length) return null;
-      const off = () =>
-        run("rule/remove", { IDs: [...new Set(set.map((id) => row.decisions[id].ruleId))] }, () => tr("rule-cleared"));
-      return iconBtn(
-        name,
-        tr(lit ? tip + "-off" : tip),
-        (event) => (lit ? off() : decide(row, action, event.currentTarget ?? event.target.closest("button"))),
-        lit ? "lit" : "",
-        { "aria-pressed": want ? String(lit) : null },
-      );
-    })
+    .map(([action, name, tip]) => rowAction(row, action, name, tip))
     .filter(Boolean);
+function rowAction(row, action, name, tip) {
+  if (action === "automated" && row.mine) return null;
+  if (action === "ban") return banBtn(row.sender, row) || null;
+  if (action === "spam" && row.group === GROUP.PATTERNS) return spamAction(row, name, tip);
+  if (action === "later") return laterAction(row, name, tip);
+  const want = { always: "archive", keep: "keep" }[action];
+  const set = want ? idsOf(row).filter((id) => row.decisions[id]?.action === want) : [];
+  // "Change group" protects better, so "keep" shows only where such a rule exists.
+  if (action === "keep" && !set.length) return null;
+  const isOn = isWhole(row, set);
+  return iconBtn(
+    name,
+    tr(isOn ? tip + "-off" : tip),
+    (event) => (isOn ? dropRules(row, set) : decide(row, action, anchorOf(event))),
+    { class: isOn ? "lit" : "", "aria-pressed": want ? String(isOn) : null },
+  );
+}
+const idsOf = (row) =>
+  Object.keys(row.counts)
+    .map(Number)
+    .filter((id) => !app.account || id === app.account);
+const isWhole = (row, set) => set.length > 0 && set.length === idsOf(row).length;
+const dropRules = (row, ids) =>
+  run("rule/remove", { IDs: [...new Set(ids.map((id) => row.decisions[id].ruleId))] }, () => tr("rule-cleared"));
+// One click makes the rule and moves the mail. A second click removes the rule.
+function spamAction(row, name, tip) {
+  const set = idsOf(row).filter((id) => row.decisions[id]?.action === "spam");
+  const isOn = isWhole(row, set);
+  return iconBtn(
+    name,
+    tr(isOn ? "spam-always-off" : tip),
+    () => (isOn ? dropRules(row, set) : enqueue(...spamRule(row.sender, row.pattern, sum(row.counts), row))),
+    { class: isOn ? "lit" : "", "aria-pressed": String(isOn) },
+  );
+}
+function laterAction(row, name, tip) {
+  const set = idsOf(row).filter((id) => daysOf(row.decisions[id]?.action));
+  const now = set.length ? daysOf(row.decisions[set[0]].action) : 0;
+  const archiveAfter = (days) =>
+    run("rule/make", { Sender: row.sender, Pattern: row.pattern, Days: days, Account: app.account }, (result) =>
+      result.archived ? archived(result) : tr("saved"),
+    );
+  return iconBtn(
+    name,
+    now ? tr("after-days", { n: now }) : tr(tip),
+    (event) =>
+      menu(anchorOf(event), [
+        ...DAYS.map((days) => [tr("after-days", { n: days }), days === now ? "✓" : "", () => archiveAfter(days)]),
+        ...(now ? [[tr("rule-drop"), "", () => dropRules(row, set)]] : []),
+      ]),
+    { class: now ? "lit" : "", "aria-pressed": String(now > 0) },
+  );
+}
 // All tools of one row. In Suspicious, the safe choices come first and trash is last. It has no archive.
 export const holesOf = (sender, pat) =>
   app.state.rows.find((row) => row.sender === sender && row.pattern === pat)?.holes;
 // A row shows only the usual actions. An open group shows all.
+const USUAL = ["spam", "ban", "always", "keep", "once"];
 export const rowTools = (row, open) => {
   if (row.moving) return []; // it has a new key soon
-  const own = rowActions(
-    row,
-    open || ![GROUP.PATTERNS, GROUP.PEOPLE].includes(row.group) ? null : ["spam", "ban", "always", "keep", "once"],
-  );
-  const sort = sortBtns(row.sender, row.examples[0] ?? "", row.group, row.reasons, row.pattern)
-    .filter(Boolean)
-    .slice(0, (row.pattern || row.group === GROUP.PEOPLE) && !open ? 1 : 2);
-  const seen = open && row.group !== GROUP.SPAM && sum(row.unread) > 0 && readBtn({ Key: row.key });
-  const quick = open ? [] : quickBtns(row);
-  if (quick.length) sort.splice(0, 1, ...quick);
-  if (row.group === GROUP.SPAM) return [own[0], sweepBtn(row.sender, row.name, row.examples[0] ?? ""), own[1]];
+  const subject = row.examples[0] ?? "";
+  const isUsual = !open && [GROUP.PATTERNS, GROUP.PEOPLE].includes(row.group);
+  const own = rowActions(row, isUsual ? USUAL : null);
+  if (row.group === GROUP.SPAM) return [own[0], sweepBtn(row.sender, row.name, subject), own[1]];
+  const seen = open && sum(row.unread) > 0 && readBtn({ Key: row.key });
   const first = row.group === GROUP.SUSPICIOUS ? 1 : 0; // "Sender is OK" comes before the sorting
-  return [seen, ...own.slice(0, first), ...sort, ...own.slice(first)].filter(Boolean);
+  return [seen, ...own.slice(0, first), ...sortTools(row, subject, open), ...own.slice(first)].filter(Boolean);
 };
+function sortTools(row, subject, open) {
+  const isNarrow = !open && (row.pattern || row.group === GROUP.PEOPLE);
+  const tools = sortBtns({ sender: row.sender, subject, group: row.group, why: row.reasons, pat: row.pattern })
+    .filter(Boolean)
+    .slice(0, isNarrow ? 1 : 2);
+  const quick = open ? [] : quickBtns(row);
+  return quick.length ? [...quick, ...tools.slice(1)] : tools;
+}
 export const toInbox = (ids) =>
   enqueue({ do: "toinbox", ids }, { mails: mailsOf(ids), done: (result) => tr("done-inbox", { n: result.restored }) });

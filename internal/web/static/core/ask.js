@@ -1,8 +1,8 @@
 import { tr } from "../base/l10n.js";
 import { el, iconBtn } from "../base/ui.js";
 
-// A window with a form. It gives the answer of "read", or null if the user closes it.
-export function ask(title, body, ok, read, danger) {
+// A window with a form. It gives the answer of "read", or null if the user closes it. "yes" is the text of the button.
+export function ask({ title, body, yes, read = () => true, danger }) {
   if (document.querySelector("dialog.box")) return Promise.resolve(null);
   return new Promise((done) => {
     let answer = null;
@@ -21,7 +21,7 @@ export function ask(title, body, ok, read, danger) {
     const confirmBtn = el(
       "button",
       { type: danger ? "button" : "submit", class: danger ? "textbtn" : "btn", onclick: danger ? accept : null },
-      ok,
+      yes,
     );
     const dialog = el(
       "dialog",

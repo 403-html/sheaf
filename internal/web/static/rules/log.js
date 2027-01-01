@@ -45,13 +45,12 @@ async function cleanLog() {
       about.textContent = srv(error.message);
     }
   };
-  const asked = ask(
-    tr("log-clean") + (name ? ": " + name : ""),
-    [picks, about, el("div", {}, tr("log-clean-note"))],
-    tr("log-clean-do"),
-    () => true,
-    true,
-  );
+  const asked = ask({
+    title: tr("log-clean") + (name ? ": " + name : ""),
+    body: [picks, about, el("div", {}, tr("log-clean-note"))],
+    yes: tr("log-clean-do"),
+    danger: true,
+  });
   show();
   if (await asked)
     return run("log/clean", { account: app.account, days }, (row) => tr("log-cleaned", { n: row.entries }));
@@ -157,7 +156,7 @@ export function log() {
                     "div",
                     { class: "acts" },
                     wait(
-                      iconBtn("undo", tr("undo"), () => page.undo([batch.id]), "", {
+                      iconBtn("undo", tr("undo"), () => page.undo([batch.id]), {
                         disabled: batch.moved === batch.undone,
                       }),
                     ),

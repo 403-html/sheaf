@@ -173,13 +173,12 @@ export async function dropCompose() {
   if (draft.saving) return;
   if (
     ((has(draft) && !blank(draft)) || draft.draft) &&
-    !(await ask(
-      tr("discard-ask"),
-      [el("div", {}, tr(draft.draft ? "discard-trash" : "leave-gone"))],
-      tr("discard"),
-      () => true,
-      true,
-    ))
+    !(await ask({
+      title: tr("discard-ask"),
+      body: [el("div", {}, tr(draft.draft ? "discard-trash" : "leave-gone"))],
+      yes: tr("discard"),
+      danger: true,
+    }))
   )
     return;
   if (toastBox.className === "bad") toast("");

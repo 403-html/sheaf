@@ -37,13 +37,15 @@ export function renderFiles() {
   showSave();
 }
 // Formatting in the editor. insertText keeps Ctrl + Z.
-function put(area, from, to, text, start = from + text.length, end = start) {
+// Replaces a part of the text, then selects "chosen", or puts the cursor behind the new text.
+function put(area, [from, to], text, chosen = [from + text.length]) {
   area.focus();
   area.setSelectionRange(from, to);
   if (!document.execCommand(text ? "insertText" : "delete", false, text)) {
     area.setRangeText(text, from, to);
     area.dispatchEvent(new Event("input"));
   }
+  const [start, end = start] = chosen;
   area.setSelectionRange(start, end);
 }
 // The same button also removes the mark.
@@ -59,13 +61,13 @@ function wrap(area, sign) {
   const after = text.slice(end).match(/^\**/)[0].length;
   const all = Math.min(before, after);
   if (length === 2 ? all >= 2 : all % 2)
-    return put(area, start - length, end + length, chosen, start - length, end - length);
+    return put(area, [start - length, end + length], chosen, [start - length, end - length]);
   // Each line gets its own marks, because a mark ends with the line.
   const marked = chosen.includes("\n")
     ? chosen.replace(/^(\s*(?:[-*>] |\d+\. )?)(\S.*?)(\s*)$/gm, `$1${sign}$2${sign}$3`)
     : sign + chosen + sign;
-  if (chosen.includes("\n")) put(area, start, end, marked, start, start + marked.length);
-  else put(area, start, end, marked, start + length, end + length);
+  if (chosen.includes("\n")) put(area, [start, end], marked, [start, start + marked.length]);
+  else put(area, [start, end], marked, [start + length, end + length]);
 }
 const LINES = { "# ": /^#{1,3} /, "- ": /^[-*] /, "1. ": /^\d+\. /, "> ": /^> ?/ };
 const withoutMark = (line) =>
@@ -92,15 +94,15 @@ function lineMark(area, sign) {
       return (sign === "1. " ? `${++number}. ` : sign) + (sign === "> " ? line : withoutMark(line));
     })
     .join("\n");
-  put(area, start, stop, marked, lines.length > 1 ? start : start + marked.length, start + marked.length);
+  put(area, [start, stop], marked, [lines.length > 1 ? start : start + marked.length, start + marked.length]);
 }
 function addLink(area) {
   const start = area.selectionStart;
   const chosen = area.value.slice(start, area.selectionEnd).trim();
   const url = /^https?:\/\/\S+$/.test(chosen);
   const link = url ? `[](${chosen})` : `[${chosen}](https://)`;
-  if (url || !chosen) put(area, start, area.selectionEnd, link, start + 1);
-  else put(area, start, area.selectionEnd, link, start + `[${chosen}](`.length, start + link.length - 1);
+  if (url || !chosen) put(area, [start, area.selectionEnd], link, [start + 1]);
+  else put(area, [start, area.selectionEnd], link, [start + `[${chosen}](`.length, start + link.length - 1]);
 }
 // Enter goes on with a list. Enter on an empty item ends it.
 function nextItem(event) {
@@ -123,8 +125,8 @@ function nextItem(event) {
   )
     return; // a date, such as "30. grudnia"
   event.preventDefault();
-  if (text.trim()) put(area, cursor, cursor, `\n${indent}${bullet ?? +number + 1 + "."} `);
-  else put(area, from, cursor, "");
+  if (text.trim()) put(area, [cursor, cursor], `\n${indent}${bullet ?? +number + 1 + "."} `);
+  else put(area, [from, cursor], "");
 }
 const FORMAT = {
   bold: ["Ctrl + B", (area) => wrap(area, "**")],
@@ -162,7 +164,6 @@ export function formatBar(draft, text) {
       for (const button of btns) button.disabled = opens;
       if (!opens) text.focus();
     },
-    "",
     { "aria-pressed": "false" },
   );
   text.addEventListener("keydown", (event) => {

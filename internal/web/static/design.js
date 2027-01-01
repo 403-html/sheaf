@@ -91,7 +91,7 @@ document.querySelector("#ds").append(
     iconBtn("always", "Active", () => {}, "lit"),
     iconBtn("leave", "Risky", () => {}, "risk"),
     iconBtn("star", "Starred", () => {}, "on"),
-    iconBtn("undo", "Disabled", () => {}, "", { disabled: true }),
+    iconBtn("undo", "Disabled", () => {}, { disabled: true }),
   ),
   sec(
     "Button and input",
@@ -109,7 +109,7 @@ document.querySelector("#ds").append(
     ),
     toggle(true, "On", () => {}),
     toggle(false, "Off", () => {}),
-    tokens("List", "", ["example.com"], "Add", () => {}),
+    tokens({ label: "List", key: "", values: ["example.com"], hint: "Add", onchange: () => {} }),
     tick(false, "Off"),
     tick(true, "On"),
   ),

@@ -99,7 +99,14 @@ export function renderRead() {
           mail.group === GROUP.SUSPICIOUS &&
             row &&
             iconBtn("ok", tr("sender-ok"), (event) => decide(row, "checked", event.target)),
-          plain && sortBtns(mail.addr, mail.subject, mail.group, row?.reasons, row?.pattern),
+          plain &&
+            sortBtns({
+              sender: mail.addr,
+              subject: mail.subject,
+              group: mail.group,
+              why: row?.reasons,
+              pat: row?.pattern,
+            }),
           mail.group === GROUP.PATTERNS && row && rowActions(row, ["always", "later", "keep"]),
         ],
         [

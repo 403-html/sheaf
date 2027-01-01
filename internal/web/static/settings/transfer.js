@@ -101,9 +101,9 @@ async function importFile(File) {
       el("span", {}, text),
     );
   if (
-    !(await ask(
-      tr("import"),
-      [
+    !(await ask({
+      title: tr("import"),
+      body: [
         line("Settings", tr("import-part-settings")),
         line("Groups", tr("import-part-groups")),
         line("Rules", tr("import-part-rules")),
@@ -111,9 +111,9 @@ async function importFile(File) {
         safe,
         el("div", { class: "dim" }, tr("import-next")),
       ],
-      tr("import-go"),
-      () => some || undefined,
-    ))
+      yes: tr("import-go"),
+      read: () => some || undefined,
+    }))
   )
     return;
   try {

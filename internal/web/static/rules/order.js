@@ -250,10 +250,20 @@ function builtin(rule) {
         terms(tr("terms-subject"), mail.subject, keyOf("s")),
         terms(tr(senders ? "terms-brands" : "terms-domains"), mail.domains, keyOf("d")),
         terms(tr(senders ? "terms-robots" : "terms-names"), mail.names, keyOf("n")),
-        tokens(tr(own + "also"), keyOf("also"), rule.also, hint, (value) => save({ also: value }, keyOf("also"))),
-        tokens(tr(own + "except"), keyOf("except"), rule.except, hint, (value) =>
-          save({ except: value }, keyOf("except")),
-        ),
+        tokens({
+          label: tr(own + "also"),
+          key: keyOf("also"),
+          values: rule.also,
+          hint,
+          onchange: (value) => save({ also: value }, keyOf("also")),
+        }),
+        tokens({
+          label: tr(own + "except"),
+          key: keyOf("except"),
+          values: rule.except,
+          hint,
+          onchange: (value) => save({ except: value }, keyOf("except")),
+        }),
       ),
   );
 }

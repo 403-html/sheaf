@@ -188,12 +188,11 @@ export async function shelveAll() {
       ownFolders(account.id).some((folder) => leave().includes(folder.name) && !stuck(account, folder.name)),
     )
   )
-    return ask(
-      tr("same"),
-      [el("div", {}, tr("shelve-same")), el("div", { class: "dim" }, tr("shelve-new"))],
-      tr("hint-ok"),
-      () => true,
-    );
+    return ask({
+      title: tr("same"),
+      body: [el("div", {}, tr("shelve-same")), el("div", { class: "dim" }, tr("shelve-new"))],
+      yes: tr("hint-ok"),
+    });
   const rows = lines.map((group) =>
     el(
       "div",
@@ -214,9 +213,9 @@ export async function shelveAll() {
       group.mails,
     ),
   );
-  const asked = ask(
-    tr("same"),
-    [
+  const asked = ask({
+    title: tr("same"),
+    body: [
       el(
         "div",
         { class: "alarm" },
@@ -237,10 +236,10 @@ export async function shelveAll() {
       old,
       el("label", { class: "sure" }, sure, el("span", {}, tr("shelve-sure"))),
     ],
-    tr("shelve-do"),
-    () => ready() || undefined,
-    true,
-  );
+    yes: tr("shelve-do"),
+    read: () => ready() || undefined,
+    danger: true,
+  });
   say();
   if (!(await asked)) return;
   await blocked(
