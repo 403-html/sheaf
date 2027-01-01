@@ -376,32 +376,33 @@ export async function send() {
   page.renderList();
   page.renderRead();
   app.outgoing++;
-  let stopped = false;
-  let back = null;
-  toast(tr("sending-now"), {
-    stay: true,
-    time: row.ms,
-    undo: async () => {
-      try {
-        stopped = await api("send/stop", { ID: row.id });
-      } catch (error) {
-        return toast(srv(error.message), { bad: true });
-      }
-      if (stopped) back = reopen(draft, tr("send-stopped"));
-      else toast(tr("send-late"), { bad: true });
-    },
-  });
+  let stopping = null; // the answer to "Undo" can come after the answer to "send/wait"
+  const undo = () => (stopping = stopSend(row.id, draft));
+  toast(tr("sending-now"), { stay: true, time: row.ms, undo });
   try {
     const done = await api("send/wait?id=" + row.id);
-    if (stopped) return await back;
+    if (await stopping) return;
     app.contacts = null;
     toast(srv(done.note) || tr("sent"), { bad: !!done.note });
     if ((draft.draft && inDrafts()) || roleIn(folder()) === "sent") await page.refresh();
   } catch (error) {
-    if (!stopped) await reopen(draft, srv(error.message), true);
+    if (!(await stopping)) await reopen(draft, srv(error.message), true);
   } finally {
     app.outgoing--;
   }
+}
+// True if the mail did not go out. Then it is in the editor again.
+async function stopSend(id, draft) {
+  try {
+    if (await api("send/stop", { ID: id })) {
+      await reopen(draft, tr("send-stopped"));
+      return true;
+    }
+    toast(tr("send-late"), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
+  }
+  return false;
 }
 // Brings a mail back to the editor. If another mail is open there, the message keeps a way back.
 async function reopen(draft, text, bad) {
