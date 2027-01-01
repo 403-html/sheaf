@@ -5,7 +5,22 @@ on:
     tags: ["v*"]
   workflow_dispatch:
   pull_request:
-    paths: [.github/workflows/build.yml, desktop/**, tools/desktop, tools/package, tools/try, tools/try-setup, tools/try-update, tools/sign/**, internal/update/**, main.go, window.go, updates*.go, go.mod]
+    paths:
+      [
+        .github/workflows/build.yml,
+        desktop/**,
+        tools/desktop,
+        tools/package,
+        tools/try,
+        tools/try-setup,
+        tools/try-update,
+        tools/sign/**,
+        internal/update/**,
+        main.go,
+        window.go,
+        updates*.go,
+        go.mod,
+      ]
 permissions:
   contents: read
 concurrency:

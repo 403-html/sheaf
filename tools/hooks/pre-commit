@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fast checks. Text files alone need none.
+# The checks run only if a file that they read is in the commit.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 [ "$(git branch --show-current)" != main ] || ! git rev-parse -q --verify HEAD > /dev/null || { echo "Do not commit to main. Make a branch." >&2; exit 1; }
-git diff --cached --quiet -- '*.go' '*.js' '*.ftl' '*.css' '*.svg' go.mod && exit 0
+git diff --cached --quiet -- '*.go' '*.js' '*.ftl' '*.css' '*.svg' '*.mjs' '*.html' '*.json' '*.yml' '*.md' go.mod && exit 0
 tools/check

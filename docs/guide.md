@@ -22,15 +22,15 @@ To look around first, run `sheaf demo`. It uses made-up mail and no account.
 
 ## The groups
 
-| Group | Mail in it |
-|---|---|
-| Patterns | Mails that look alike: only a number, a name or a date changes |
-| People | Mail from real people, one row for each person |
-| Protected | Security, work, bank and other mail that rules must not move |
-| Suspicious | Senders that look fake |
-| Mixed | Several mails from a sender, with no pattern |
-| Single | One mail from a sender |
-| Spam | Spam from your providers and from your rules |
+| Group      | Mail in it                                                     |
+| ---------- | -------------------------------------------------------------- |
+| Patterns   | Mails that look alike: only a number, a name or a date changes |
+| People     | Mail from real people, one row for each person                 |
+| Protected  | Security, work, bank and other mail that rules must not move   |
+| Suspicious | Senders that look fake                                         |
+| Mixed      | Several mails from a sender, with no pattern                   |
+| Single     | One mail from a sender                                         |
+| Spam       | Spam from your providers and from your rules                   |
 
 "Whole inbox" has all your mail, whatever the group. [Rules and groups](rules.md) tells how mail gets into a group.
 
@@ -61,19 +61,19 @@ The search ignores case and accents. The order is: sender, title, text of the ma
 
 ## Keys
 
-| Key | Action |
-|---|---|
-| `c` `r` `a` | Write, reply, reply all |
-| `Ctrl+Enter` | Send |
-| `j` `k` | Next, previous |
-| `o` | Open |
-| `x` | Select |
-| `e` | Archive |
-| `#` | Delete (move to the trash) |
-| `!` | Spam (move to the spam folder) |
-| `s` `u` | Remove star (or add), read or unread |
-| `/` `.` | Search, scan |
-| `Esc` | Close |
+| Key          | Action                               |
+| ------------ | ------------------------------------ |
+| `c` `r` `a`  | Write, reply, reply all              |
+| `Ctrl+Enter` | Send                                 |
+| `j` `k`      | Next, previous                       |
+| `o`          | Open                                 |
+| `x`          | Select                               |
+| `e`          | Archive                              |
+| `#`          | Delete (move to the trash)           |
+| `!`          | Spam (move to the spam folder)       |
+| `s` `u`      | Remove star (or add), read or unread |
+| `/` `.`      | Search, scan                         |
+| `Esc`        | Close                                |
 
 ## Unsubscribe
 

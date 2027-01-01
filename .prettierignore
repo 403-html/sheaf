@@ -1,0 +1,6 @@
+# Not ours, or made by a tool.
+internal/web/static/fluent/
+package-lock.json
+dist/
+build/
+e2e/out/

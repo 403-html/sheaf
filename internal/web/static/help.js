@@ -15,11 +15,25 @@ const HELP = {
   "imap.mailbox.org": ["help-second", ""],
   "posteo.de": ["help-second", ""],
 };
-Object.assign(HELP, { "imap.gmx.com": HELP["imap.gmx.net"], "imap.web.de": HELP["imap.gmx.net"], "imap.aol.com": HELP["imap.mail.yahoo.com"] });
+Object.assign(HELP, {
+  "imap.gmx.com": HELP["imap.gmx.net"],
+  "imap.web.de": HELP["imap.gmx.net"],
+  "imap.aol.com": HELP["imap.mail.yahoo.com"],
+});
 // Providers without a normal mail server for other programs.
-const CLOSED = { "no-tuta": /@(tuta\.(com|io)|tutanota\.(com|de)|tutamail\.com|keemail\.me)$/i, "no-proton": /@(proton\.me|protonmail\.com|pm\.me)$/i };
-export const closed = (address) => { const k = Object.keys(CLOSED).find((x) => CLOSED[x].test(address)); return k ? tr(k) : ""; };
+const CLOSED = {
+  "no-tuta": /@(tuta\.(com|io)|tutanota\.(com|de)|tutamail\.com|keemail\.me)$/i,
+  "no-proton": /@(proton\.me|protonmail\.com|pm\.me)$/i,
+};
+export const closed = (address) => {
+  const k = Object.keys(CLOSED).find((x) => CLOSED[x].test(address));
+  return k ? tr(k) : "";
+};
 export function help(host, app) {
   const [text, url] = HELP[host] ?? [app ? "help-probably" : "help-normal", ""];
-  return [tr(text), url && " ", url && el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, new URL(url).host)].filter(Boolean);
+  return [
+    tr(text),
+    url && " ",
+    url && el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, new URL(url).host),
+  ].filter(Boolean);
 }

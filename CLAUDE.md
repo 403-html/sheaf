@@ -5,6 +5,8 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 ## Commands
 
 - Run with made-up mail: `go run . demo`
+- Once after you clone: `npm ci` (tools for development only, nothing of it goes into the app)
+- Format the page code and Markdown: `npm run format` (Prettier). `npm run lint:text` checks the Markdown. Go has `gofmt`.
 - Check before each commit: `tools/check` (format, vet for Linux, Windows and macOS, tests)
 - The real program: `tools/desktop` builds it, `tools/install` puts it in the app menu. A plain `go build` has no window and is only for tests.
 - Page tests: `go build -o sheaf . && e2e/run`, or `e2e/run <name>` for one. Results are in `e2e/out/`.

@@ -1,11 +1,13 @@
 # Development
 
-Sheaf is a Go program. Its page is plain JavaScript in a window from [Wails](https://wails.io), without a build step. You need Go, and Node for the page tests. A C compiler is not needed.
+Sheaf is a Go program. Its page is plain JavaScript in a window from [Wails](https://wails.io), without a build step. You need Go, and Node for the checks and the page tests. A C compiler is not needed.
 
 ## Commands
 
 ```sh
 git config core.hooksPath tools/hooks   # once after you clone
+npm ci                                  # once, the tools for development
+npm run format                          # formats the page code and Markdown
 go run . demo                           # made-up mail, the page opens in the browser
 tools/desktop                           # builds the program with its window
 tools/desktop windows amd64             # the same for another system
@@ -34,19 +36,19 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 
 ## Where to look
 
-| Folder | Content |
-|---|---|
-| `internal/pattern` | Subject patterns and grouping |
-| `internal/classify` | Suspicious, protected, automated |
-| `internal/mailbox` | IMAP connector |
-| `internal/store` | SQLite: headers, rules, undo log |
-| `internal/app` | Scan, decisions, undo |
-| `internal/web` | Local page. Design system: `static/tokens.css`, `static/ui.js`, and `/design.html` in the app |
-| `internal/update`, `updates.go` | New versions: signature, check, download |
-| `internal/demo` | Made-up mail on a local IMAP server |
-| `window.go` | The window, the tray icon and the start with the computer |
-| `desktop` | Icon, menu entry and file type for Linux |
-| `e2e` | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs |
+| Folder                          | Content                                                                                       |
+| ------------------------------- | --------------------------------------------------------------------------------------------- |
+| `internal/pattern`              | Subject patterns and grouping                                                                 |
+| `internal/classify`             | Suspicious, protected, automated                                                              |
+| `internal/mailbox`              | IMAP connector                                                                                |
+| `internal/store`                | SQLite: headers, rules, undo log                                                              |
+| `internal/app`                  | Scan, decisions, undo                                                                         |
+| `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/ui.js`, and `/design.html` in the app |
+| `internal/update`, `updates.go` | New versions: signature, check, download                                                      |
+| `internal/demo`                 | Made-up mail on a local IMAP server                                                           |
+| `window.go`                     | The window, the tray icon and the start with the computer                                     |
+| `desktop`                       | Icon, menu entry and file type for Linux                                                      |
+| `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                          |
 
 After a change in `go.mod`, run `tools/licenses`. It collects the licenses of the libraries again.
 
