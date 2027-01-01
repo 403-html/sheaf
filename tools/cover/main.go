@@ -4,35 +4,46 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"os"
 	"slices"
 )
 
+// uncovered: a test cannot end its own process
 func main() {
 	log.SetFlags(0)
-	const args = 2
-	if len(os.Args) != args {
-		log.Fatal("usage: go run ./tools/cover <profile>")
-	}
-	profile, err := os.ReadFile(os.Args[1])
+	isGood, err := run(os.Args[1:], os.Stdout)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if !isGood {
+		os.Exit(1)
+	}
+}
+
+// run prints each problem. It is true if there is none.
+func run(args []string, out io.Writer) (bool, error) {
+	if len(args) != 1 {
+		return false, errors.New("usage: go run ./tools/cover <profile>")
+	}
+	profile, err := os.ReadFile(args[0])
+	if err != nil {
+		return false, err
 	}
 	result, err := check(string(profile), os.ReadFile)
 	if err != nil {
-		log.Fatal(err)
+		return false, err
 	}
 	for _, problem := range result.problems {
-		fmt.Printf("%s:%d: %s\n", problem.file, problem.line, problem.text)
+		fmt.Fprintf(out, "%s:%d: %s\n", problem.file, problem.line, problem.text)
 	}
-	fmt.Printf("%d statements: %d tested, %d only hand on an error, %d have a reason, %d open\n",
+	fmt.Fprintf(out, "%d statements: %d tested, %d only hand on an error, %d have a reason, %d open\n",
 		result.total, result.tested, result.passed, result.explained, result.total-result.tested-result.passed-result.explained)
-	if len(result.problems) > 0 {
-		os.Exit(1)
-	}
+	return len(result.problems) == 0, nil
 }
 
 type problem struct {

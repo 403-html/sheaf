@@ -1,7 +1,9 @@
 package compose
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -41,5 +43,57 @@ func TestLastOneKeepsTheMail(t *testing.T) {
 		if kept != test.want {
 			t.Errorf("%s: kept %d times, want %d", name, kept, test.want)
 		}
+	}
+}
+
+func newWaiting() *waiting {
+	return &waiting{now: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
+}
+
+// The user can press "Undo" two times, but not after the mail left.
+func TestStopSend(t *testing.T) {
+	composer, entry, out := &Composer{}, newWaiting(), newWaiting()
+	composer.out.all = map[int64]*waiting{1: entry, 2: out}
+	composer.out.start(out)
+	for _, id := range []int64{1, 1, 2, 3} {
+		if got := composer.StopSend(id); got != (id == 1) {
+			t.Error("only a waiting mail can stop", id, got)
+		}
+	}
+	if composer.out.start(entry) || !composer.out.start(out) {
+		t.Error("a stopped mail must not start")
+	}
+}
+
+// The page closes in the same moment in which the sending fails. The text must be kept each time.
+func TestPageClosesWithResult(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	for range 50 {
+		kept, entry, composer := 0, newWaiting(), &Composer{}
+		entry.keep = func() { kept++ }
+		entry.err, entry.finished = errors.New("no connection"), true
+		close(entry.done)
+		composer.out.all = map[int64]*waiting{1: entry}
+		if _, err := composer.WaitSend(ctx, 1); err == nil || kept != 1 {
+			t.Fatal(err, kept)
+		}
+	}
+}
+
+// Even a full disk and a dead server must not hold the end of the program.
+func TestFlushEnds(t *testing.T) {
+	composer, entry, stored := &Composer{}, newWaiting(), 0
+	entry.store = func() error { stored++; return errors.New("the disk is full") }
+	composer.out.all = map[int64]*waiting{1: entry}
+	if composer.Flush(); stored != 1 {
+		t.Error("the text was not saved", stored)
+	}
+}
+
+func TestUnique(t *testing.T) {
+	got := unique([]Contact{{"", "a@x.example"}, {"Ben", "b@x.example"}, {"Anna", "A@x.example"}, {"Benny", "b@x.example"}})
+	if want := []Contact{{"Anna", "a@x.example"}, {"Ben", "b@x.example"}}; !slices.Equal(got, want) {
+		t.Error(got)
 	}
 }

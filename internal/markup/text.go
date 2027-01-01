@@ -79,7 +79,7 @@ func Plain(htm string) string {
 	for {
 		kind := tokens.Next()
 		if kind == html.ErrorToken {
-			if !errors.Is(tokens.Err(), io.EOF) {
+			if !errors.Is(tokens.Err(), io.EOF) { // uncovered: a text in memory has no other error
 				return ""
 			}
 			break

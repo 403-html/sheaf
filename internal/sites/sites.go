@@ -80,6 +80,10 @@ type SiteInfo struct {
 // KeepSites sets the file of the lists. A demo gives a fixed list and no file.
 func (g *Guard) KeepSites(file string, fixed ...string) {
 	g.sites.file = file
+	// uncovered: asks the real internet
+	g.sites.get = func(list siteList, etag string) ([]byte, string, error) {
+		return getSites(discover.PublicClient(false), list, etag)
+	}
 	if len(fixed) > 0 {
 		g.sites.get = func(list siteList, _ string) ([]byte, string, error) {
 			if list.file != "" {
@@ -90,8 +94,7 @@ func (g *Guard) KeepSites(file string, fixed ...string) {
 	}
 }
 
-func getSites(list siteList, etag string) ([]byte, string, error) {
-	client := discover.PublicClient(false)
+func getSites(client *http.Client, list siteList, etag string) ([]byte, string, error) {
 	client.Timeout = time.Minute
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }
 	req, err := http.NewRequest("GET", list.url, nil)
@@ -208,11 +211,7 @@ func (s *sites) fresh(index int) {
 	if now.set != nil && time.Since(now.at) < list.age && now.last == "" {
 		return
 	}
-	get := s.get
-	if get == nil {
-		get = getSites
-	}
-	text, etag, err := get(list, now.etag)
+	text, etag, err := s.get(list, now.etag)
 	started := time.Now()
 	switch {
 	case errors.Is(err, errSame):

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"flag"
@@ -54,9 +55,15 @@ func (demoSecrets) Get(string) (string, error) { return demo.Password, nil }
 func (demoSecrets) Set(string, string) error   { return nil }
 func (demoSecrets) Delete(string) error        { return nil }
 
+// main only connects the program to the system.
+// uncovered: a test cannot end its own process
 func main() {
 	updater.HandleHelperMode() // after an update, this start only swaps the program. It must not touch the mail or the keyring
-	if err := run(); err != nil {
+	err := run(context.Background(), os.Args[1:], os.Stdout)
+	if errors.Is(err, errUsage) {
+		os.Exit(badUsage)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "sheaf:", err)
 		os.Exit(1)
 	}
@@ -68,48 +75,63 @@ type start struct {
 	given          string // a .sheaf file to import
 	port           int
 	noOpen, hidden bool
+	out            io.Writer
 }
 
 const badUsage = 2 // the exit code for a wrong command line
 
-// readStart is false if the command line only asks for a text, which it prints.
-func readStart() (start, bool) {
-	now := start{}
-	flag.IntVar(&now.port, "port", homePort, "port of the local page (0 picks a free one; demo always does)")
-	flag.BoolVar(&now.noOpen, "no-open", false, "only start the server of the page, for tests")
-	flag.BoolVar(&now.hidden, "hidden", false, "start in the background, without showing the window")
-	showVersion := flag.Bool("version", false, "print the version")
-	licenses := flag.Bool("licenses", false, "print the licenses of the software inside Sheaf")
-	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Usage: sheaf [flags] [scan|demo] [file.sheaf]\n\n  (none)  open the app\n  scan    scan all accounts and apply approved rules, without the app\n  demo    open the app with made-up mail\n\nFlags:")
-		flag.PrintDefaults()
+// errUsage means that the help text is already on the screen.
+var errUsage = errors.New("wrong command line")
+
+// readStart reads the command line. The text is set if the user only asks for it.
+func readStart(args []string, out io.Writer) (now start, text string, err error) {
+	now.out = out
+	flags := flag.NewFlagSet(service, flag.ContinueOnError)
+	flags.IntVar(&now.port, "port", homePort, "port of the local page (0 picks a free one; demo always does)")
+	flags.BoolVar(&now.noOpen, "no-open", false, "only start the server of the page, for tests")
+	flags.BoolVar(&now.hidden, "hidden", false, "start in the background, without showing the window")
+	showVersion := flags.Bool("version", false, "print the version")
+	licenses := flags.Bool("licenses", false, "print the licenses of the software inside Sheaf")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "Usage: sheaf [flags] [scan|demo] [file.sheaf]\n\n  (none)  open the app\n  scan    scan all accounts and apply approved rules, without the app\n  demo    open the app with made-up mail\n\nFlags:")
+		flags.PrintDefaults()
 	}
-	flag.Parse()
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return now, "", err
+	} else if err != nil {
+		return now, "", errUsage
+	}
 	if *showVersion {
-		fmt.Println("sheaf", version)
-		return now, false
+		return now, "sheaf " + version, nil
 	}
 	if *licenses {
-		fmt.Println(web.Licenses)
-		return now, false
+		return now, web.Licenses, nil
 	}
-	args := flag.Args()
+	args = flags.Args()
 	if count := len(args); count > 0 && strings.EqualFold(filepath.Ext(args[count-1]), ".sheaf") {
 		args, now.given = args[:count-1], args[count-1]
 	}
 	now.command = strings.Join(args, " ")
 	if !slices.Contains([]string{"", "scan", "demo"}, now.command) {
-		flag.Usage()
-		os.Exit(badUsage)
+		flags.Usage()
+		return now, "", errUsage
 	}
-	return now, true
+	return now, "", nil
 }
 
 func (s start) isDemo() bool { return s.command == "demo" }
 
-func run() error {
-	now, ok := readStart()
-	if !ok {
+// run ends when the user stops Sheaf, or when ctx does.
+func run(ctx context.Context, args []string, out io.Writer) error {
+	now, text, err := readStart(args, out)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if text != "" {
+		fmt.Fprintln(out, text)
 		return nil
 	}
 	dir, err := dataDir(now)
@@ -130,9 +152,9 @@ func run() error {
 	}
 	defer engine.Flush()
 	if now.command == "scan" {
-		return scanOnce(engine)
+		return scanOnce(engine, out)
 	}
-	return openPage(now, engine, storage, dir)
+	return openPage(ctx, now, engine, storage, dir)
 }
 
 func dataDir(now start) (string, error) {
@@ -157,12 +179,12 @@ func newEngine(now start, storage *store.Store, dir string) (*app.App, error) {
 	return engine, nil
 }
 
-func scanOnce(engine *app.App) error {
+func scanOnce(engine *app.App, out io.Writer) error {
 	res, err := engine.Scan()
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%d new, %d archived, %d in spam\n", res.New, res.Archived, res.Spam)
+	fmt.Fprintf(out, "%d new, %d archived, %d in spam\n", res.New, res.Archived, res.Spam)
 	for _, entry := range res.Errors {
 		fmt.Fprintln(os.Stderr, entry)
 	}
@@ -173,7 +195,7 @@ func scanOnce(engine *app.App) error {
 }
 
 // openPage starts the server of the page and shows it. It returns when the user ends Sheaf.
-func openPage(now start, engine *app.App, storage *store.Store, dir string) error {
+func openPage(ctx context.Context, now start, engine *app.App, storage *store.Store, dir string) error {
 	token, err := rand.Text(), error(nil)
 	if now.isDemo() && now.port == homePort {
 		now.port = 0
@@ -183,7 +205,7 @@ func openPage(now start, engine *app.App, storage *store.Store, dir string) erro
 			return err
 		}
 	}
-	desk := &web.Desk{Open: openBrowser, Folder: downloads, Tell: engine.Tell, Ready: func() { fmt.Println("Window ready") }}
+	desk := &web.Desk{Open: openBrowser, Folder: downloads, Tell: engine.Tell}
 	show := func(url string) error {
 		if !now.noOpen {
 			openBrowser(url)
@@ -191,8 +213,8 @@ func openPage(now start, engine *app.App, storage *store.Store, dir string) erro
 		return nil
 	}
 	inWindow := hasWindow && !now.noOpen
-	if inWindow {
-		show = newWindow(now, storage, desk, dir)
+	if inWindow { // uncovered: the tests have no window
+		show = inNewWindow(now, storage, desk, dir)
 	}
 	srv, err := web.New(engine, now.port, token, now.isDemo(), desk)
 	if err != nil {
@@ -201,35 +223,48 @@ func openPage(now start, engine *app.App, storage *store.Store, dir string) erro
 		}
 		url := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", now.port, token)
 		if !inWindow {
-			fmt.Println("Sheaf already runs. Open", url)
+			fmt.Fprintln(now.out, "Sheaf already runs. Open", url)
 		}
 		return show(url)
 	}
-	fmt.Println("Open", srv.URL)
-	fmt.Println("Press Ctrl+C to stop.")
-	if inWindow {
-		go func() {
-			if err := srv.Serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Print("server: ", err)
-			}
-		}()
-		defer srv.Close()
-		return show(srv.URL)
+	fmt.Fprintln(now.out, "Open", srv.URL)
+	fmt.Fprintln(now.out, "Press Ctrl+C to stop.")
+	if inWindow { // uncovered: the tests have no window
+		return serveWindow(srv, show)
 	}
 	if err := show(srv.URL); err != nil {
 		return err
 	}
-	return serveUntilStop(srv)
+	return serveUntilStop(ctx, srv)
+}
+
+// inNewWindow shows a page in the window of Sheaf.
+// uncovered: the tests have no window
+func inNewWindow(now start, storage *store.Store, desk *web.Desk, dir string) func(string) error {
+	desk.Ready = func() { fmt.Fprintln(now.out, "Window ready") }
+	return newWindow(now, storage, desk, dir)
+}
+
+// serveWindow ends when the user quits in the window.
+// uncovered: the tests have no window
+func serveWindow(srv *web.Server, show func(string) error) error {
+	go func() {
+		if err := srv.Serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Print("server: ", err)
+		}
+	}()
+	defer srv.Close()
+	return show(srv.URL)
 }
 
 // serveUntilStop ends with Ctrl+C, or when the system asks for it.
-func serveUntilStop(srv *web.Server) error {
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+func serveUntilStop(ctx context.Context, srv *web.Server) error {
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve() }()
 	select {
-	case <-stop:
+	case <-ctx.Done():
 		return srv.Close()
 	case err := <-failed:
 		return err
@@ -302,15 +337,20 @@ func downloads() (string, error) {
 	return dir, os.MkdirAll(dir, 0o755)
 }
 
-func openBrowser(url string) {
-	name, args := "xdg-open", []string{url}
-	switch runtime.GOOS {
+// opener is the command that opens a link on a system.
+func opener(system, url string) []string {
+	switch system {
 	case "darwin":
-		name = "open"
+		return []string{"open", url}
 	case "windows":
-		name, args = "rundll32", []string{"url.dll,FileProtocolHandler", url}
+		return []string{"rundll32", "url.dll,FileProtocolHandler", url}
 	}
-	command := exec.Command(name, args...)
+	return []string{"xdg-open", url}
+}
+
+func openBrowser(url string) {
+	words := opener(runtime.GOOS, url)
+	command := exec.Command(words[0], words[1:]...)
 	if command.Start() == nil {
 		go func() { _ = command.Wait() }() // only frees the process
 	}

@@ -1,6 +1,7 @@
 package pattern
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,23 @@ func TestHoles(t *testing.T) {
 				t.Error(text, Parse(text))
 			}
 		}
+	}
+}
+
+func TestHoleShortensLongText(t *testing.T) {
+	long := strings.Repeat("ł", maxExample)
+	holes := Holes([]string{"order", Rest}, []string{"order " + long, "order " + long + "x"})
+	if len(holes) != 1 || !slices.Equal(holes[0].Examples, []string{long, strings.Repeat("ł", maxExample-1) + "…"}) {
+		t.Errorf("%+v", holes)
+	}
+}
+
+func TestMergeNeedsSameLength(t *testing.T) {
+	first := []string{"your", "order", "was", "sent"}
+	if _, ok := Merge(first, first[:3]); ok {
+		t.Error("another length is another pattern")
+	}
+	if got, ok := Merge(first, []string{"your", "order", "is", "sent"}); !ok || got[2] != Any {
+		t.Error(got, ok)
 	}
 }

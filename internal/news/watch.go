@@ -25,8 +25,13 @@ var (
 	watchPause = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute}
 )
 
-const (
+// Tests change these two.
+var (
 	newsWait  = 50 * time.Second
+	longWatch = 10 * time.Minute // after this time, a break is no reason to wait longer
+)
+
+const (
 	watchLeft = 2 * time.Minute // the watch ends this long after the last page
 )
 
@@ -120,7 +125,7 @@ func (w *Watcher) watchOne(ctx context.Context, account store.Account, wait time
 		if ctx.Err() != nil || errors.Is(err, mailbox.ErrNoWatch) {
 			return
 		}
-		if time.Since(start) > 10*time.Minute {
+		if time.Since(start) > longWatch { //nomutant:conditionals-boundary no test hits this exact moment
 			try = 0
 			w.tell() // mail can come during the pause
 		}

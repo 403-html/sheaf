@@ -12,6 +12,9 @@ import (
 	"time"
 )
 
+// sendLimit is the time for a mail. A slow line needs more for files.
+func sendLimit(size int) time.Duration { return sendTime + time.Duration(size/slowLine)*time.Second }
+
 // dialSMTP connects and logs in. Close the client after use.
 func dialSMTP(cfg Config, size int) (*smtp.Client, error) {
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
@@ -26,8 +29,7 @@ func dialSMTP(cfg Config, size int) (*smtp.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cannot connect to %s: %w", addr, err)
 	}
-	// A slow line needs time for files.
-	if err := conn.SetDeadline(time.Now().Add(sendTime + time.Duration(size/slowLine)*time.Second)); err != nil {
+	if err := conn.SetDeadline(time.Now().Add(sendLimit(size))); err != nil { // uncovered: only a connection that is closed refuses a time limit
 		conn.Close()
 		return nil, err
 	}

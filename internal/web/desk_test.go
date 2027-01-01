@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/403-html/sheaf/internal/core"
 	"github.com/403-html/sheaf/internal/mailbox"
 )
 
@@ -68,5 +69,39 @@ func TestSaveFile(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, test[1])); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestLinkKeepsItsLook(t *testing.T) {
+	if got := signer("key").linksOut(`<a href="https://x.example/" class="big" ping="https://spy.example/" download>x</a>`); !strings.Contains(got, `class="big"`) || strings.Contains(got, "spy") || strings.Contains(got, "download") {
+		t.Error(got)
+	}
+}
+
+func TestSaveLongName(t *testing.T) {
+	dir := t.TempDir()
+	got, err := saveFile(dir, mailbox.File{Name: strings.Repeat("ł", 200) + ".pdf"})
+	if err != nil || len(got) > maxName || !strings.HasSuffix(got, "ł.pdf") || strings.Trim(got, "ł") != ".pdf" {
+		t.Error(got, err)
+	}
+}
+
+func TestSaveWithoutFreeName(t *testing.T) {
+	dir := t.TempDir()
+	for count := 1; count < maxCopies; count++ {
+		if _, err := saveFile(dir, mailbox.File{Name: "a.txt"}); err != nil {
+			t.Fatal(count, err)
+		}
+	}
+	if got, err := saveFile(dir, mailbox.File{Name: "a.txt"}); err == nil {
+		t.Error("one more", got)
+	}
+}
+
+func TestPrintText(t *testing.T) {
+	answer := httptest.NewRecorder()
+	printPage(answer, &core.Item{Subject: "Hi", Addr: "a@x.example"}, &mailbox.Body{Text: "1 < 2\n  next"}, "en", false)
+	if text := answer.Body.String(); !strings.Contains(text, "<div class=\"sheaf-text\">1 &lt; 2\n  next</div>") {
+		t.Error(text)
 	}
 }

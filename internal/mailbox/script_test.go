@@ -19,6 +19,7 @@ type script struct {
 	caps    string
 	folders []string // as in the answer to LIST: (marks) "delim" "name"
 	answers map[string]string
+	silent  string // the start of a command that gets no answer
 	mu      sync.Mutex
 	said    []string
 }
@@ -56,6 +57,9 @@ func (s *script) serve(conn net.Conn) {
 		s.mu.Lock()
 		s.said = append(s.said, command)
 		s.mu.Unlock()
+		if s.silent != "" && strings.HasPrefix(command, s.silent) {
+			continue
+		}
 		fmt.Fprint(conn, strings.ReplaceAll(s.answer(command), "TAG", tag))
 	}
 }

@@ -36,6 +36,7 @@ type env struct {
 	a   *App
 	st  *store.Store
 	srv *demo.Server
+	db  string // the file of the store
 }
 
 func setup(t *testing.T, caps ...imap.Cap) *env {
@@ -44,12 +45,13 @@ func setup(t *testing.T, caps ...imap.Cap) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	file := filepath.Join(t.TempDir(), "t.db")
+	storage, err := store.Open(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { storage.Close(); srv.Close() })
-	oneEnv := &env{t, New(storage, secrets{}, true), storage, srv}
+	oneEnv := &env{t, New(storage, secrets{}, true), storage, srv, file}
 	for _, key := range []string{"work", "private"} {
 		if err := srv.AddUser(key); err != nil {
 			t.Fatal(err)

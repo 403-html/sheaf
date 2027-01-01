@@ -2,6 +2,7 @@ package moves
 
 import (
 	"cmp"
+	"database/sql"
 	"errors"
 	"slices"
 
@@ -15,6 +16,9 @@ import (
 // UndoStep puts one batch back where it came from. Rules skip these mails later.
 func (m *Moves) UndoStep(batch int64) (restored, missing int, err error) {
 	id, moves, err := m.Store.BatchMoves(batch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, core.ErrStale // the log was cleaned, or the account is gone
+	}
 	if err != nil || len(moves) == 0 {
 		return 0, 0, err
 	}
