@@ -32,7 +32,15 @@ func (b Builtin) IsDefault() bool {
 type Policy map[string]Builtin
 
 // Builtins lists the rule names in the order of the page.
-var Builtins = []string{"People", "Security", "HR", "Bank", "Health", "Government", "School", "Suspicious", "Starred"}
+// The groups with rules of their own in the code.
+const (
+	NamePeople     = "People"
+	NameSecurity   = "Security"
+	NameSuspicious = "Suspicious"
+	NameStarred    = "Starred"
+)
+
+var Builtins = []string{NamePeople, NameSecurity, "HR", "Bank", "Health", "Government", "School", NameSuspicious, NameStarred}
 
 // Own groups of the user have the names own1, own2 and so on.
 var ownName = regexp.MustCompile(`^own\d{1,6}$`)
@@ -41,7 +49,7 @@ func IsOwn(name string) bool { return ownName.MatchString(name) }
 
 // Named reports whether the user can change the name and the icon.
 func Named(name string) bool {
-	return IsOwn(name) || slices.ContainsFunc(protected, func(r rule) bool { return r.reason == name })
+	return IsOwn(name) || slices.ContainsFunc(protected, func(check rule) bool { return check.reason == name })
 }
 
 func (p Policy) own() []string {
@@ -51,13 +59,15 @@ func (p Policy) own() []string {
 			out = append(out, name)
 		}
 	}
-	slices.SortFunc(out, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
+	slices.SortFunc(out, func(first, second string) int {
+		return cmp.Or(cmp.Compare(len(first), len(second)), cmp.Compare(first, second))
+	})
 	return out
 }
 
 // Names lists all rules in the order of the page. Own groups follow the built-in ones.
 func (p Policy) Names() []string {
-	return slices.Insert(slices.Clone(Builtins), slices.Index(Builtins, "Suspicious"), p.own()...)
+	return slices.Insert(slices.Clone(Builtins), slices.Index(Builtins, NameSuspicious), p.own()...)
 }
 
 func (p Policy) Has(name string) bool { return slices.Contains(p.Names(), name) }
@@ -72,26 +82,26 @@ func (b *Builtin) Check(name string) error {
 	if !IsOwn(name) && !slices.Contains(Builtins, name) {
 		return errors.New("Unknown rule")
 	}
-	if name == "Suspicious" && b.Off {
+	if name == NameSuspicious && b.Off {
 		return errors.New("Suspicious can not be off")
 	}
 	for _, list := range []*[]string{&b.Also, &b.Except} {
 		out := []string{}
-		for _, e := range *list {
-			e = strings.TrimPrefix(fold(e), "@")
-			if e == "" || slices.Contains(out, e) {
+		for _, entry := range *list {
+			entry = strings.TrimPrefix(fold(entry), "@")
+			if entry == "" || slices.Contains(out, entry) {
 				continue
 			}
-			if name == "Starred" {
+			if name == NameStarred {
 				return errors.New("Starred has no list")
 			}
-			if (name == "People" || name == "Suspicious") && !senderEntry.MatchString(e) {
+			if (name == NamePeople || name == NameSuspicious) && !senderEntry.MatchString(entry) {
 				return errors.New("Enter an address or a domain")
 			}
-			if utf8.RuneCountInString(e) < 3 || len(e) > 200 {
+			if utf8.RuneCountInString(entry) < 3 || len(entry) > 200 {
 				return errors.New("Use at least 3 characters")
 			}
-			out = append(out, e)
+			out = append(out, entry)
 		}
 		*list = out
 	}
@@ -101,29 +111,29 @@ func (b *Builtin) Check(name string) error {
 var isSender = memo.Of(senderEntry.MatchString)
 
 // hits reports whether an entry matches the sender or the subject.
-func hits(list []string, m *Msg) bool {
+func hits(list []string, msg *Msg) bool {
 	if len(list) == 0 {
 		return false
 	}
-	real := m.Hidden()
-	return hitsAs(list, m, m.FromAddr) || real != "" && hitsAs(list, m, real)
+	real := msg.Hidden()
+	return hitsAs(list, msg, msg.FromAddr) || real != "" && hitsAs(list, msg, real)
 }
 
-func hitsAs(list []string, m *Msg, addr string) bool {
+func hitsAs(list []string, msg *Msg, addr string) bool {
 	addr = strings.ToLower(addr)
 	host := addr[strings.LastIndex(addr, "@")+1:]
-	subj := pattern.Clean(m.Subject)
-	for _, e := range list {
+	subj := pattern.Clean(msg.Subject)
+	for _, entry := range list {
 		switch {
-		case !isSender(e):
-			if hasWord(subj, e) {
+		case !isSender(entry):
+			if hasWord(subj, entry) {
 				return true
 			}
-		case strings.Contains(e, "@"):
-			if addr == e {
+		case strings.Contains(entry, "@"):
+			if addr == entry {
 				return true
 			}
-		case host == e || strings.HasSuffix(host, "."+e):
+		case host == entry || strings.HasSuffix(host, "."+entry):
 			return true
 		}
 	}
@@ -131,67 +141,80 @@ func hitsAs(list []string, m *Msg, addr string) bool {
 }
 
 // hasWord finds a word start, so "bank" does not match "databank".
-func hasWord(s, w string) bool {
+func hasWord(text, word string) bool {
 	for from := 0; ; {
-		i := strings.Index(s[from:], w)
+		i := strings.Index(text[from:], word)
 		if i < 0 {
 			return false
 		}
-		r, _ := utf8.DecodeLastRuneInString(s[:from+i])
-		if from+i == 0 || !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+		char, _ := utf8.DecodeLastRuneInString(text[:from+i])
+		if from+i == 0 || !unicode.IsLetter(char) && !unicode.IsDigit(char) {
 			return true
 		}
-		from += i + len(w)
+		from += i + len(word)
 	}
 }
 
 // Protected returns the protected group of a mail, or "". Only the user fills
 // a group, unless Auto is on.
-func (p Policy) Protected(m *Msg) string { return p.find(m, false) }
+func (p Policy) Protected(msg *Msg) string { return p.find(msg, false) }
 
 // Locked returns why a rule must not move a mail, or "". Mail that only looks
 // like a protected kind is also locked.
-func (p Policy) Locked(m *Msg) string { return p.find(m, true) }
+func (p Policy) Locked(msg *Msg) string { return p.find(msg, true) }
 
-func (p Policy) find(m *Msg, guess bool) string {
-	if b, ok := p[m.Group]; ok && Named(m.Group) && !b.Off && !hits(b.Except, m) {
-		return m.Group
-	}
-	looks := -1 // the kinds that this mail looks like, found only when needed
-	match := func(i int) bool {
-		if looks < 0 {
-			looks = looksLike(m.Sender() + "\n" + m.Subject)
+func (p Policy) find(msg *Msg, guess bool) string {
+	if Named(msg.Group) && p.takes(msg.Group, msg) {
+		if _, isKnown := p[msg.Group]; isKnown {
+			return msg.Group
 		}
-		return looks>>i&1 == 1
 	}
-	for i, r := range protected {
-		b := p[r.reason]
-		if !b.Off && !hits(b.Except, m) && (hits(b.Also, m) || (guess || b.Auto) && match(i)) {
-			return r.reason
+	looks := look{msg: msg}
+	for i, rule := range protected {
+		if p.takes(rule.reason, msg) && (hits(p[rule.reason].Also, msg) || (guess || p[rule.reason].Auto) && looks.like(i)) {
+			return rule.reason
 		}
 		// Login codes come first. Then the groups of the user win.
-		if i == 0 {
-			for _, name := range p.own() {
-				if b := p[name]; !b.Off && !hits(b.Except, m) && hits(b.Also, m) {
-					return name
-				}
+		if i > 0 {
+			continue
+		}
+		for _, name := range p.own() {
+			if p.takes(name, msg) && hits(p[name].Also, msg) {
+				return name
 			}
 		}
 	}
 	return ""
 }
 
+// look finds the kinds that a mail looks like. This is slow, so it does it only when needed.
+type look struct {
+	msg    *Msg
+	kinds  int
+	isDone bool
+}
+
+func (l *look) like(kind int) bool {
+	if !l.isDone {
+		l.kinds, l.isDone = looksLike(l.msg.Sender()+"\n"+l.msg.Subject), true
+	}
+	return l.kinds>>kind&1 == 1
+}
+
+// takes is false if the group is off, or if the user took this sender out of it.
+func (p Policy) takes(name string, msg *Msg) bool { return !p[name].Off && !hits(p[name].Except, msg) }
+
 // Person reports whether the People rule keeps this mail.
-func (p Policy) Person(m *Msg, robot bool) bool {
-	b := p["People"]
+func (p Policy) Person(msg *Msg, robot bool) bool {
+	builtin := p[NamePeople]
 	switch {
-	case b.Off || hits(b.Except, m):
+	case builtin.Off || hits(builtin.Except, msg):
 		return false
-	case hits(b.Also, m):
+	case hits(builtin.Also, msg):
 		return true
 	}
-	return !robot && !Automated(m)
+	return !robot && !Automated(msg)
 }
 
 // KeepStarred reports whether starred mail stays in the inbox.
-func (p Policy) KeepStarred() bool { return !p["Starred"].Off }
+func (p Policy) KeepStarred() bool { return !p[NameStarred].Off }

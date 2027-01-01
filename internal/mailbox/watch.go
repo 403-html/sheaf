@@ -41,8 +41,8 @@ func (s *Session) options(onMail func()) *imapclient.Options {
 		return nil
 	}
 	return &imapclient.Options{UnilateralDataHandler: &imapclient.UnilateralDataHandler{
-		Mailbox: func(d *imapclient.UnilateralDataMailbox) {
-			if d.NumMessages != nil && s.watching.Load() {
+		Mailbox: func(change *imapclient.UnilateralDataMailbox) {
+			if change.NumMessages != nil && s.watching.Load() {
 				onMail()
 			}
 		},

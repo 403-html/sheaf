@@ -16,6 +16,7 @@ if [ "$1" = -try ]; then
   printf '#!/bin/sh\necho "$1" >> "%s/opened"\n' "$own" > "$own/bin/xdg-open"
   printf '#!/bin/sh\necho "%s/saved"\n' "$own" > "$own/bin/xdg-user-dir"
   chmod +x "$own"/bin/*
+  : > "out/$test.app" # the address of the last run is old
   PATH="$own/bin:$PATH" ../sheaf -no-open demo > "out/$test.app" 2>&1 & app=$!
   for try in $(seq 100); do grep -q ^Open "out/$test.app" && break; sleep .1; done
   timeout 90 node "$test.mjs" "$PWD/out" "$(sed -n 's/^Open //p' "out/$test.app")" > "out/$test.txt" 2>&1; code=$?

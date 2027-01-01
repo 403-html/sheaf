@@ -1,12 +1,17 @@
 {
   "private": true,
+  "type": "module",
   "description": "Tools for development only. Nothing from here goes into the app.",
   "scripts": {
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "lint": "node tools/lint.mjs",
     "lint:text": "markdownlint-cli2"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
     "markdownlint-cli2": "0.25.0",
     "prettier": "3.10.3"
   }

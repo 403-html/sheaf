@@ -15,19 +15,19 @@ import {
   pattern,
   twoLines,
   toast,
-} from "./ui.js";
-const sec = (t, ...k) => el("section", {}, el("h2", {}, t), el("div", { class: "set" }, k));
+} from "./base/ui.js";
+const sec = (title, ...kids) => el("section", {}, el("h2", {}, title), el("div", { class: "set" }, kids));
 const css = getComputedStyle(document.documentElement);
-const swatch = (n) => {
+const swatch = (name) => {
   const i = el("i");
-  i.style.background = `var(--${n})`;
-  return el("div", { class: "sw" }, i, n, " ", css.getPropertyValue("--" + n));
+  i.style.background = `var(--${name})`;
+  return el("div", { class: "sw" }, i, name, " ", css.getPropertyValue("--" + name));
 };
 const svg = new DOMParser().parseFromString(await (await fetch("icons.svg")).text(), "image/svg+xml");
-const type = (n) => {
-  const s = el("span", {}, `${n} ${css.getPropertyValue("--" + n)}`);
-  s.style.fontSize = `var(--${n})`;
-  return s;
+const type = (name) => {
+  const sample = el("span", {}, `${name} ${css.getPropertyValue("--" + name)}`);
+  sample.style.fontSize = `var(--${name})`;
+  return sample;
 };
 // The same columns, wide and narrow.
 function tableDemo(narrow) {
@@ -45,17 +45,24 @@ function tableDemo(narrow) {
         sort,
         onsort: draw,
         cols: [
-          { at: "lead", w: "34px", cell: (r) => avatar(r[0], r[1]) },
-          { at: "main", key: "a", text: "Sender", up: true, by: (r) => r[0], cell: (r) => twoLines(r[0], r[1]) },
-          { at: "sub", key: "b", text: "Pattern", up: true, by: (r) => r[2], cell: (r) => pattern(r[2]) },
+          { at: "lead", w: "34px", cell: (row) => avatar(row[0], row[1]) },
+          {
+            at: "main",
+            key: "a",
+            text: "Sender",
+            up: true,
+            by: (row) => row[0],
+            cell: (row) => twoLines(row[0], row[1]),
+          },
+          { at: "sub", key: "b", text: "Pattern", up: true, by: (row) => row[2], cell: (row) => pattern(row[2]) },
           {
             at: "side",
             w: "60px",
             right: true,
             key: "n",
             text: "Mails",
-            by: (r) => r[3],
-            cell: (r) => el("span", { class: "num big" }, r[3]),
+            by: (row) => row[3],
+            cell: (row) => el("span", { class: "num big" }, row[3]),
           },
           {
             at: "acts",
@@ -84,7 +91,7 @@ document.querySelector("#ds").append(
     iconBtn("always", "Active", () => {}, "lit"),
     iconBtn("leave", "Risky", () => {}, "risk"),
     iconBtn("star", "Starred", () => {}, "on"),
-    iconBtn("undo", "Disabled", () => {}, "", { disabled: true }),
+    iconBtn("undo", "Disabled", () => {}, { disabled: true }),
   ),
   sec(
     "Button and input",
@@ -102,7 +109,7 @@ document.querySelector("#ds").append(
     ),
     toggle(true, "On", () => {}),
     toggle(false, "Off", () => {}),
-    tokens("List", "", ["example.com"], "Add", () => {}),
+    tokens({ label: "List", key: "", values: ["example.com"], hint: "Add", onchange: () => {} }),
     tick(false, "Off"),
     tick(true, "On"),
   ),
@@ -126,11 +133,11 @@ document.querySelector("#ds").append(
   sec("Table", tableDemo(false), tableDemo(true)),
   sec(
     "Chips",
-    ["grey", "red", "green", "amber", "blue"].map((c) => chip(c, c)),
+    ["grey", "red", "green", "amber", "blue"].map((color) => chip(color, color)),
   ),
   sec(
     "Avatar",
-    ["Anna Kowalska", "GitHub", "Ola"].map((n) => avatar(n, n)),
+    ["Anna Kowalska", "GitHub", "Ola"].map((name) => avatar(name, name)),
   ),
   sec(
     "Note",
@@ -144,6 +151,6 @@ document.querySelector("#ds").append(
   ),
   sec(
     "Icons",
-    [...svg.querySelectorAll("symbol")].map((s) => el("div", { class: "ic" }, icon(s.id), s.id)),
+    [...svg.querySelectorAll("symbol")].map((symbol) => el("div", { class: "ic" }, icon(symbol.id), symbol.id)),
   ),
 );

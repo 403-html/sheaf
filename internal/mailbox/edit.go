@@ -25,9 +25,9 @@ func leafOK(name, delim string) bool {
 // Delim returns the sign between a folder and the folder inside it.
 func (s *Session) Delim() (string, error) {
 	boxes, err := s.list()
-	for _, b := range boxes {
-		if b.Delim != 0 {
-			return string(b.Delim), err
+	for _, listed := range boxes {
+		if listed.Delim != 0 {
+			return string(listed.Delim), err
 		}
 	}
 	return "/", err
@@ -35,8 +35,8 @@ func (s *Session) Delim() (string, error) {
 
 func (s *Session) free(name string) error {
 	boxes, err := s.list()
-	for _, b := range boxes {
-		if strings.EqualFold(b.Mailbox, name) {
+	for _, listed := range boxes {
+		if strings.EqualFold(listed.Mailbox, name) {
 			return ErrFolderTaken
 		}
 	}
@@ -73,7 +73,7 @@ func (s *Session) CreateFolder(parent, leaf string) (string, error) {
 	if err != nil {
 		return "", refused(err)
 	}
-	s.c.Subscribe(name).Wait() // other mail apps show only subscribed folders
+	_ = s.c.Subscribe(name).Wait() // only for other mail apps, which show subscribed folders
 	return name, nil
 }
 
@@ -85,7 +85,7 @@ func (s *Session) Recreate(name string) error {
 	if err := s.c.Create(name, nil).Wait(); err != nil {
 		return refused(err)
 	}
-	s.c.Subscribe(name).Wait()
+	_ = s.c.Subscribe(name).Wait() // only for other mail apps
 	return nil
 }
 
@@ -103,8 +103,8 @@ func (s *Session) Inside(name string) (bool, error) {
 		return false, err
 	}
 	boxes, err := s.list()
-	for _, b := range boxes {
-		if strings.HasPrefix(b.Mailbox, name+delim) {
+	for _, listed := range boxes {
+		if strings.HasPrefix(listed.Mailbox, name+delim) {
 			return true, err
 		}
 	}
@@ -122,22 +122,22 @@ func (s *Session) RemoveFolder(name string) error {
 	}
 	s.step()
 	// Not STATUS: WP forgets the quotes around a name with a space, and that breaks the connection.
-	d, err := s.c.Select(name, &imap.SelectOptions{ReadOnly: true}).Wait()
+	selected, err := s.c.Select(name, &imap.SelectOptions{ReadOnly: true}).Wait()
 	if err != nil {
 		return refused(err)
 	}
-	if d.NumMessages > 0 {
+	if selected.NumMessages > 0 {
 		return ErrFolderFull
 	}
 	if err := s.leave(); err != nil {
 		return err
 	}
 	if err := s.c.Delete(name).Wait(); err != nil {
-		if no := (*imap.Error)(nil); errors.As(err, &no) && no.Type == imap.StatusResponseTypeNo {
-			return fmt.Errorf("%w: %s", ErrFolderOwn, no.Text)
+		if refusal := (*imap.Error)(nil); errors.As(err, &refusal) && refusal.Type == imap.StatusResponseTypeNo {
+			return fmt.Errorf("%w: %s", ErrFolderOwn, refusal.Text)
 		}
 		return refused(err)
 	}
-	s.c.Unsubscribe(name).Wait()
+	_ = s.c.Unsubscribe(name).Wait() // only for other mail apps
 	return nil
 }

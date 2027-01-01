@@ -6,6 +6,7 @@
 - When you add an account, the app looks up the servers for your address: at your provider, in the Mozilla list (autoconfig.thunderbird.net) and in DNS. It sends the domain only.
 - A scan reads header lines only, with one exception. For spam without an unsubscribe header, it reads the newest mail of each sender to find a link. It opens no link.
 - The app reads a mail body when you open the mail, and keeps it in memory only.
+- If a mail cannot be sent and the server does not take it as a draft, Sheaf keeps it in `sheaf.db`. The next scan that works moves it to Drafts.
 - Mail HTML runs in a sandbox without scripts. Remote images load only when you ask, because they tell the sender that you read the mail.
 - Suspicious mail and spam have no links, remote images or downloads.
 - A Sheaf from the Releases page asks GitHub for a new version at the start and once a day. The request has no data about you, your mail or your version. As with each request, GitHub sees your IP address. Sheaf downloads the new version only if you click the button or switch on "Update automatically".

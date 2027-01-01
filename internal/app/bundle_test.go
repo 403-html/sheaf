@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/403-html/sheaf/internal/classify"
+	"github.com/403-html/sheaf/internal/groups"
+	"github.com/403-html/sheaf/internal/rules"
 	"github.com/403-html/sheaf/internal/store"
 )
 
@@ -18,9 +20,9 @@ func TestBundle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	own, err := from.a.SaveGroup(GroupEdit{Title: "Parcels", Icon: "g-package"})
+	own, err := from.a.SaveGroup(rules.GroupEdit{Title: "Parcels", Icon: "g-package"})
 	must(err)
-	other, err := to.a.SaveGroup(GroupEdit{Title: "Taxes"}) // the same internal name, another group
+	other, err := to.a.SaveGroup(rules.GroupEdit{Title: "Taxes"}) // the same internal name, another group
 	must(err)
 	if own != other {
 		t.Fatal("the test needs the same name", own, other)
@@ -29,22 +31,22 @@ func TestBundle(t *testing.T) {
 	must(from.a.SetPref("frame", "10x10"))
 	must(from.st.SetBuiltin("Bank", classify.Builtin{Also: []string{"mybank.example"}, Except: []string{}}))
 	must(from.st.SetBuiltin("Suspicious", classify.Builtin{Also: []string{}, Except: []string{"shop.example"}}))
-	for _, r := range []store.Rule{{Sender: "a@shop.example", Pattern: "order # sent", Action: "archive"}, {Sender: "a@shop.example", Pattern: "parcel #", Action: toGroup + own}, {Account: 2, Sender: "b@shop.example", Pattern: "**", Action: "spam"}} {
-		must(from.st.SetRule(r))
+	for _, rule := range []store.Rule{{Sender: "a@shop.example", Pattern: "order # sent", Action: "archive"}, {Sender: "a@shop.example", Pattern: "parcel #", Action: groups.ToGroup + own}, {Account: 2, Sender: "b@shop.example", Pattern: "**", Action: "spam"}} {
+		must(from.st.SetRule(rule))
 	}
 	must(from.st.AddSweep(store.Sweep{Field: "domain", Value: "junk.example", Pattern: "win **"}))
 	data, err := from.a.Export()
 	must(err)
-	if s := string(data); strings.Contains(s, "private") || strings.Contains(s, "10x10") || strings.Contains(s, "127.0.0.1") {
-		t.Fatal("the file has too much", s)
+	if text := string(data); strings.Contains(text, "private") || strings.Contains(text, "10x10") || strings.Contains(text, "127.0.0.1") {
+		t.Fatal("the file has too much", text)
 	}
-	all := Import{File: string(data), Settings: true, Groups: true, Rules: true}
-	v, err := to.a.Import(all)
+	all := rules.Import{File: string(data), Settings: true, Groups: true, Rules: true}
+	view, err := to.a.Import(all)
 	must(err)
-	if v.Settings != 1 || !slices.Equal(v.Groups, []string{"Parcels"}) || v.Changed != 2 || v.Rules != 4 || v.Spam != 2 || v.Skipped != 0 || !slices.Equal(v.Safe, []string{"shop.example"}) {
-		t.Fatalf("%+v", v)
+	if view.Settings != 1 || !slices.Equal(view.Groups, []string{"Parcels"}) || view.Changed != 2 || view.Rules != 4 || view.Spam != 2 || view.Skipped != 0 || !slices.Equal(view.Safe, []string{"shop.example"}) {
+		t.Fatalf("%+v", view)
 	}
-	if rs, _ := to.st.Rules(); len(rs) != 0 {
+	if oneRules, _ := to.st.Rules(); len(oneRules) != 0 {
 		t.Fatal("a look must not change anything")
 	}
 	all.Do = true
@@ -56,38 +58,38 @@ func TestBundle(t *testing.T) {
 	if policy["own1"].Title != "Taxes" || policy["own2"].Title != "Parcels" || prefs["order"] != `{"kinds":["own2","Bank"]}` {
 		t.Fatal(policy, prefs)
 	}
-	if len(rules) != 3 || !slices.ContainsFunc(rules, func(r store.Rule) bool { return r.Action == toGroup+"own2" }) || !slices.ContainsFunc(rules, func(r store.Rule) bool { return r.Account == 2 }) {
+	if len(rules) != 3 || !slices.ContainsFunc(rules, func(rule store.Rule) bool { return rule.Action == groups.ToGroup+"own2" }) || !slices.ContainsFunc(rules, func(rule store.Rule) bool { return rule.Account == 2 }) {
 		t.Fatal(rules)
 	}
 	all.Do = false
-	if v, err = to.a.Import(all); err != nil || v.Settings+len(v.Groups)+v.Changed+v.Rules+v.Other+v.Skipped != 0 {
-		t.Fatalf("a second time changes nothing: %+v %v", v, err)
+	if view, err = to.a.Import(all); err != nil || view.Settings+len(view.Groups)+view.Changed+view.Rules+view.Other+view.Skipped != 0 {
+		t.Fatalf("a second time changes nothing: %+v %v", view, err)
 	}
 }
 
 func TestBundleOfAStranger(t *testing.T) {
-	e := setup(t)
-	try := func(b Bundle) (*ImportView, error) {
-		data, _ := json.Marshal(b)
-		return e.a.Import(Import{File: string(data), Settings: true, Groups: true, Rules: true, Do: true})
+	env := setup(t)
+	try := func(bundle rules.Bundle) (*rules.ImportView, error) {
+		data, _ := json.Marshal(bundle)
+		return env.a.Import(rules.Import{File: string(data), Settings: true, Groups: true, Rules: true, Do: true})
 	}
 	for _, text := range []string{"", "-", "{}", "[]", `{"sheaf":2}`, `{"sheaf":"1"}`} {
-		if _, err := e.a.Import(Import{File: text, Do: true}); err == nil {
+		if _, err := env.a.Import(rules.Import{File: text, Do: true}); err == nil {
 			t.Error("must refuse", text)
 		}
 	}
-	for name, g := range map[string]classify.Builtin{"own1": {Title: "a\x01b"}, "own2": {Title: ""}, "Suspicious": {Off: true}, "Bank": {Icon: `"><x>`}, "own3": {Title: strings.Repeat("a", 31)}} {
-		if _, err := try(Bundle{Sheaf: 1, Groups: map[string]classify.Builtin{name: g}}); err == nil {
-			t.Error("must refuse", name, g)
+	for name, builtin := range map[string]classify.Builtin{"own1": {Title: "a\x01b"}, "own2": {Title: ""}, "Suspicious": {Off: true}, "Bank": {Icon: `"><x>`}, "own3": {Title: strings.Repeat("a", 31)}} {
+		if _, err := try(rules.Bundle{Sheaf: 1, Groups: map[string]classify.Builtin{name: builtin}}); err == nil {
+			t.Error("must refuse", name, builtin)
 		}
 	}
-	bad := []BundleRule{{"", "a", "keep", ""}, {"a@x.example", "", "keep", ""}, {"a@x.example", "a", "delete", ""}, {"a@x.example", "a", "after:99999", ""}, {"a@x.example", "a", "group:own9", ""},
-		{"a@x.example", "a", "group:Suspicious", ""}, {"a@x.example", "a", "archive", "0000"}, {"a@x.example", "# #", "spam", ""}}
-	v, err := try(Bundle{Sheaf: 1, Settings: map[string]string{"file": "1", "wrote": "x", "look": "no", "lang": "../x"}, Rules: bad, Deletes: []BundleSweep{{"any", "", "**", ""}, {"x", "a", "a", ""}}})
-	if err != nil || v.Skipped != len(bad)+2 || v.Rules != 0 || v.Settings != 0 {
-		t.Fatalf("%+v %v", v, err)
+	bad := []rules.BundleRule{{Sender: "", Pattern: "a", Action: "keep", Only: ""}, {Sender: "a@x.example", Pattern: "", Action: "keep", Only: ""}, {Sender: "a@x.example", Pattern: "a", Action: "delete", Only: ""}, {Sender: "a@x.example", Pattern: "a", Action: "after:99999", Only: ""}, {Sender: "a@x.example", Pattern: "a", Action: "group:own9", Only: ""},
+		{Sender: "a@x.example", Pattern: "a", Action: "group:Suspicious", Only: ""}, {Sender: "a@x.example", Pattern: "a", Action: "archive", Only: "0000"}, {Sender: "a@x.example", Pattern: "# #", Action: "spam", Only: ""}}
+	view, err := try(rules.Bundle{Sheaf: 1, Settings: map[string]string{"file": "1", "wrote": "x", "look": "no", "lang": "../x"}, Rules: bad, Deletes: []rules.BundleSweep{{Field: "any", Value: "", Pattern: "**", Only: ""}, {Field: "x", Value: "a", Pattern: "a", Only: ""}}})
+	if err != nil || view.Skipped != len(bad)+2 || view.Rules != 0 || view.Settings != 0 {
+		t.Fatalf("%+v %v", view, err)
 	}
-	if rs, _ := e.st.Rules(); len(rs) != 0 {
-		t.Error(rs)
+	if rules, _ := env.st.Rules(); len(rules) != 0 {
+		t.Error(rules)
 	}
 }

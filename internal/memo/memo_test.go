@@ -7,27 +7,28 @@ import (
 )
 
 func TestOf(t *testing.T) {
-	n := 0
-	f := Of(func(s string) int { n++; return len(s) })
-	if f("abc") != 3 || f("abc") != 3 || f("") != 0 || n != 2 {
-		t.Error(n)
+	count := 0
+	work := Of(func(text string) int { count++; return len(text) })
+	first, again := work("abc"), work("abc")
+	if first != 3 || again != 3 || work("") != 0 || count != 2 {
+		t.Error(count)
 	}
 	for i := range most + 10 {
-		f(strconv.Itoa(i))
+		work(strconv.Itoa(i))
 	}
-	if f("abc") != 3 {
+	if work("abc") != 3 {
 		t.Error("wrong after the memory was full")
 	}
-	g := Of(func(s string) string { return s + "!" })
-	var wg sync.WaitGroup
+	double := Of(func(text string) string { return text + "!" })
+	var group sync.WaitGroup
 	for range 8 {
-		wg.Go(func() {
+		group.Go(func() {
 			for i := range 1000 {
-				if k := strconv.Itoa(i); g(k) != k+"!" {
-					t.Error(k)
+				if key := strconv.Itoa(i); double(key) != key+"!" {
+					t.Error(key)
 				}
 			}
 		})
 	}
-	wg.Wait()
+	group.Wait()
 }

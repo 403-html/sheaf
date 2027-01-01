@@ -25,60 +25,61 @@ func TestUpgrade(t *testing.T) {
 	}
 	db.Close()
 	for i := range 2 {
-		s, err := Open(path)
+		storage, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		acc, e1 := s.Accounts()
-		ms, e2 := s.Messages(Inbox)
-		if e1 != nil || e2 != nil || len(acc) != 1 || len(ms) != i || acc[0].SMTPPort != 465 {
-			t.Fatal(acc, ms, e1, e2)
+		acc, accErr := storage.Accounts()
+		msgs, msgsErr := storage.Messages(Inbox)
+		if accErr != nil || msgsErr != nil || len(acc) != 1 || len(msgs) != i || acc[0].SMTPPort != 465 {
+			t.Fatal(acc, msgs, accErr, msgsErr)
 		}
 		// The first open drops the old copy of the mails. The next one keeps it.
-		if err := s.AddMessages(Inbox, 1, []*classify.Msg{{UID: 1}}); err != nil {
+		if err := storage.AddMessages(Inbox, 1, []*classify.Msg{{UID: 1}}); err != nil {
 			t.Fatal(err)
 		}
-		s.Close()
+		storage.Close()
 	}
 }
 
 // A removed account leaves no readable data in the files.
 func TestRemoveAccountLeavesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.db")
-	s, err := Open(path)
+	storage, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer storage.Close()
 	const mark = "zzsecretzz"
-	for _, q := range []string{
+	for _, query := range []string{
 		`INSERT INTO accounts(id,name,kind,host,port,security,username) VALUES(1,'a','work','h',1,'tls','zzsecretzz'),(2,'b','private','h',1,'tls','other')`,
 		`INSERT INTO marks VALUES('work','zzsecretzz','automated',''),('private','stays','automated','')`,
 		`INSERT INTO unsubs VALUES('work','zzsecretzz',1)`,
+		`INSERT INTO unsaved(account_id,raw) VALUES(1,CAST('zzsecretzz' AS BLOB))`,
 		`INSERT INTO rules(account_id,sender,pattern,action,at) VALUES(1,'zzsecretzz','p','keep',1),(0,'shared','p','keep',1)`,
 		`INSERT INTO builtins VALUES('HR','{"off":true}')`,
 	} {
-		if _, err := s.db.Exec(q); err != nil {
+		if _, err := storage.db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
 	}
 	count := func(want int) {
 		t.Helper()
-		var n int
-		if err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM marks)+(SELECT COUNT(*) FROM rules)+(SELECT COUNT(*) FROM builtins)+(SELECT COUNT(*) FROM unsubs)`).Scan(&n); err != nil || n != want {
-			t.Fatal(n, err)
+		var oneCount int
+		if err := storage.db.QueryRow(`SELECT (SELECT COUNT(*) FROM marks)+(SELECT COUNT(*) FROM rules)+(SELECT COUNT(*) FROM builtins)+(SELECT COUNT(*) FROM unsubs)`).Scan(&oneCount); err != nil || oneCount != want {
+			t.Fatal(oneCount, err)
 		}
 	}
-	if err := s.RemoveAccount(1); err != nil {
+	if err := storage.RemoveAccount(1); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{path, path + "-wal"} {
-		if b, _ := os.ReadFile(f); bytes.Contains(b, []byte(mark)) {
-			t.Error("still readable in", f)
+	for _, folder := range []string{path, path + "-wal"} {
+		if data, _ := os.ReadFile(folder); bytes.Contains(data, []byte(mark)) {
+			t.Error("still readable in", folder)
 		}
 	}
 	count(3)
-	if err := s.RemoveAccount(2); err != nil {
+	if err := storage.RemoveAccount(2); err != nil {
 		t.Fatal(err)
 	}
 	count(0)
@@ -102,15 +103,15 @@ func TestUpgradeKeepsUndoLog(t *testing.T) {
 	}
 	db.Close()
 	for range 2 {
-		s, err := Open(path)
+		storage, err := Open(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ms, e1 := s.Messages(Inbox)
-		_, mv, e2 := s.BatchMoves(7)
-		if e1 != nil || e2 != nil || len(ms) != 1 || ms[0].ID != 41 || len(mv) != 1 || mv[0] != (Move{9, "mid", "", 5, "Archive", 2, 6, "done"}) {
-			t.Fatal(ms, mv, e1, e2)
+		msgs, msgsErr := storage.Messages(Inbox)
+		_, moves, oneErr := storage.BatchMoves(7)
+		if msgsErr != nil || oneErr != nil || len(msgs) != 1 || msgs[0].ID != 41 || len(moves) != 1 || moves[0] != (Move{9, "mid", "", 5, "Archive", 2, 6, "done"}) {
+			t.Fatal(msgs, moves, msgsErr, oneErr)
 		}
-		s.Close()
+		storage.Close()
 	}
 }

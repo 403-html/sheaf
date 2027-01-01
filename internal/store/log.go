@@ -19,13 +19,13 @@ func (s *Store) LogSize() (map[int64]int64, error) {
 		return nil, err
 	}
 	type row struct{ acct, n int64 }
-	rows, err := query(s, func(r *sql.Rows, v *row) error { return r.Scan(&v.acct, &v.n) }, `SELECT account_id,COUNT(*) FROM moves GROUP BY account_id`)
-	for _, r := range rows {
-		all += r.n
+	rows, err := query(s, func(cursor *sql.Rows, record *row) error { return cursor.Scan(&record.acct, &record.n) }, `SELECT account_id,COUNT(*) FROM moves GROUP BY account_id`)
+	for _, record := range rows {
+		all += record.n
 	}
 	out := map[int64]int64{}
-	for _, r := range rows {
-		out[r.acct] = bytes * r.n / all
+	for _, record := range rows {
+		out[record.acct] = bytes * record.n / all
 	}
 	return out, err
 }
@@ -47,13 +47,13 @@ func (s *Store) CleanLog(acct, until int64) (LogInfo, error) {
 	if err != nil {
 		return i, err
 	}
-	err = s.tx(func(t *sql.Tx) error {
-		for _, q := range []string{
+	err = s.tx(func(tx *sql.Tx) error {
+		for _, query := range []string{
 			`INSERT OR IGNORE INTO stays SELECT account_id,message_id FROM moves WHERE state='undone' AND message_id<>'' AND batch_id IN ` + oldLog,
 			`DELETE FROM moves WHERE batch_id IN ` + oldLog,
 			`DELETE FROM batches WHERE id IN ` + oldLog,
 		} {
-			if _, err := t.Exec(q, acct, until); err != nil {
+			if _, err := tx.Exec(query, acct, until); err != nil {
 				return err
 			}
 		}
@@ -66,10 +66,10 @@ func (s *Store) CleanLog(acct, until int64) (LogInfo, error) {
 	if err != nil {
 		return i, err
 	}
-	err = s.tx(func(t *sql.Tx) error {
-		for k, u := range before {
-			if n := u.Count - after[k].Count; n > 0 {
-				if _, err := t.Exec(`INSERT INTO uses VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET at=MAX(at,excluded.at), count=count+excluded.count`, k, u.At, n); err != nil {
+	err = s.tx(func(tx *sql.Tx) error {
+		for key, size := range before {
+			if number := size.Count - after[key].Count; number > 0 {
+				if _, err := tx.Exec(`INSERT INTO uses VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET at=MAX(at,excluded.at), count=count+excluded.count`, key, size.At, number); err != nil {
 					return err
 				}
 			}
@@ -77,7 +77,7 @@ func (s *Store) CleanLog(acct, until int64) (LogInfo, error) {
 		return nil
 	})
 	if err == nil {
-		s.db.Exec(`VACUUM`) // gives the space back; without it the space is only reused
+		_, _ = s.db.Exec(`VACUUM`) // gives the space back; without it the space is only reused
 	}
 	return i, err
 }

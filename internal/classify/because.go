@@ -9,41 +9,45 @@ import (
 	"github.com/403-html/sheaf/internal/pattern"
 )
 
+const (
+	maxBecause = 40
+)
+
 // codes are secret, and they say nothing about the reason.
 var codes = regexp.MustCompile(`\d{4,}`)
 
 // Because returns what made a mail protected: a word of the subject, or a part
 // of the address.
-func (p Policy) Because(m *Msg) string { return p.because(p.Protected(m), m) }
+func (p Policy) Because(msg *Msg) string { return p.because(p.Protected(msg), msg) }
 
 // BecauseLocked is the same for Locked.
-func (p Policy) BecauseLocked(m *Msg) string { return p.because(p.Locked(m), m) }
+func (p Policy) BecauseLocked(msg *Msg) string { return p.because(p.Locked(msg), msg) }
 
-func (p Policy) because(why string, m *Msg) string {
-	if (IsOwn(why) || why != "" && m.Group == why) && !hits(p[why].Also, m) {
+func (p Policy) because(why string, msg *Msg) string {
+	if (IsOwn(why) || why != "" && msg.Group == why) && !hits(p[why].Also, msg) {
 		return "It was in this folder"
 	}
 	if IsOwn(why) {
 		return "On your list"
 	}
-	for _, r := range protected {
-		if r.reason == why {
-			if hits(p[why].Also, m) {
+	for _, rule := range protected {
+		if rule.reason == why {
+			if hits(p[why].Also, msg) {
 				return "On your list"
 			}
-			return r.found(m)
+			return rule.found(msg)
 		}
 	}
 	return ""
 }
 
-func (r *rule) found(m *Msg) string {
-	subj := pattern.Clean(m.Subject)
-	local, host, _ := strings.Cut(strings.ToLower(m.Sender()), "@")
-	if w := wholeWord(r.subject, subj); w != "" {
-		return w
+func (r *rule) found(msg *Msg) string {
+	subj := pattern.Clean(msg.Subject)
+	local, host, _ := strings.Cut(strings.ToLower(msg.Sender()), "@")
+	if word := wholeWord(r.subject, subj); word != "" {
+		return word
 	}
-	if r.domain != nil && (r.domain.MatchString(Domain(m.Sender())) || r.domain.MatchString(host)) {
+	if r.domain != nil && (r.domain.MatchString(Domain(msg.Sender())) || r.domain.MatchString(host)) {
 		return host
 	}
 	if r.local != nil && r.local.MatchString(local) {
@@ -53,32 +57,32 @@ func (r *rule) found(m *Msg) string {
 }
 
 // wholeWord widens a match to full words: "rekrutacj" becomes "rekrutacja".
-func wholeWord(re *regexp.Regexp, s string) string {
-	if re == nil {
+func wholeWord(expr *regexp.Regexp, text string) string {
+	if expr == nil {
 		return ""
 	}
-	at := re.FindStringIndex(s)
-	if at == nil {
+	found := expr.FindStringIndex(text)
+	if found == nil {
 		return ""
 	}
-	in := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
-	from := at[0]
+	inWord := func(char rune) bool { return unicode.IsLetter(char) || unicode.IsDigit(char) }
+	from := found[0]
 	for from > 0 {
-		r, n := utf8.DecodeLastRuneInString(s[:from])
-		if !in(r) {
+		char, size := utf8.DecodeLastRuneInString(text[:from])
+		if !inWord(char) {
 			break
 		}
-		from -= n
+		from -= size
 	}
-	to := at[1]
-	if i := strings.IndexFunc(s[to:], func(r rune) bool { return !in(r) }); i >= 0 {
+	to := found[1]
+	if i := strings.IndexFunc(text[to:], func(char rune) bool { return !inWord(char) }); i >= 0 {
 		to += i
 	} else {
-		to = len(s)
+		to = len(text)
 	}
-	w := []rune(strings.Join(strings.Fields(codes.ReplaceAllString(s[from:to], "")), " "))
-	if len(w) > 40 {
-		return string(w[:39]) + "…"
+	chars := []rune(strings.Join(strings.Fields(codes.ReplaceAllString(text[from:to], "")), " "))
+	if len(chars) > maxBecause {
+		return string(chars[:maxBecause-1]) + "…"
 	}
-	return strings.Trim(string(w), " :.-")
+	return strings.Trim(string(chars), " :.-")
 }

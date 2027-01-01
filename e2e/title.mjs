@@ -1,41 +1,40 @@
 // The window gets the number of new mails while the user looks at another window.
 import { chromium } from "playwright";
-const [, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  p = await b.newPage();
-p.setDefaultTimeout(8000);
-const ok = (n, v, x = "") => {
-  console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
-  if (!v) process.exitCode = 1;
+const [, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage();
+page.setDefaultTimeout(8000);
+const ok = (name, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", name, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-let more = 0,
-  focus = true;
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+let more = 0;
 const told = [];
-p.on("request", (r) => {
-  if (r.url().endsWith("/window/news")) told.push(r.postDataJSON().N);
+page.on("request", (request) => {
+  if (request.url().endsWith("/window/news")) told.push(request.postDataJSON().N);
 });
-await p.addInitScript(() => {
+await page.addInitScript(() => {
   window.looking = true;
   document.hasFocus = () => window.looking;
 });
-await p.route("**/api/state", async (r) => {
-  const res = await r.fetch(),
-    s = await res.json(),
-    put = (g, n) => {
-      const row = s.rows.find((x) => x.group === g);
-      s.fresh[row.key] = { 1: n };
-    };
-  s.fresh = {};
+await page.route("**/api/state", async (route) => {
+  const res = await route.fetch();
+  const text = await res.json();
+  const put = (group, name) => {
+    const row = text.rows.find((one) => one.group === group);
+    text.fresh[row.key] = { 1: name };
+  };
+  text.fresh = {};
   if (more) {
     put(3, more);
     put(7, 50);
     put(1, 9);
   }
-  await r.fulfill({ json: s });
+  await route.fulfill({ json: text });
 });
 const again = () =>
-  p
+  page
     .evaluate(() =>
       fetch("/api/pref", {
         method: "POST",
@@ -43,19 +42,19 @@ const again = () =>
         body: '{"Name":"details","Value":"1"}',
       }),
     )
-    .then(() => p.locator("#status").click())
-    .then(() => p.waitForTimeout(2500));
-await p.goto(url + "&window");
-await p.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
-await p.waitForTimeout(500);
-await p.locator("#hint button").first().click();
-await p.evaluate(() => {
+    .then(() => page.locator("#status").click())
+    .then(() => page.waitForTimeout(2500));
+await page.goto(url + "&window");
+await page.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
+await page.waitForTimeout(500);
+await page.locator("#hint button").first().click();
+await page.evaluate(() => {
   location.hash = "inbox";
 });
 more = 2;
 await again();
 ok("nothing while the user looks", !told.length, told.join());
-await p.evaluate(() => {
+await page.evaluate(() => {
   window.looking = false;
 });
 more = 5;
@@ -64,11 +63,11 @@ ok("counts new mail, without spam and suspicious", told.join() === "3", told.joi
 more = 6;
 await again();
 ok("adds up", told.join() === "3,4", told.join());
-await p.evaluate(() => {
+await page.evaluate(() => {
   window.looking = true;
   dispatchEvent(new Event("focus"));
 });
-await p.waitForTimeout(300);
+await page.waitForTimeout(300);
 ok("a look clears it", told.join() === "3,4,0", told.join());
-await p.unrouteAll({ behavior: "ignoreErrors" });
-await b.close();
+await page.unrouteAll({ behavior: "ignoreErrors" });
+await browser.close();

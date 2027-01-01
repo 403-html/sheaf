@@ -1,39 +1,41 @@
 // The button for a new version, and the switch. The answers are made up, because a demo has no updates.
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-p.setDefaultTimeout(8000);
-const ok = (n, v, x = "") => {
-  console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.setDefaultTimeout(8000);
+const ok = (oneName, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", oneName, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-let u = { now: "0.1.0", version: "", step: "", byHand: false },
-  bad = false;
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+let address = { now: "0.1.0", version: "", step: "", byHand: false };
+let bad = false;
+let hold = null; // the answer with the state waits for this
 const asked = [];
-await p.route("**/api/state", async (r) => {
-  const s = await (await r.fetch()).json();
-  if (s.window) s.window.update = u;
-  await r.fulfill({ json: s });
+await page.route("**/api/state", async (route) => {
+  const state = await (await route.fetch()).json();
+  if (state.window) state.window.update = address;
+  await hold;
+  await route.fulfill({ json: state });
 });
-await p.route("**/api/window/update", async (r) => {
-  const { Do } = r.request().postDataJSON();
-  asked.push(Do);
-  await new Promise((f) => setTimeout(f, 400));
-  if (bad) return r.fulfill({ status: 409, json: { error: "Cannot download the new version. Try again later" } });
-  if (Do === "get" && !u.byHand) u = { ...u, step: "ready" };
-  await r.fulfill({ json: u });
+await page.route("**/api/window/update", async (route) => {
+  const { Do: body } = route.request().postDataJSON();
+  asked.push(body);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  if (bad) return route.fulfill({ status: 409, json: { error: "Cannot download the new version. Try again later" } });
+  if (body === "get" && !address.byHand) address = { ...address, step: "ready" };
+  await route.fulfill({ json: address });
 });
-const btn = p.locator("#renewal"),
-  said = p.locator("#toast"),
-  again = async () => {
-    await p.reload();
-    await p.locator("#status:not(.on)").waitFor({ timeout: 25000 });
-  };
-await p.goto(url + "&window");
+const btn = page.locator("#renewal");
+const said = page.locator("#toast");
+const again = async () => {
+  await page.reload();
+  await page.locator("#status:not(.on)").waitFor({ timeout: 25000 });
+};
+await page.goto(url + "&window");
 await said.filter({ hasText: "new" }).waitFor({ timeout: 25000 });
-await p.evaluate(() =>
+await page.evaluate(() =>
   fetch("/api/pref", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -41,20 +43,20 @@ await p.evaluate(() =>
   }),
 );
 ok("no button without a new version", !(await btn.locator("*").count()));
-u = { ...u, version: "0.2.0", step: "new" };
+address = { ...address, version: "0.2.0", step: "new" };
 await again();
 ok(
   "switch off: only the button",
   (await btn.locator("button").getAttribute("aria-label")) === "Download Sheaf 0.2.0" && !asked.length,
   asked.join(),
 );
-const gap = await p.evaluate(
+const gap = await page.evaluate(
   () =>
     document.querySelector("#status").getBoundingClientRect().left -
     document.querySelector("#renewal").getBoundingClientRect().right,
 );
 ok("next to the status", gap >= 0 && gap < 20, gap);
-await p.screenshot({ path: S + "/o/update-new.png" });
+await page.screenshot({ path: folder + "/o/update-new.png" });
 bad = true;
 await btn.locator("button").click();
 await said.filter({ hasText: "Cannot download" }).waitFor();
@@ -65,33 +67,74 @@ await btn.locator("button").click();
 await btn.locator(".spin").waitFor();
 await said.filter({ hasText: "0.2.0 is ready" }).waitFor();
 ok("download after a click", asked.at(-1) === "get", asked.join());
-await p.screenshot({ path: S + "/o/update-ready.png" });
+await page.screenshot({ path: folder + "/o/update-ready.png" });
 await said.locator("button", { hasText: "Restart" }).click();
-await p.waitForTimeout(900);
+await page.waitForTimeout(900);
 ok("restart after a click", asked.at(-1) === "restart", asked.join());
-u = { ...u, step: "new" };
+
+// An open mail: the restart waits.
 await again();
-await p.evaluate(() => {
+await page.locator("#new button").first().click();
+const text = page.locator("#draft form.compose [name=text]");
+await text.fill("Not ready yet");
+const restarts = () => asked.filter((action) => action === "restart").length;
+const before = restarts();
+await btn.locator("button").click();
+await said.filter({ hasText: "when you close the mail" }).waitFor();
+await page.waitForTimeout(900);
+ok("no restart while I write", restarts() === before && (await text.inputValue()) === "Not ready yet");
+ok("the button says so", /close the mail/.test(await btn.locator("button").getAttribute("aria-label")));
+await btn.locator("button").click();
+await said.filter({ hasText: "No restart now" }).waitFor();
+await btn.locator("button").click();
+await said.filter({ hasText: "when you close the mail" }).waitFor();
+await text.fill("");
+await page.keyboard.press("Escape");
+await page.keyboard.press("Escape");
+await page.locator("#draft form.compose").waitFor({ state: "detached" });
+await page.waitForTimeout(1200);
+ok("one restart after the mail is closed", restarts() === before + 1, asked.join());
+
+address = { ...address, step: "new" };
+await again();
+await page.evaluate(() => {
   location.hash = "settings%2Flayout";
 });
-const sw = p.locator('#list [data-word="update"]');
-await sw.scrollIntoViewIfNeeded();
-await p.screenshot({ path: S + "/o/update-set.png" });
-const n = asked.length;
-await sw.click();
+const toggle = page.locator('#list [data-word="update"]');
+await toggle.scrollIntoViewIfNeeded();
+await page.screenshot({ path: folder + "/o/update-set.png" });
+const name = asked.length;
+await toggle.click();
 await said.filter({ hasText: "is ready" }).waitFor();
 ok(
   "switch on: downloads",
-  asked.length === n + 1 && asked.at(-1) === "get" && (await sw.getAttribute("aria-checked")) === "true",
+  asked.length === name + 1 && asked.at(-1) === "get" && (await toggle.getAttribute("aria-checked")) === "true",
+  `${name} ${asked.join()} ${await toggle.getAttribute("aria-checked")}`,
 );
-await p.reload();
-await p.waitForTimeout(1000);
-ok("the switch stays on", (await sw.getAttribute("aria-checked")) === "true");
-u = { now: "0.1.0", version: "0.2.0", step: "new", byHand: true };
+await page.reload();
+await page.waitForTimeout(1000);
+ok("the switch stays on", (await toggle.getAttribute("aria-checked")) === "true");
+
+// The state is on its way while the user clicks. The old answer must not win.
+let letGo;
+hold = new Promise((resolve) => (letGo = resolve));
+const load = page.evaluate(async () => {
+  const { loadState } = await import("./core/queue.js");
+  await loadState();
+  const { app } = await import("./core/state.js");
+  return app.state.prefs.update;
+});
+await page.waitForTimeout(300);
+await toggle.click();
+await page.waitForTimeout(300);
+letGo();
+hold = null;
+ok("a click wins over an older answer", (await load) === "", await load);
+address = { now: "0.1.0", version: "0.2.0", step: "new", byHand: true };
 await again();
 ok(
   "by hand: opens the page",
-  /download page/.test(await btn.locator("button").getAttribute("aria-label")) && (await sw.isDisabled()),
+  /download page/.test(await btn.locator("button").getAttribute("aria-label")) && (await toggle.isDisabled()),
 );
-await p.unrouteAll({ behavior: "ignoreErrors" });
-await b.close();
+await page.unrouteAll({ behavior: "ignoreErrors" });
+await browser.close();

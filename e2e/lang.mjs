@@ -1,52 +1,52 @@
 import { chromium } from "playwright";
 const [, , out, url] = process.argv;
-const b = await chromium.launch();
-const ctx = await b.newContext({ viewport: { width: 1300, height: 760 }, locale: "pl-PL" });
-const pg = await ctx.newPage();
-pg.setDefaultTimeout(20000);
-pg.on("pageerror", (e) => console.log("PAGEERROR", e.message));
-pg.on("console", (m) => m.type() === "error" && console.log("CONSOLE", m.text()));
-const shot = (n) => pg.screenshot({ path: `${out}/lang-${n}.png` }),
-  go = async (h) => {
-    await pg.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await pg.waitForTimeout(250);
-  };
-await pg.goto(url);
-await pg.locator("#toast", { hasText: /now(e|ych|a)\b/ }).waitFor();
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1300, height: 760 }, locale: "pl-PL" });
+const page = await ctx.newPage();
+page.setDefaultTimeout(20000);
+page.on("pageerror", (error) => console.log("PAGEERROR", error.message));
+page.on("console", (message) => message.type() === "error" && console.log("CONSOLE", message.text()));
+const shot = (name) => page.screenshot({ path: `${out}/lang-${name}.png` });
+const goTo = async (hash) => {
+  await page.evaluate((target) => {
+    location.hash = encodeURIComponent(target);
+  }, hash);
+  await page.waitForTimeout(250);
+};
+await page.goto(url);
+await page.locator("#toast", { hasText: /now(e|ych|a)\b/ }).waitFor();
 console.log(
   "auto pl:",
-  await pg.locator("#list h1").innerText(),
+  await page.locator("#list h1").innerText(),
   "|",
-  (await pg.locator("#toast").innerText()).trim(),
+  (await page.locator("#toast").innerText()).trim(),
   "|",
-  (await pg.locator("#hint").innerText()).replace(/\n/g, " "),
+  (await page.locator("#hint").innerText()).replace(/\n/g, " "),
 );
-await pg.locator("#hint button").click();
+await page.locator("#hint button").click();
 await shot("pl");
-const seen = new Set(),
-  eng = async () => {
-    for (const s of await pg.evaluate(() =>
-      [...document.querySelectorAll("#rail,#top,#list,#read")]
-        .flatMap((e) => [...e.querySelectorAll("*")])
-        .flatMap((e) => [
-          e.ariaLabel,
-          e.title,
-          e.placeholder,
-          e.dataset?.tip,
-          ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data),
-        ])
-        .filter(Boolean),
-    ))
-      if (
-        /\b(the|this|your|always|remove|mail|mails|from|sender|make|with|no|not|and|of|to|server|address|folder|search|save|name|type|security|user|undo|rule|open|read|sort|mark)\b/i.test(
-          s,
-        )
+const seen = new Set();
+const eng = async () => {
+  for (const text of await page.evaluate(() =>
+    [...document.querySelectorAll("#rail,#top,#list,#read")]
+      .flatMap((node) => [...node.querySelectorAll("*")])
+      .flatMap((node) => [
+        node.ariaLabel,
+        node.title,
+        node.placeholder,
+        node.dataset?.tip,
+        ...[...node.childNodes].filter((name) => name.nodeType === 3).map((name) => name.data),
+      ])
+      .filter(Boolean),
+  ))
+    if (
+      /\b(the|this|your|always|remove|mail|mails|from|sender|make|with|no|not|and|of|to|server|address|folder|search|save|name|type|security|user|undo|rule|open|read|sort|mark)\b/i.test(
+        text,
       )
-        seen.add(s);
-  };
-for (const h of [
+    )
+      seen.add(text);
+};
+for (const hash of [
   "g/3",
   "g/1",
   "g/2",
@@ -60,71 +60,73 @@ for (const h of [
   "settings/layout",
   "settings/language",
 ]) {
-  await go(h);
+  await goTo(hash);
   await eng();
-  if (["g/1", "rules", "settings/accounts", "settings/layout"].includes(h)) await shot(h.replace("/", ""));
+  if (["g/1", "rules", "settings/accounts", "settings/layout"].includes(hash)) await shot(hash.replace("/", ""));
 }
-await go("rules");
-for (const x of await pg.locator('[aria-label="Edytuj"]').all()) {
-  await x.click();
+await goTo("rules");
+for (const one of await page.locator('[aria-label="Edytuj"]').all()) {
+  await one.click();
   await eng();
 }
-await go("g/4");
-await pg.locator('[aria-label="Utwórz wzorzec"]').first().click();
-await pg.locator(".maker").waitFor();
+await goTo("g/4");
+await page.locator('[aria-label="Utwórz wzorzec"]').first().click();
+await page.locator(".maker").waitFor();
 await eng();
-await pg.locator('#read [aria-label="Zamknij"]').click();
-await go("g/1");
-await pg.locator(`[aria-label^="Bezpieczne"]`).first().click();
-console.log("menu:", (await pg.locator("#menu").innerText()).replace(/\n/g, ", "));
-await pg.keyboard.press("Escape");
-await go("inbox");
-await pg.locator(".row.mail").first().click();
-await pg.locator("#read .text, #read iframe").first().waitFor();
+await page.locator('#read [aria-label="Zamknij"]').click();
+await goTo("g/1");
+await page.locator(`[aria-label^="Bezpieczne"]`).first().click();
+console.log("menu:", (await page.locator("#menu").innerText()).replace(/\n/g, ", "));
+await page.keyboard.press("Escape");
+await goTo("inbox");
+await page.locator(".row.mail").first().click();
+await page.locator("#read .text, #read iframe").first().waitFor();
 await eng();
 await shot("mail");
-console.log("maybe English:", [...seen].filter((s) => !/@|\[|#\d|CI|acme/i.test(s)).slice(0, 25));
-await go("settings/layout");
-await pg.locator('[data-value="light"]').click();
-await pg.waitForTimeout(150);
+console.log("maybe English:", [...seen].filter((text) => !/@|\[|#\d|CI|acme/i.test(text)).slice(0, 25));
+await goTo("settings/layout");
+await page.locator('[data-value="light"]').click();
+await page.waitForTimeout(150);
 await shot("light-layout");
-await go("g/3");
+await goTo("g/3");
 await shot("light");
-await go("inbox");
-await pg.locator(".row.mail").first().click();
-await pg.waitForTimeout(400);
+await goTo("inbox");
+await page.locator(".row.mail").first().click();
+await page.waitForTimeout(400);
 await shot("light-mail");
-await go("settings/layout");
-await pg.locator('[data-value="compact"]').click();
-await pg.locator('[data-value="large"]').click();
-await pg.locator('[data-value="full"]').click();
-await pg.locator(".option .select").click();
-await pg.getByRole("option", { name: "Nieprzeczytane" }).click();
-await go("g/3");
+await goTo("settings/layout");
+await page.locator('[data-value="compact"]').click();
+await page.locator('[data-value="large"]').click();
+await page.locator('[data-value="full"]').click();
+await page.locator(".option .select").click();
+await page.getByRole("option", { name: "Nieprzeczytane" }).click();
+await goTo("g/3");
 await shot("big");
-console.log("no labels:", (await pg.locator("#side .dot").count()) === 0);
-await go("inbox");
-await pg.locator(".row.mail").first().click();
-await pg.waitForTimeout(300);
-console.log("full reader, list hidden:", !(await pg.locator("#list").isVisible()));
-await pg.locator('#read [aria-label="Zamknij"]').click();
-await go("settings/language");
-await pg.locator('[data-value="en"]').click();
-await pg.waitForTimeout(200);
-console.log("en:", await pg.locator("#list h1").innerText(), "|", await pg.locator("html").getAttribute("lang"));
+console.log("no labels:", (await page.locator("#side .dot").count()) === 0);
+await goTo("inbox");
+await page.locator(".row.mail").first().click();
+await page.waitForTimeout(300);
+console.log("full reader, list hidden:", !(await page.locator("#list").isVisible()));
+await page.locator('#read [aria-label="Zamknij"]').click();
+await goTo("settings/language");
+await page.locator('[data-value="en"]').click();
+await page.waitForTimeout(200);
+console.log("en:", await page.locator("#list h1").innerText(), "|", await page.locator("html").getAttribute("lang"));
 await shot("lang");
-const p2 = await (await b.newContext({ locale: "pl-PL", viewport: { width: 390, height: 760 } })).newPage();
-await p2.goto(url);
-await p2.locator(".row").first().waitFor();
+const otherPage = await (
+  await browser.newContext({ locale: "pl-PL", viewport: { width: 390, height: 760 } })
+).newPage();
+await otherPage.goto(url);
+await otherPage.locator(".row").first().waitFor();
 console.log(
   "new browser keeps:",
-  await p2.locator("#list h1").innerText(),
-  JSON.stringify(await p2.evaluate(() => ({ ...document.documentElement.dataset }))),
+  await otherPage.locator("#list h1").innerText(),
+  JSON.stringify(await otherPage.evaluate(() => ({ ...document.documentElement.dataset }))),
 );
-await p2.evaluate(() => {
+await otherPage.evaluate(() => {
   location.hash = "settings%2Flayout";
 });
-await p2.waitForTimeout(250);
-await p2.screenshot({ path: out + "/lang-phone.png" });
-console.log("phone overflow:", await p2.evaluate(() => document.documentElement.scrollWidth > innerWidth));
-await b.close();
+await otherPage.waitForTimeout(250);
+await otherPage.screenshot({ path: out + "/lang-phone.png" });
+console.log("phone overflow:", await otherPage.evaluate(() => document.documentElement.scrollWidth > innerWidth));
+await browser.close();

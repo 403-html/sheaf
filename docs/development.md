@@ -18,6 +18,10 @@ e2e/run basics find                     # only these page tests
 
 Before the first page test: `cd e2e && npm install && npx playwright install chromium`.
 
+## Code rules
+
+`node tools/lint.mjs` checks names, size, complexity, magic numbers and the direction between the packages, with golangci-lint and ESLint. It gets golangci-lint by itself, into `build/tools`.
+
 ## Downloads
 
 `tools/package linux`, `windows` or `mac` makes the files in `dist/`. `windows` needs [NSIS](https://nsis.sourceforge.io), and `mac` needs a Mac. `tools/try-setup` tests the installer, only on GitHub. On GitHub, the "build" workflow makes all of them, starts the programs for Linux, Windows and macOS with made-up mail, and keeps a picture of each window for 3 days.
@@ -36,21 +40,69 @@ A release has the file `update.txt`: a list of its files with checksums, signed 
 
 ## Where to look
 
-| Folder                          | Content                                                                                       |
-| ------------------------------- | --------------------------------------------------------------------------------------------- |
-| `internal/pattern`              | Subject patterns and grouping                                                                 |
-| `internal/classify`             | Suspicious, protected, automated                                                              |
-| `internal/mailbox`              | IMAP connector                                                                                |
-| `internal/store`                | SQLite: headers, rules, undo log                                                              |
-| `internal/app`                  | Scan, decisions, undo                                                                         |
-| `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/ui.js`, and `/design.html` in the app |
-| `internal/update`, `updates.go` | New versions: signature, check, download                                                      |
-| `internal/demo`                 | Made-up mail on a local IMAP server                                                           |
-| `window.go`                     | The window, the tray icon and the start with the computer                                     |
-| `desktop`                       | Icon, menu entry and file type for Linux                                                      |
-| `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                          |
+| Folder                          | Content                                                                                            |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `internal/pattern`              | Subject patterns and grouping                                                                      |
+| `internal/classify`             | Suspicious, protected, automated                                                                   |
+| `internal/mailbox`              | IMAP connector                                                                                     |
+| `internal/store`                | SQLite: headers, rules, undo log                                                                   |
+| `internal/discover`             | Mail servers of an address, and safe requests to public servers                                    |
+| `internal/groups`               | Which mail is in which row and group                                                               |
+| `internal/core`                 | What all features share: connections, lists, moves, the lock                                       |
+| `internal/moves`                | Archive, delete, spam, undo                                                                        |
+| `internal/rules`                | Rules, built-in groups, sweeps                                                                     |
+| `internal/compose`              | Write, send, drafts, unsubscribe                                                                   |
+| `internal/search`               | Lists, folders, search, conversations                                                              |
+| `internal/shelves`              | Groups as folders at the provider                                                                  |
+| `internal/sites`                | Lists of dangerous websites                                                                        |
+| `internal/news`                 | New mail, and what is new since the last visit                                                     |
+| `internal/app`                  | Connects the features: scan, state, accounts                                                       |
+| `internal/web`                  | Local page. Design system: `static/tokens.css`, `static/base/ui.js`, and `/design.html` in the app |
+| `internal/update`, `updates.go` | New versions: signature, check, download                                                           |
+| `internal/demo`                 | Made-up mail on a local IMAP server                                                                |
+| `window.go`                     | The window, the tray icon and the start with the computer                                          |
+| `desktop`                       | Icon, menu entry and file type for Linux                                                           |
+| `e2e`                           | Page tests. `e2e/pictures/make.mjs` makes the pictures of these docs                               |
 
 After a change in `go.mod`, run `tools/licenses`. It collects the licenses of the libraries again.
+
+## The engine
+
+Each package uses only the packages below it. `.golangci.yml` checks this.
+
+```text
+web          answers the calls of the page
+   |
+app          connects the features, and does what needs more than one of them
+   |
+moves  rules  compose  search  shelves  sites  news        one package for each feature
+   |
+core         connections, lists, moves, the lock
+   |
+groups       rows and groups, without a server or a database
+   |
+classify  pattern  store  mailbox  discover  memo          the base
+```
+
+A feature does not import another feature. It is a type that holds the shared `*core.Core`, for example `rules.Rules`. `app.App` holds all of them, so `App` has all their methods.
+
+One task at a time changes mail: it calls `Begin`. A method with `Step` in its name runs inside of such a task.
+
+## The page
+
+The code of the page is in `internal/web/static`. Each folder uses only the folders below it.
+
+```text
+main.js      starts the page and connects the parts
+   |
+list  reader  compose  rules  settings  search  frame      one folder for each feature
+   |
+core         state, queue, groups, calls to the server
+   |
+base         texts, formats, and the parts of the design system
+```
+
+A feature does not import another feature. It asks through `page` in `core/state.js`, for example `page.open(id)`, and `main.js` fills that object. What all parts know is in `app`, in the same file.
 
 ## Languages
 

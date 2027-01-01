@@ -16,9 +16,9 @@ func afterUpdate(program string) {
 	for range 10 {
 		left := false
 		files, _ := os.ReadDir(filepath.Dir(program))
-		for _, f := range files {
-			if strings.HasPrefix(f.Name(), filepath.Base(program)+".old.") {
-				left = os.Remove(filepath.Join(filepath.Dir(program), f.Name())) != nil || left
+		for _, file := range files {
+			if strings.HasPrefix(file.Name(), filepath.Base(program)+".old.") {
+				left = os.Remove(filepath.Join(filepath.Dir(program), file.Name())) != nil || left
 			}
 		}
 		if !left {
@@ -30,12 +30,12 @@ func afterUpdate(program string) {
 
 // fixProgramList writes the version after an update. Only the installer makes this entry.
 func fixProgramList(version string) {
-	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Sheaf`, registry.QUERY_VALUE|registry.SET_VALUE)
+	entry, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\Sheaf`, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return
 	}
-	defer k.Close()
-	if old, _, err := k.GetStringValue("DisplayVersion"); err == nil && old != version {
-		_ = k.SetStringValue("DisplayVersion", version)
+	defer entry.Close()
+	if old, _, err := entry.GetStringValue("DisplayVersion"); err == nil && old != version {
+		_ = entry.SetStringValue("DisplayVersion", version)
 	}
 }

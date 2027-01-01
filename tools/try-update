@@ -7,7 +7,12 @@ temp=$(mktemp -d) port=8497 bad=0
 trap 'kill $web $old 2> /dev/null; [ "$system" != windows ] || taskkill //F //IM Sheaf.exe > /dev/null 2>&1; rm -rf "$temp" dist/sheaf-0.0.[12]-* dist/update.txt' EXIT
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
 python=$(command -v python3 || command -v python)
-UPDATE_KEY=$(go run ./tools/sign key 2> "$temp/public") PUBLIC=$(sed 's/^Public key: //' "$temp/public") SOME=1
+# Git Bash on Windows changes a value that starts with a slash, because it looks like a path.
+until [[ $PUBLIC == [!/]* && $UPDATE_KEY == [!/]* ]]; do
+  UPDATE_KEY=$(go run ./tools/sign key 2> "$temp/public") || exit 1
+  PUBLIC=$(sed -n 's/^Public key: //p' "$temp/public")
+done
+SOME=1
 export UPDATE_KEY PUBLIC SOME
 export FLAGS="-X main.updateHome=http://127.0.0.1:$port -X main.updatePubKey=$PUBLIC"
 case $(uname) in Darwin) system=mac ;; Linux) system=linux ;; *) system=windows ;; esac

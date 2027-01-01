@@ -1,72 +1,72 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1400, height: 800 } });
-p.setDefaultTimeout(20000);
-const ok = (n, v) => {
-  console.log(v ? "ok  " : "FAIL", n);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+page.setDefaultTimeout(20000);
+const ok = (name, passed) => {
+  console.log(passed ? "ok  " : "FAIL", name);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-p.on("dialog", (d) => d.accept());
-const corner = async (n, name, pane = "#read") => {
-  const x = p
-      .locator(pane + " .bar")
-      .first()
-      .getByRole("button", { name, exact: true }),
-    v = await x.evaluate((e, pane) => {
-      const a = e.getBoundingClientRect(),
-        r = document.querySelector(pane).getBoundingClientRect(),
-        all = [...e.closest(".bar").querySelectorAll("button")];
-      window.why = [
-        all.at(-1) === e,
-        r.right - a.right,
-        a.top - r.top,
-        all
-          .filter((q) => q.getBoundingClientRect().right > r.right)
-          .map((q) => q.ariaLabel + q.getBoundingClientRect().right),
-        r.right,
-        document.querySelector(pane).scrollWidth,
-      ];
-      return (
-        all.at(-1) === e &&
-        r.right - a.right < 24 &&
-        a.top - r.top < 24 &&
-        all.every((q) => q.getBoundingClientRect().right <= r.right)
-      );
-    }, pane);
-  ok(n, v);
-  if (!v) console.log(JSON.stringify(await p.evaluate(() => window.why)));
-  await p.screenshot({ path: `${S}/cl-${n}.png` });
-  await x.click();
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+page.on("dialog", (dialog) => dialog.accept());
+const corner = async (oneName, name, pane = "#read") => {
+  const part = page
+    .locator(pane + " .bar")
+    .first()
+    .getByRole("button", { name, exact: true });
+  const rect = await part.evaluate((node, selector) => {
+    const oneRect = node.getBoundingClientRect();
+    const otherRect = document.querySelector(selector).getBoundingClientRect();
+    const all = [...node.closest(".bar").querySelectorAll("button")];
+    window.why = [
+      all.at(-1) === node,
+      otherRect.right - oneRect.right,
+      oneRect.top - otherRect.top,
+      all
+        .filter((query) => query.getBoundingClientRect().right > otherRect.right)
+        .map((query) => query.ariaLabel + query.getBoundingClientRect().right),
+      otherRect.right,
+      document.querySelector(selector).scrollWidth,
+    ];
+    return (
+      all.at(-1) === node &&
+      otherRect.right - oneRect.right < 24 &&
+      oneRect.top - otherRect.top < 24 &&
+      all.every((query) => query.getBoundingClientRect().right <= otherRect.right)
+    );
+  }, pane);
+  ok(oneName, rect);
+  if (!rect) console.log(JSON.stringify(await page.evaluate(() => window.why)));
+  await page.screenshot({ path: `${folder}/cl-${oneName}.png` });
+  await part.click();
 };
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.locator("#hint button").click();
-for (const w of [1400, 420]) {
-  await p.setViewportSize({ width: w, height: 800 });
-  await p.locator("#new button").first().click();
-  await p.locator("form.compose").waitFor();
-  await corner("write" + w, "Close", "#draft");
-  for (const g of [6, 3]) {
-    await p.evaluate((g) => {
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
+for (const word of [1400, 420]) {
+  await page.setViewportSize({ width: word, height: 800 });
+  await page.locator("#new button").first().click();
+  await page.locator("form.compose").waitFor();
+  await corner("write" + word, "Close", "#draft");
+  for (const group of [6, 3]) {
+    await page.evaluate((value) => {
       location.hash = "x";
-      location.hash = "g%2F" + g;
-    }, g);
-    await p.locator(".row.group").first().click();
-    await p.locator(".row.mail").first().click();
-    await p.locator('#read[data-stamp*=",html,"], #read[data-stamp*=",text,"]').waitFor();
-    await corner(`mail${g}-${w}`, "Close");
-    ok("closed", !(await p.locator("#read").isVisible()));
+      location.hash = "g%2F" + value;
+    }, group);
+    await page.locator(".row.group").first().click();
+    await page.locator(".row.mail").first().click();
+    await page.locator('#read[data-stamp*=",html,"], #read[data-stamp*=",text,"]').waitFor();
+    await corner(`mail${group}-${word}`, "Close");
+    ok("closed", !(await page.locator("#read").isVisible()));
   }
-  await p.evaluate(() => {
+  await page.evaluate(() => {
     location.hash = "rules";
   });
-  await p
+  await page
     .getByRole("button", { name: /New rule/ })
     .first()
     .click();
-  await p.locator("#read .maker").waitFor();
-  await corner("rule" + w, "Close");
+  await page.locator("#read .maker").waitFor();
+  await corner("rule" + word, "Close");
 }
-await b.close();
+await browser.close();

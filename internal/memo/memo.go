@@ -6,23 +6,23 @@ import "sync"
 const most = 200_000 // entries, then the memory is free again
 
 // Of returns f with a memory. The result must depend only on the key.
-func Of[V any](f func(string) V) func(string) V {
-	var mu sync.RWMutex
+func Of[V any](work func(string) V) func(string) V {
+	var lock sync.RWMutex
 	known := map[string]V{}
 	return func(key string) V {
-		mu.RLock()
-		v, ok := known[key]
-		mu.RUnlock()
+		lock.RLock()
+		value, ok := known[key]
+		lock.RUnlock()
 		if ok {
-			return v
+			return value
 		}
-		v = f(key)
-		mu.Lock()
+		value = work(key)
+		lock.Lock()
 		if len(known) >= most {
 			clear(known)
 		}
-		known[key] = v
-		mu.Unlock()
-		return v
+		known[key] = value
+		lock.Unlock()
+		return value
 	}
 }

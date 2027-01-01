@@ -1,58 +1,58 @@
 import { chromium } from "playwright";
 const [, , out, url] = process.argv;
-const b = await chromium.launch();
-const pg = await b.newPage({ viewport: { width: 1300, height: 620 } });
-pg.setDefaultTimeout(6000);
-pg.on("pageerror", (e) => console.log("PAGEERROR", e.message));
-const nav = (s) => pg.locator("#side .nav", { hasText: s }).first().click();
-const see = async (w) => {
-  await pg.waitForTimeout(400);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1300, height: 620 } });
+page.setDefaultTimeout(6000);
+page.on("pageerror", (error) => console.log("PAGEERROR", error.message));
+const nav = (text) => page.locator("#side .nav", { hasText: text }).first().click();
+const see = async (word) => {
+  await page.waitForTimeout(400);
   console.log(
-    w,
+    word,
     "|",
-    (await pg.locator("#list .bar").innerText()).replace(/\s+/g, " "),
+    (await page.locator("#list .bar").innerText()).replace(/\s+/g, " "),
     "| groups",
-    await pg.locator(".row.group").count(),
+    await page.locator(".row.group").count(),
     "mails",
-    await pg.locator(".row.mail").count(),
+    await page.locator(".row.mail").count(),
   );
 };
-await pg.goto(url);
-await pg.locator("#toast", { hasText: "new" }).waitFor();
-await pg.locator("#hint button").click();
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
 await nav("Patterns");
-await pg.locator("#q").fill("github");
-await pg.keyboard.press("Enter");
+await page.locator("#q").fill("github");
+await page.keyboard.press("Enter");
 await see("patterns: github");
-await pg.screenshot({ path: out + "/seek1.png" });
-await pg.keyboard.press("Tab");
-await pg.locator('#list [data-value="mails"]').click();
+await page.screenshot({ path: out + "/seek1.png" });
+await page.keyboard.press("Tab");
+await page.locator('#list [data-value="mails"]').click();
 await see("mails");
-await pg.screenshot({ path: out + "/seek2.png" });
-await pg.locator('#list [data-value="groups"]').click();
+await page.screenshot({ path: out + "/seek2.png" });
+await page.locator('#list [data-value="groups"]').click();
 await see("groups");
-await pg.keyboard.press("j");
-await pg.waitForTimeout(150);
-console.log("j opens nothing:", await pg.locator("#read").isHidden());
-await pg.locator(".row.group").first().click();
+await page.keyboard.press("j");
+await page.waitForTimeout(150);
+console.log("j opens nothing:", await page.locator("#read").isHidden());
+await page.locator(".row.group").first().click();
 await see("open group");
-await pg.getByRole("button", { name: "Back" }).click();
+await page.getByRole("button", { name: "Back" }).click();
 await see("back");
-await pg.locator("#q").fill("zzzz");
-await pg.keyboard.press("Enter");
+await page.locator("#q").fill("zzzz");
+await page.keyboard.press("Enter");
 await see("nothing");
-await pg.locator("#q").fill("");
+await page.locator("#q").fill("");
 await see("cleared");
 await nav("Whole inbox");
-await pg.locator("#q").fill("jira");
-await pg.keyboard.press("Enter");
+await page.locator("#q").fill("jira");
+await page.keyboard.press("Enter");
 await see("inbox: jira");
-await pg.locator("#q").fill("");
+await page.locator("#q").fill("");
 await nav("Spam");
-await pg.locator("#q").fill("prize");
-await pg.keyboard.press("Enter");
+await page.locator("#q").fill("prize");
+await page.keyboard.press("Enter");
 await see("spam: prize");
-await pg.setViewportSize({ width: 390, height: 700 });
-await pg.waitForTimeout(200);
-console.log("phone overflow", await pg.evaluate(() => document.documentElement.scrollWidth > innerWidth));
-await b.close();
+await page.setViewportSize({ width: 390, height: 700 });
+await page.waitForTimeout(200);
+console.log("phone overflow", await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));
+await browser.close();

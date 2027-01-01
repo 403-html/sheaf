@@ -6,7 +6,7 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	for in, want := range map[string]string{
+	for text, want := range map[string]string{
 		"Re: Fwd: [acme/shop] Run failed: CI - feat/login (a1b2c3d)": "acme/shop run failed ci *",
 		"AW: Ihre Rechnung Nr. 4711 vom 12. März 2026":               "ihre rechnung nr * vom *",
 		"Report for 3 May 2026":                                      "report for *",
@@ -20,21 +20,21 @@ func TestParse(t *testing.T) {
 		"@anna invited you to r/a and/or tcp/ip":                     "* invited you to * and/or tcp/ip",
 		"":                                                           "",
 	} {
-		if got := strings.Join(Parse(in), " "); got != want {
-			t.Errorf("Parse(%q) = %q, want %q", in, got, want)
+		if got := strings.Join(Parse(text), " "); got != want {
+			t.Errorf("Parse(%q) = %q, want %q", text, got, want)
 		}
 	}
 }
 
 func TestSignalWordsNeverMerge(t *testing.T) {
-	for _, p := range [][2]string{
+	for _, pair := range [][2]string{
 		{"nightly build job has passed today", "nightly build job has failed today"},
 		{"your weekly team report is ready", "your urgent team report is ready"},
 		{"ihre neue nachricht ist jetzt da", "ihre neue rechnung ist jetzt da"},
 		{"masz nową wiadomość w swoim panelu", "masz nową fakturę w swoim panelu"},
 	} {
-		if m, ok := Merge(Parse(p[0]), Parse(p[1])); ok {
-			t.Errorf("merged %q into %q", p, m)
+		if match, ok := Merge(Parse(pair[0]), Parse(pair[1])); ok {
+			t.Errorf("merged %q into %q", pair, match)
 		}
 	}
 	tpl := strings.Fields("deploy of ? is done")
@@ -44,13 +44,13 @@ func TestSignalWordsNeverMerge(t *testing.T) {
 }
 
 func TestMergeLimit(t *testing.T) {
-	parse := func(s string) []string { return strings.Fields(s) }
-	a, ok := Merge(parse("status of web is green"), parse("status of api is green"))
-	if !ok || strings.Join(a, " ") != "status of ? is green" {
-		t.Fatal(a, ok)
+	parse := strings.Fields
+	first, ok := Merge(parse("status of web is green"), parse("status of api is green"))
+	if !ok || strings.Join(first, " ") != "status of ? is green" {
+		t.Fatal(first, ok)
 	}
 	// The limit counts all differences, so merges can not drift apart.
-	if _, ok := Merge(a, parse("status of api is blue")); ok {
+	if _, ok := Merge(first, parse("status of api is blue")); ok {
 		t.Error("two of five words differ")
 	}
 	if _, ok := Merge(parse("hello big world"), parse("hello small world")); ok {
@@ -59,10 +59,10 @@ func TestMergeLimit(t *testing.T) {
 }
 
 func TestSpamTag(t *testing.T) {
-	for s, want := range map[string]bool{"[SPAM] Offer": true, "Re: ***SPAM*** Offer": true, "{Spam?} Offer": true, "[Suspected Spam] Offer": true, "SPAM: Offer": true,
+	for text, want := range map[string]bool{"[SPAM] Offer": true, "Re: ***SPAM*** Offer": true, "{Spam?} Offer": true, "[Suspected Spam] Offer": true, "SPAM: Offer": true,
 		"Offer": false, "Your spam report": false, "[acme/spam-filter-service] Run failed": false} {
-		if SpamTag(s) != want {
-			t.Errorf("%q: want %v", s, want)
+		if SpamTag(text) != want {
+			t.Errorf("%q: want %v", text, want)
 		}
 	}
 	if Clean("Re: [SPAM] Offer") != "offer" {
@@ -71,7 +71,7 @@ func TestSpamTag(t *testing.T) {
 }
 
 func TestCovers(t *testing.T) {
-	for _, c := range []struct {
+	for _, test := range []struct {
 		broad, narrow string
 		want          bool
 	}{
@@ -83,14 +83,14 @@ func TestCovers(t *testing.T) {
 		{"report of ? is ready", "report of password is ready", false},
 		{"report * is ready", "report ? is ready", false},
 	} {
-		if got := Covers(strings.Fields(c.broad), strings.Fields(c.narrow)); got != c.want {
-			t.Errorf("%q covers %q: %v", c.broad, c.narrow, got)
+		if got := Covers(strings.Fields(test.broad), strings.Fields(test.narrow)); got != test.want {
+			t.Errorf("%q covers %q: %v", test.broad, test.narrow, got)
 		}
 	}
 }
 
 func TestHoles(t *testing.T) {
-	for _, c := range []struct {
+	for _, test := range []struct {
 		pat      string
 		subjects []string
 		kinds    string
@@ -111,20 +111,20 @@ func TestHoles(t *testing.T) {
 		{Others, []string{"Five games you love"}, "text", "five games you love"},
 		{"unknown *", nil, "value", ""},
 	} {
-		hs := Holes(strings.Fields(c.pat), c.subjects)
+		holes := Holes(strings.Fields(test.pat), test.subjects)
 		var kinds []string
-		for _, h := range hs {
-			kinds = append(kinds, h.Kind)
+		for _, hole := range holes {
+			kinds = append(kinds, hole.Kind)
 		}
-		if strings.Join(kinds, " ") != c.kinds {
-			t.Error(c.pat, kinds)
+		if strings.Join(kinds, " ") != test.kinds {
+			t.Error(test.pat, kinds)
 		}
-		if c.example != "" && (len(hs[0].Examples) == 0 || hs[0].Examples[0] != c.example) {
-			t.Error(c.pat, hs[0].Examples)
+		if test.example != "" && (len(holes[0].Examples) == 0 || holes[0].Examples[0] != test.example) {
+			t.Error(test.pat, holes[0].Examples)
 		}
-		for _, s := range c.subjects {
-			if !strings.Contains(c.pat, Rest) && len(Parse(s)) != len(strings.Fields(c.pat)) {
-				t.Error(s, Parse(s))
+		for _, text := range test.subjects {
+			if !strings.Contains(test.pat, Rest) && len(Parse(text)) != len(strings.Fields(test.pat)) {
+				t.Error(text, Parse(text))
 			}
 		}
 	}

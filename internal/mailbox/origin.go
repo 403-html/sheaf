@@ -31,33 +31,33 @@ var (
 	comment     = regexp.MustCompile(`\([^()]*\)`)
 )
 
-func originOf(h message.Header) Origin {
-	o := Origin{SignedBy: []string{}, Checks: []Check{}, MessageID: clean(h.Get("Message-Id"))}
-	path := clean(h.Get("Return-Path"))
-	if m := inBrackets.FindStringSubmatch(path); m != nil {
-		path = m[1]
+func originOf(header message.Header) Origin {
+	origin := Origin{SignedBy: []string{}, Checks: []Check{}, MessageID: clean(header.Get("Message-Id"))}
+	path := clean(header.Get("Return-Path"))
+	if match := inBrackets.FindStringSubmatch(path); match != nil {
+		path = match[1]
 	}
-	if _, d, ok := strings.Cut(path, "@"); ok {
-		o.SentBy = strings.ToLower(d)
+	if _, domain, ok := strings.Cut(path, "@"); ok {
+		origin.SentBy = strings.ToLower(domain)
 	}
-	for f := h.FieldsByKey("Dkim-Signature"); f.Next(); {
-		if m := signDomain.FindStringSubmatch(f.Value()); m != nil {
-			if d := strings.ToLower(clean(m[1])); !slices.Contains(o.SignedBy, d) && len(o.SignedBy) < 4 {
-				o.SignedBy = append(o.SignedBy, d)
+	for fields := header.FieldsByKey("Dkim-Signature"); fields.Next(); {
+		if match := signDomain.FindStringSubmatch(fields.Value()); match != nil {
+			if domain := strings.ToLower(clean(match[1])); !slices.Contains(origin.SignedBy, domain) && len(origin.SignedBy) < 4 {
+				origin.SignedBy = append(origin.SignedBy, domain)
 			}
 		}
 	}
-	o.List = clean(decode(h.Get("List-Id")))
+	origin.List = clean(decode(header.Get("List-Id")))
 	// Only the first header comes from the receiving server.
-	by, rest, _ := strings.Cut(comment.ReplaceAllString(h.Get("Authentication-Results"), " "), ";")
-	for _, m := range checkResult.FindAllStringSubmatch(rest, -1) {
-		c := Check{strings.ToUpper(m[1]), strings.ToLower(m[2])}
-		if !slices.ContainsFunc(o.Checks, func(x Check) bool { return x.Name == c.Name }) {
-			o.Checks = append(o.Checks, c)
+	server, rest, _ := strings.Cut(comment.ReplaceAllString(header.Get("Authentication-Results"), " "), ";")
+	for _, match := range checkResult.FindAllStringSubmatch(rest, -1) {
+		check := Check{strings.ToUpper(match[1]), strings.ToLower(match[2])}
+		if !slices.ContainsFunc(origin.Checks, func(known Check) bool { return known.Name == check.Name }) {
+			origin.Checks = append(origin.Checks, check)
 		}
 	}
-	if f := strings.Fields(clean(by)); len(f) > 0 && len(o.Checks) > 0 {
-		o.CheckedBy = f[0]
+	if names := strings.Fields(clean(server)); len(names) > 0 && len(origin.Checks) > 0 {
+		origin.CheckedBy = names[0]
 	}
-	return o
+	return origin
 }

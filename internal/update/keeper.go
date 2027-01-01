@@ -49,8 +49,8 @@ const (
 	failed = time.Hour
 )
 
-func NewKeeper(e Engine, now string, byHand bool, auto func() bool, tell func()) *Keeper {
-	return &Keeper{Engine: e, Auto: auto, Tell: tell, state: State{Now: now, ByHand: byHand}}
+func NewKeeper(engine Engine, now string, byHand bool, auto func() bool, tell func()) *Keeper {
+	return &Keeper{Engine: engine, Auto: auto, Tell: tell, state: State{Now: now, ByHand: byHand}}
 }
 
 func (k *Keeper) State() State {
@@ -62,8 +62,8 @@ func (k *Keeper) State() State {
 // step goes on only from one of the given steps.
 func (k *Keeper) step(to, version string, from ...string) bool {
 	k.mu.Lock()
-	for _, f := range from {
-		if k.state.Step == f {
+	for _, folder := range from {
+		if k.state.Step == folder {
 			k.state.Step = to
 			if version != "" {
 				k.state.Version = version
@@ -99,7 +99,7 @@ func (k *Keeper) Run(ctx context.Context) {
 
 // Look asks for a new version, and gets it if the switch is on.
 func (k *Keeper) Look(ctx context.Context) error {
-	if s := k.State().Step; s == Loading || s == Ready {
+	if text := k.State().Step; text == Loading || text == Ready {
 		return nil
 	}
 	rel, err := k.Engine.Check(ctx)
@@ -135,10 +135,10 @@ func ByHand(program string) bool {
 			program = program[:i+4]
 		}
 	}
-	f, err := os.CreateTemp(filepath.Dir(program), ".sheaf-try-*")
+	file, err := os.CreateTemp(filepath.Dir(program), ".sheaf-try-*")
 	if err != nil {
 		return true
 	}
-	f.Close()
-	return os.Remove(f.Name()) != nil
+	file.Close()
+	return os.Remove(file.Name()) != nil
 }

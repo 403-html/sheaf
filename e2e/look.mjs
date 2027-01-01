@@ -1,60 +1,60 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
-p.setDefaultTimeout(15000);
-p.on("pageerror", (e) => {
-  console.log("FAIL", e.message);
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.setDefaultTimeout(15000);
+page.on("pageerror", (error) => {
+  console.log("FAIL", error.message);
   process.exitCode = 1;
 });
-await p.goto(url);
-await p.waitForSelector("#list .row");
-await p.waitForTimeout(1500);
-await p
+await page.goto(url);
+await page.waitForSelector("#list .row");
+await page.waitForTimeout(1500);
+await page
   .getByText("OK", { exact: true })
   .click()
   .catch(() => {});
-const ok = (n, v) => {
-  console.log(v ? "ok  " : "FAIL", n);
-  if (!v) process.exitCode = 1;
+const ok = (name, passed) => {
+  console.log(passed ? "ok  " : "FAIL", name);
+  if (!passed) process.exitCode = 1;
 };
-const open = () => p.evaluate(() => document.querySelector(".folders-all")?.open ?? false);
+const open = () => page.evaluate(() => document.querySelector(".folders-all")?.open ?? false);
 ok("folders closed", !(await open()));
-await p.locator("#status", { hasText: "Checked" }).waitFor({ timeout: 15000 });
+await page.locator("#status", { hasText: "Checked" }).waitFor({ timeout: 15000 });
 ok("fresh time", true);
-await p.evaluate(() => {
+await page.evaluate(() => {
   location.hash = encodeURIComponent("settings/layout");
 });
-await p.click('#list [data-line="folders"]');
-await p.waitForSelector(".folders-all");
-await p.click(".folders-all > summary");
+await page.click('#list [data-line="folders"]');
+await page.waitForSelector(".folders-all");
+await page.click(".folders-all > summary");
 ok("folders open", await open());
-await p.locator(".tree summary").first().click();
-await p.screenshot({ path: S + "/look-b.png" });
-await p.locator(".tree a").first().click();
-await p.waitForTimeout(600);
-ok("folder page", (await p.url()).includes("f%2F"));
-await p.reload();
-await p.waitForSelector("#side .nav");
+await page.locator(".tree summary").first().click();
+await page.screenshot({ path: folder + "/look-b.png" });
+await page.locator(".tree a").first().click();
+await page.waitForTimeout(600);
+ok("folder page", (await page.url()).includes("f%2F"));
+await page.reload();
+await page.waitForSelector("#side .nav");
 ok("still open after reload", await open());
-await p.goto(url.replace(/\?.*/, "") + "#g%2F3");
-await p.waitForTimeout(400);
+await page.goto(url.replace(/\?.*/, "") + "#g%2F3");
+await page.waitForTimeout(400);
 ok("open on other page", await open());
-await p.click(".folders-all > summary");
-await p.reload();
-await p.waitForSelector("#list .row");
+await page.click(".folders-all > summary");
+await page.reload();
+await page.waitForSelector("#list .row");
 ok("closed stays closed", !(await open()));
-await p.click(".select.who");
-await p.waitForTimeout(200);
-await p.screenshot({ path: S + "/look-c.png" });
-await p.locator("#menu button").nth(1).click();
-await p.waitForTimeout(400);
-ok("one account", (await p.textContent(".select.who .name")) === "Work");
-await p.click("#foot a:first-child");
-await p.waitForTimeout(300);
-await p.screenshot({ path: S + "/look-d.png" });
-await p.setViewportSize({ width: 700, height: 800 });
-await p.waitForTimeout(300);
-await p.screenshot({ path: S + "/look-e.png" });
-ok("no side scroll", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-await b.close();
+await page.click(".select.who");
+await page.waitForTimeout(200);
+await page.screenshot({ path: folder + "/look-c.png" });
+await page.locator("#menu button").nth(1).click();
+await page.waitForTimeout(400);
+ok("one account", (await page.textContent(".select.who .name")) === "Work");
+await page.click("#foot a:first-child");
+await page.waitForTimeout(300);
+await page.screenshot({ path: folder + "/look-d.png" });
+await page.setViewportSize({ width: 700, height: 800 });
+await page.waitForTimeout(300);
+await page.screenshot({ path: folder + "/look-e.png" });
+ok("no side scroll", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+await browser.close();

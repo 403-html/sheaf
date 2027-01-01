@@ -1,0 +1,286 @@
+version: "2"
+run:
+  build-tags: [desktop, production, purego]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+linters:
+  default: standard
+  enable:
+    # One function does one job.
+    - cyclop
+    - funlen
+    - nestif
+    # Names and values say what they are.
+    - varnamelen
+    - mnd
+    - goconst
+    # No copies, no hidden errors, no surprises.
+    - dupl
+    - errorlint
+    - gocritic
+    - revive
+    - unconvert
+    - unparam
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    # The parts of the program use each other in one direction only.
+    - depguard
+    # Each exception names its rule and says why.
+    - nolintlint
+  settings:
+    cyclop:
+      max-complexity: 15
+    funlen:
+      lines: 60
+      statements: -1
+      ignore-comments: true
+    nestif:
+      min-complexity: 5
+    varnamelen:
+      min-name-length: 3
+      max-distance: 1
+      ignore-names: [i, id, ok, to, tx, db]
+      ignore-decls: [t *testing.T, w http.ResponseWriter, r *http.Request]
+    mnd:
+      ignored-numbers: ["0", "1", "2", "10", "64", "0o600", "0o700", "0o644", "0o755"]
+    goconst:
+      min-len: 4
+      min-occurrences: 4
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [5]
+        - name: confusing-results
+        - name: early-return
+        - name: indent-error-flow
+        - name: modifies-parameter
+        - name: unused-parameter
+    staticcheck:
+      # Errors are sentences for the user, so they start with a capital letter.
+      # QF1001 only turns conditions around.
+      checks: [all, -ST1005, -ST1000, -QF1001]
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    depguard:
+      rules:
+        base:
+          files: ["**/internal/{classify,discover,mailbox,memo,pattern,store,update}/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/groups
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/core
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: the base must not know the parts above it
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: the base must not know the parts above it
+        groups:
+          files: ["**/internal/groups/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/core
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: the groups must not know the parts above them
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: the groups must not know the parts above them
+        core:
+          files: ["**/internal/core/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: the core must not know a feature
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: the core must not know a feature
+        compose:
+          files: ["**/internal/compose/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: a feature must not know another one. Connect them in app
+        moves:
+          files: ["**/internal/moves/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: a feature must not know another one. Connect them in app
+        news:
+          files: ["**/internal/news/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: a feature must not know another one. Connect them in app
+        rules:
+          files: ["**/internal/rules/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: a feature must not know another one. Connect them in app
+        search:
+          files: ["**/internal/search/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: a feature must not know another one. Connect them in app
+        shelves:
+          files: ["**/internal/shelves/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/sites
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: a feature must not know another one. Connect them in app
+        sites:
+          files: ["**/internal/sites/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/compose
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/moves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/news
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/rules
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/search
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/shelves
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/app
+              desc: a feature must not know another one. Connect them in app
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: a feature must not know another one. Connect them in app
+        app:
+          files: ["**/internal/app/**"]
+          deny:
+            - pkg: github.com/403-html/sheaf/internal/web
+              desc: the app must not know the page
+  exclusions:
+    rules:
+      # Tests may have numbers, repeated texts and long tables of cases.
+      - path: _test\.go
+        linters: [mnd, goconst, dupl, funlen, cyclop, errcheck]
+      # The demo is a list of made-up mails.
+      - path: internal/demo/demo\.go
+        linters: [mnd, goconst, funlen]
+      # After a failed close, rollback or answer to a closed page there is nothing left to do.
+      - linters: [errcheck]
+        text: "(Close|Rollback|fmt\\.Fprint(f|ln)?|w\\.Write). is not checked"

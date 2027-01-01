@@ -1,130 +1,130 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const c = await b.newContext({
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const context = await browser.newContext({
   viewport: { width: 1300, height: 800 },
   permissions: ["clipboard-read", "clipboard-write"],
 });
-const p = await c.newPage();
-p.setDefaultTimeout(20000);
-const ok = (n, v) => {
-  console.log(v ? "ok  " : "FAIL", n);
-  if (!v) process.exitCode = 1;
+const page = await context.newPage();
+page.setDefaultTimeout(20000);
+const ok = (name, passed) => {
+  console.log(passed ? "ok  " : "FAIL", name);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
-const m = p.locator("#menu"),
-  items = async () => await m.locator("button .name").allInnerTexts(),
-  go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = h;
-    }, encodeURIComponent(h));
-    await p.waitForTimeout(500);
-  },
-  st = () => p.evaluate(async () => (await fetch("api/state")).json()),
-  it = (n) => m.getByRole("menuitem", { name: n, exact: true });
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.locator("#hint button").click();
-await p.click(".select.who");
-await p.getByRole("option", { name: "Private" }).click();
-await p.waitForTimeout(300);
-const row = (n) => p.locator(".row.group", { hasText: n }).first();
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+page.on("console", (message) => message.type() === "error" && ok("console " + message.text(), false));
+const menu = page.locator("#menu");
+const items = async () => await menu.locator("button .name").allInnerTexts();
+const goTo = async (hash) => {
+  await page.evaluate((target) => {
+    location.hash = target;
+  }, encodeURIComponent(hash));
+  await page.waitForTimeout(500);
+};
+const readState = () => page.evaluate(async () => (await fetch("api/state")).json());
+const item = (name) => menu.getByRole("menuitem", { name: name, exact: true });
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
+await page.click(".select.who");
+await page.getByRole("option", { name: "Private" }).click();
+await page.waitForTimeout(300);
+const row = (name) => page.locator(".row.group", { hasText: name }).first();
 await row("Allegro").click({ button: "right", position: { x: 300, y: 20 } });
-await p.waitForTimeout(400);
-ok("stays open", await m.isVisible());
+await page.waitForTimeout(400);
+ok("stays open", await menu.isVisible());
 console.log(await items());
-await p.screenshot({ path: S + "/ctx1.png" });
-const r = await row("Allegro").boundingBox(),
-  q = await m.boundingBox();
-ok("opens at the mouse", Math.abs(q.x - r.x - 300) < 3 && Math.abs(q.y - r.y - 20) < 8);
-await p.keyboard.press("Escape");
-ok("Escape closes", !(await m.isVisible()) && !(await p.locator(".row.held").count()));
+await page.screenshot({ path: folder + "/ctx1.png" });
+const box = await row("Allegro").boundingBox();
+const oneBox = await menu.boundingBox();
+ok("opens at the mouse", Math.abs(oneBox.x - box.x - 300) < 3 && Math.abs(oneBox.y - box.y - 20) < 8);
+await page.keyboard.press("Escape");
+ok("Escape closes", !(await menu.isVisible()) && !(await page.locator(".row.held").count()));
 await row("Allegro").click({ button: "right" });
-await it("Copy address").click();
-await p.locator("#toast", { hasText: "copied" }).waitFor();
-ok("copy", (await p.evaluate(() => navigator.clipboard.readText())) === "powiadomienia@allegro.pl");
+await item("Copy address").click();
+await page.locator("#toast", { hasText: "copied" }).waitFor();
+ok("copy", (await page.evaluate(() => navigator.clipboard.readText())) === "powiadomienia@allegro.pl");
 // a second menu opens from the first
 await row("Stadtwerke").click({ button: "right" });
-ok("no move to a folder", !(await items()).some((x) => /folder/i.test(x)));
-await p.keyboard.press("Escape");
-await go("g/3");
+ok("no move to a folder", !(await items()).some((one) => /folder/i.test(one)));
+await page.keyboard.press("Escape");
+await goTo("g/3");
 await row("Amazon").click({ button: "right" });
-await it("Find mail from this address").click();
-await p.waitForTimeout(900);
+await item("Find mail from this address").click();
+await page.waitForTimeout(900);
 ok(
   "search by sender",
-  (await p.locator("#q").inputValue()) === "versand@amazon.de" &&
-    (await p.locator(".row.group").count()) > 0 &&
-    (await p.locator(".row.mail").count()) === 0,
+  (await page.locator("#q").inputValue()) === "versand@amazon.de" &&
+    (await page.locator(".row.group").count()) > 0 &&
+    (await page.locator(".row.mail").count()) === 0,
 );
-await p.screenshot({ path: S + "/ctx4.png" });
-await go("inbox");
-await p.waitForTimeout(300);
-await p.locator("#q").fill("");
-await p.keyboard.press("Enter");
-await p.waitForTimeout(500);
-await p
+await page.screenshot({ path: folder + "/ctx4.png" });
+await goTo("inbox");
+await page.waitForTimeout(300);
+await page.locator("#q").fill("");
+await page.keyboard.press("Enter");
+await page.waitForTimeout(500);
+await page
   .locator(".row.mail", { hasText: "Amazon" })
   .first()
   .click({ button: "right", position: { x: 260, y: 15 } });
-await it("Find mail from this address").click();
-await p.waitForTimeout(900);
+await item("Find mail from this address").click();
+await page.waitForTimeout(900);
 ok(
   "groups first, from a mail too",
-  (await p.locator(".row.group").count()) > 0 && (await p.locator(".row.mail").count()) === 0,
+  (await page.locator(".row.group").count()) > 0 && (await page.locator(".row.mail").count()) === 0,
 );
-await p.locator("#list .bar .choice button").nth(1).click();
-await p.waitForTimeout(500);
-ok("Mails tab", (await p.locator(".row.mail").count()) > 5);
-await p.locator("#q").fill("");
-await p.keyboard.press("Enter");
+await page.locator("#list .bar .choice button").nth(1).click();
+await page.waitForTimeout(500);
+ok("Mails tab", (await page.locator(".row.mail").count()) > 5);
+await page.locator("#q").fill("");
+await page.keyboard.press("Enter");
 // mails
-await go("settings/layout");
-await p.click('#list [data-word="stars-new"]');
-await go("inbox");
-const mail = (i) => p.locator(".row.mail").nth(i);
+await goTo("settings/layout");
+await page.click('#list [data-word="stars-new"]');
+await goTo("inbox");
+const mail = (i) => page.locator(".row.mail").nth(i);
 await mail(1).click({ button: "right", position: { x: 260, y: 15 } });
-await p.waitForTimeout(300);
+await page.waitForTimeout(300);
 console.log(await items());
-await p.screenshot({ path: S + "/ctx3.png" });
-const n0 = (await st()).rows.reduce((a, r) => a + (r.starred[2] ?? 0), 0);
-await m.getByRole("menuitem", { name: /star/i }).first().click();
-await p.waitForTimeout(500);
-ok("star", (await st()).rows.reduce((a, r) => a + (r.starred[2] ?? 0), 0) !== n0);
+await page.screenshot({ path: folder + "/ctx3.png" });
+const before = (await readState()).rows.reduce((sum, one) => sum + (one.starred[2] ?? 0), 0);
+await menu.getByRole("menuitem", { name: /star/i }).first().click();
+await page.waitForTimeout(500);
+ok("star", (await readState()).rows.reduce((sum, one) => sum + (one.starred[2] ?? 0), 0) !== before);
 await mail(0).locator("input").first().check();
 await mail(2).locator("input").first().check();
 await mail(2).click({ button: "right", position: { x: 260, y: 15 } });
 const many = await items();
 ok("selection: no single actions", !many.includes("Open") && many.includes("Archive"));
-await p.keyboard.press("Escape");
+await page.keyboard.press("Escape");
 await mail(4).click({ button: "right", position: { x: 260, y: 15 } });
 ok("other mail: its own menu", (await items()).includes("Open"));
-await p.keyboard.press("Escape");
-await go("g/1");
-if (await p.locator(".row.group").count()) {
-  await p.locator(".row.group").first().click({ button: "right" });
-  const s = await items();
-  console.log(s);
-  ok("suspicious has no archive and no move", !s.some((x) => /archive|Move to folder/i.test(x)));
-  await p.keyboard.press("Escape");
+await page.keyboard.press("Escape");
+await goTo("g/1");
+if (await page.locator(".row.group").count()) {
+  await page.locator(".row.group").first().click({ button: "right" });
+  const text = await items();
+  console.log(text);
+  ok("suspicious has no archive and no move", !text.some((one) => /archive|Move to folder/i.test(one)));
+  await page.keyboard.press("Escape");
 }
-await go("g/7");
-if (await p.locator(".row.group").count()) {
-  await p.locator(".row.group").first().click({ button: "right" });
+await goTo("g/7");
+if (await page.locator(".row.group").count()) {
+  await page.locator(".row.group").first().click({ button: "right" });
   console.log(await items());
-  await p.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
 }
 // left menu
-await p.locator('#side a[title="People"]').click({ button: "right" });
+await page.locator('#side a[title="People"]').click({ button: "right" });
 ok("left menu", (await items()).join() === "Mark all as read");
-await p.keyboard.press("Escape");
-await go("g/3");
-await p.keyboard.down("Shift");
+await page.keyboard.press("Escape");
+await goTo("g/3");
+await page.keyboard.down("Shift");
 await row("Amazon").click({ button: "right" });
-await p.keyboard.up("Shift");
-ok("Shift gives the browser menu", !(await m.isVisible()));
+await page.keyboard.up("Shift");
+ok("Shift gives the browser menu", !(await menu.isVisible()));
 await row("Amazon").click({ button: "right", position: { x: 960, y: 20 } });
-const e = await m.boundingBox();
-ok("inside the window", e.x + e.width <= 1300 && e.y + e.height <= 800);
-await b.close();
+const otherBox = await menu.boundingBox();
+ok("inside the window", otherBox.x + otherBox.width <= 1300 && otherBox.y + otherBox.height <= 800);
+await browser.close();

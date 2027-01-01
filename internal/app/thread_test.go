@@ -2,21 +2,24 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	"github.com/403-html/sheaf/internal/core"
 	"github.com/403-html/sheaf/internal/demo"
+	"github.com/403-html/sheaf/internal/search"
 )
 
 func TestThread(t *testing.T) {
-	e := setup(t)
+	env := setup(t)
 	put := func(folder, from, subj, refs string, hours int) {
 		t.Helper()
 		if refs != "" {
 			refs = "References: " + refs + "\r\n"
 		}
-		if err := e.srv.Deliver("work", demo.Mail{Folder: folder, From: from, Subject: subj, Extra: refs, At: time.Now().Add(time.Duration(hours) * time.Hour)}); err != nil {
+		if err := env.srv.Deliver("work", demo.Mail{Folder: folder, From: from, Subject: subj, Extra: refs, At: time.Now().Add(time.Duration(hours) * time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -25,58 +28,58 @@ func TestThread(t *testing.T) {
 	put("", "Anna <anna@x.example>", "Re: Lunch", "<demo-1@example.com> <demo-2@example.com>", -7) // demo-3
 	put("", "Ben <ben@x.example>", "Other", "", -6)
 	put("", "Eve <eve@x.example>", "Short id", "<com>", -5)
-	e.scan()
-	p, err := e.a.List(Filter{Limit: 10})
+	env.scan()
+	found, err := env.a.List(search.Filter{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, it := range p.Items {
-		th, err := e.a.Thread(context.Background(), it.ID)
+	for _, item := range found.Items {
+		items, err := env.a.Thread(context.Background(), item.ID)
 		if err != nil {
-			t.Fatal(it.Subject, err)
+			t.Fatal(item.Subject, err)
 		}
 		want := 0
-		if it.Name == "Anna" {
+		if item.Name == "Anna" {
 			want = 3
 		}
-		if len(th) != want {
-			t.Fatal(it.Subject, fmt.Sprint(len(th)))
+		if len(items) != want {
+			t.Fatal(item.Subject, fmt.Sprint(len(items)))
 		}
 		if want == 0 {
 			continue
 		}
-		if th[0].Subject != "Lunch" || !th[1].Mine || th[2].Subject != "Re: Lunch" || th[2].ID > liveBase || th[1].ID < liveBase {
-			t.Fatal(*th[0], *th[1], *th[2])
+		if items[0].Subject != "Lunch" || !items[1].Mine || items[2].Subject != "Re: Lunch" || items[2].ID > core.LiveBase || items[1].ID < core.LiveBase {
+			t.Fatal(*items[0], *items[1], *items[2])
 		}
 		// The sent mail opens too, and shows the same conversation.
-		if back, err := e.a.Thread(context.Background(), th[1].ID); err != nil || len(back) != 3 {
+		if back, err := env.a.Thread(context.Background(), items[1].ID); err != nil || len(back) != 3 {
 			t.Fatal(len(back), err)
 		}
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	stop()
-	if _, err := e.a.Thread(ctx, p.Items[2].ID); err == nil {
+	if _, err := env.a.Thread(ctx, found.Items[2].ID); err == nil {
 		t.Fatal("a closed page needs no answer")
 	}
 }
 
 // A slow search for the conversation must not hold up the rest.
 func TestThreadAlone(t *testing.T) {
-	e := setup(t)
-	for _, n := range []string{"Anna", "Ben"} {
-		if err := e.srv.Deliver("work", demo.Mail{From: n + " <" + n + "@x.example>", Subject: "Hi", At: time.Now()}); err != nil {
+	env := setup(t)
+	for _, name := range []string{"Anna", "Ben"} {
+		if err := env.srv.Deliver("work", demo.Mail{From: name + " <" + name + "@x.example>", Subject: "Hi", At: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	e.scan()
-	p, err := e.a.List(Filter{Limit: 10})
-	if err != nil || len(p.Items) != 2 {
+	env.scan()
+	found, err := env.a.List(search.Filter{Limit: 10})
+	if err != nil || len(found.Items) != 2 {
 		t.Fatal(err)
 	}
-	in := func(name string, f func() error) {
+	during := func(name string, step func() error) {
 		t.Helper()
 		done := make(chan error, 1)
-		go func() { done <- f() }()
+		go func() { done <- step() }()
 		select {
 		case err := <-done:
 			if err != nil {
@@ -86,19 +89,21 @@ func TestThreadAlone(t *testing.T) {
 			t.Fatal(name, "waits")
 		}
 	}
-	read := func(i int) func() error { return func() error { _, _, err := e.a.Read(p.Items[i].ID); return err } }
-	in("first", read(0))
-	e.a.threads.mu.Lock() // a search runs
+	read := func(i int) func() error {
+		return func() error { _, _, err := env.a.Read(found.Items[i].ID); return err }
+	}
+	during("first", read(0))
+	env.a.Threads.Mu.Lock() // a search runs
 	ctx, cancel := context.WithCancel(context.Background())
 	got := make(chan error, 1)
-	go func() { _, err := e.a.Thread(ctx, p.Items[0].ID); got <- err }()
-	in("other mail", read(1))
-	e.a.reader.mu.Lock() // a slow folder
-	in("loaded mail", read(0))
-	e.a.reader.mu.Unlock()
+	go func() { _, err := env.a.Thread(ctx, found.Items[0].ID); got <- err }()
+	during("other mail", read(1))
+	env.a.Reader.Mu.Lock() // a slow folder
+	during("loaded mail", read(0))
+	env.a.Reader.Mu.Unlock()
 	cancel()
-	e.a.threads.mu.Unlock()
-	if err := <-got; err != context.Canceled {
+	env.a.Threads.Mu.Unlock()
+	if err := <-got; !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

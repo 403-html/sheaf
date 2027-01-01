@@ -1,105 +1,111 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
-p.setDefaultTimeout(12000);
-const ok = (n, v, x = "") => {
-  console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+page.setDefaultTimeout(12000);
+const ok = (name, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", name, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-const box = p.locator("dialog.box"),
-  btn = (n) => box.getByRole("button", { name: n, exact: true }),
-  start = () => p.getByRole("button", { name: "Set up", exact: true }).click(),
-  post = (u, d) =>
-    p.evaluate(
-      ([u, d]) =>
-        fetch("/api/" + u, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(d),
-        }).then((r) => r.text()),
-      [u, d],
-    );
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+const box = page.locator("dialog.box");
+const btn = (name) => box.getByRole("button", { name: name, exact: true });
+const start = () => page.getByRole("button", { name: "Set up", exact: true }).click();
+const post = (address, data) =>
+  page.evaluate(
+    ([oneAddress, value]) =>
+      fetch("/api/" + oneAddress, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(value),
+      }).then((row) => row.text()),
+    [address, data],
+  );
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
 for (const Name of ["Security", "HR", "Bank"]) await post("builtin", { Name, auto: true });
 await post("pref", { Name: "intro", Value: "2" });
-await p.reload();
-await p.locator("#side .nav").first().waitFor();
-await p.waitForTimeout(800);
-await p.evaluate(() => {
+await page.reload();
+await page.locator("#side .nav").first().waitFor();
+await page.waitForTimeout(800);
+await page.evaluate(() => {
   location.hash = "settings%2Faccounts";
 });
-await p.getByRole("button", { name: "Set up", exact: true }).waitFor();
-await p.screenshot({ path: S + "/o/same0.png" });
-ok("the switch waits for Set up", await p.getByLabel("Keep these folders up to date").isDisabled());
-ok("no groups from folders", !/Make groups from old/.test(await p.locator("body").innerText()));
+await page.getByRole("button", { name: "Set up", exact: true }).waitFor();
+await page.screenshot({ path: folder + "/o/same0.png" });
+ok("the switch waits for Set up", await page.getByLabel("Keep these folders up to date").isDisabled());
+ok("no groups from folders", !/Make groups from old/.test(await page.locator("body").innerText()));
 await start();
 await box.locator(".alarm").waitFor();
-let t = await box.innerText();
-const all = await p.evaluate(() => [...document.querySelectorAll("dialog.box .shelf .cut")].map((e) => e.textContent));
+let text = await box.innerText();
+const all = await page.evaluate(() =>
+  [...document.querySelectorAll("dialog.box .shelf .cut")].map((node) => node.textContent),
+);
 ok(
   "each account offers each protected group",
   all.length === 6 &&
     ["Security", "Work", "Bank", "Health", "Government", "School"].every(
-      (n) => all.filter((x) => x === n).length === 1,
+      (name) => all.filter((one) => one === name).length === 1,
     ),
   all.join(),
 );
-console.log(t.slice(-420).replace(/\n+/g, " | "));
-ok("both accounts", /Work/.test(t) && /Private/.test(t));
+console.log(text.slice(-420).replace(/\n+/g, " | "));
+ok("both accounts", /Work/.test(text) && /Private/.test(text));
 ok("nothing without the check mark", await btn("Do it").isDisabled());
-await p.screenshot({ path: S + "/o/same2.png" });
+await page.screenshot({ path: folder + "/o/same2.png" });
 await box.locator(".sure input").last().check();
 await btn("Do it").click();
 await box.locator(".busybox .alarm").waitFor();
-t = await box.innerText();
-ok("done", /Mails moved: [1-9]/.test(t) && !/start it again/.test(t), t);
+text = await box.innerText();
+ok("done", /Mails moved: [1-9]/.test(text) && !/start it again/.test(text), text);
 await btn("OK").click();
-await p.waitForTimeout(1000);
+await page.waitForTimeout(1000);
 await start();
 await box.waitFor();
-t = await box.innerText();
-await p.screenshot({ path: S + "/o/same3.png" });
-console.log(t.replace(/\n+/g, " | "));
-const left = /Sheaf tries to delete/.test(t);
-ok("second time: no mail to move", left ? /move: 0/.test(t) : /already in place/.test(t), t);
-ok("says that it is done", /already in place/.test(t), t);
+text = await box.innerText();
+await page.screenshot({ path: folder + "/o/same3.png" });
+console.log(text.replace(/\n+/g, " | "));
+const left = /Sheaf tries to delete/.test(text);
+ok("second time: no mail to move", left ? /move: 0/.test(text) : /already in place/.test(text), text);
+ok("says that it is done", /already in place/.test(text), text);
 await btn("OK").click();
-const st = await p.evaluate(() => fetch("/api/state").then((r) => r.json()));
-const f = st.accounts.map((a) => a.folders.map((x) => x.name));
+const readState = await page.evaluate(() => fetch("/api/state").then((row) => row.json()));
+const done = readState.accounts.map((account) => account.folders.map((one) => one.name));
 ok(
   "all accounts have all groups",
-  ["Security", "Work", "Bank", "Health"].every((n) => f.every((x) => x.includes(n))),
-  JSON.stringify(f),
+  ["Security", "Work", "Bank", "Health"].every((name) => done.every((one) => one.includes(name))),
+  JSON.stringify(done),
 );
-await p.route("**/api/state*", async (r) => {
-  const x = await r.fetch(),
-    j = await x.json();
-  if (j.prefs) j.prefs["kept:2"] = "Kein Spam";
-  await r.fulfill({ response: x, json: j });
+await page.route("**/api/state*", async (route) => {
+  const one = await route.fetch();
+  const answer = await one.json();
+  if (answer.prefs) answer.prefs["kept:2"] = "Kein Spam";
+  await route.fulfill({ response: one, json: answer });
 });
-await p.reload();
-await p.getByRole("button", { name: "Set up", exact: true }).waitFor();
-ok("now the switch works", await p.getByLabel("Keep these folders up to date").isEnabled());
-const sw = p.getByLabel("Keep these folders up to date");
-await sw.click();
-await p.waitForTimeout(300);
-ok("switch on", (await sw.getAttribute("aria-checked")) === "true");
-await sw.evaluate((e) => e.scrollIntoView({ block: "center" }));
-await p.screenshot({ path: S + "/o/same5.png" });
-await p.locator("button.account", { hasText: "Private" }).click();
-await p.locator("#boxes details summary").click();
-await p.waitForTimeout(300);
-ok("no such option in one account", !/Turn groups into folders/.test(await p.locator("#read").innerText()));
-t = await p.locator("#boxes").innerText();
-await p.locator("#boxes").screenshot({ path: S + "/o/same4.png" });
-ok("the kept folder is there with a note", /Kept by your provider, Sheaf ignores them: [^\n]*Kein Spam/.test(t), t);
-await Promise.all(
-  b
-    .contexts()
-    .flatMap((c) => [c, ...c.pages()])
-    .map((x) => x.unrouteAll({ behavior: "ignoreErrors" })),
+await page.reload();
+await page.getByRole("button", { name: "Set up", exact: true }).waitFor();
+ok("now the switch works", await page.getByLabel("Keep these folders up to date").isEnabled());
+const toggle = page.getByLabel("Keep these folders up to date");
+await toggle.click();
+await page.waitForTimeout(300);
+ok("switch on", (await toggle.getAttribute("aria-checked")) === "true");
+await toggle.evaluate((node) => node.scrollIntoView({ block: "center" }));
+await page.screenshot({ path: folder + "/o/same5.png" });
+await page.locator("button.account", { hasText: "Private" }).click();
+await page.locator("#boxes details summary").click();
+await page.waitForTimeout(300);
+ok("no such option in one account", !/Turn groups into folders/.test(await page.locator("#read").innerText()));
+text = await page.locator("#boxes").innerText();
+await page.locator("#boxes").screenshot({ path: folder + "/o/same4.png" });
+ok(
+  "the kept folder is there with a note",
+  /Kept by your provider, Sheaf ignores them: [^\n]*Kein Spam/.test(text),
+  text,
 );
-await b.close();
+await Promise.all(
+  browser
+    .contexts()
+    .flatMap((part) => [part, ...part.pages()])
+    .map((one) => one.unrouteAll({ behavior: "ignoreErrors" })),
+);
+await browser.close();

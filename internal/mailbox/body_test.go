@@ -35,9 +35,9 @@ Content-Disposition: attachment; filename="a.pdf"
 data
 --a--
 `, "\n", "\r\n")
-	b := ParseBody([]byte(raw))
-	if strings.TrimSpace(b.Text) != "hasło" || !strings.Contains(b.HTML, `src="data:image/png;base64,AAAA"`) || len(b.Files) != 1 || b.Files[0].Name != "a.pdf" {
-		t.Errorf("%+v", b)
+	body := ParseBody([]byte(raw))
+	if strings.TrimSpace(body.Text) != "hasło" || !strings.Contains(body.HTML, `src="data:image/png;base64,AAAA"`) || len(body.Files) != 1 || body.Files[0].Name != "a.pdf" {
+		t.Errorf("%+v", body)
 	}
 	for _, bad := range []string{"", "no header at all", "Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nbroken", "Content-Type: text/plain; charset=nope\r\n\r\nhi"} {
 		ParseBody([]byte(bad)) // must not panic

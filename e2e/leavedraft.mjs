@@ -1,113 +1,119 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2);
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
-p.setDefaultTimeout(8000);
-const ok = (n, v, x = "") => {
-  console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
-  if (!v) process.exitCode = 1;
+const [folder, url] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
+page.setDefaultTimeout(8000);
+const ok = (name, passed, details = "") => {
+  console.log(passed ? "ok  " : "FAIL", name, passed ? "" : details);
+  if (!passed) process.exitCode = 1;
 };
-p.on("pageerror", (e) => ok("page error " + e.message, false));
-p.on("dialog", (d) => {
-  ok("no browser box: " + d.message(), false);
-  d.accept();
+page.on("pageerror", (error) => ok("page error " + error.message, false));
+page.on("dialog", (error) => {
+  ok("no browser box: " + error.message(), false);
+  error.accept();
 });
-const box = p.locator("dialog.box"),
-  btn = (n) => p.locator("#draft").getByRole("button", { name: n, exact: true }),
-  pick = (n) => box.locator(".opt").getByRole("button", { name: n, exact: true }).click(),
-  form = p.locator("form.compose");
+const box = page.locator("dialog.box");
+const btn = (name) => page.locator("#draft").getByRole("button", { name: name, exact: true });
+const pick = (name) => box.locator(".opt").getByRole("button", { name: name, exact: true }).click();
+const form = page.locator("form.compose");
 let saves = 0;
-p.on("request", (r) => {
-  if (r.url().endsWith("draft/save")) saves++;
+page.on("request", (request) => {
+  if (request.url().endsWith("draft/save")) saves++;
 });
 const write = async () => {
-  await p.locator("#new").getByRole("button", { name: "Write" }).click();
+  await page.locator("#new").getByRole("button", { name: "Write" }).click();
   await form.waitFor();
 };
-await p.goto(url);
-await p.locator("#toast", { hasText: "new" }).waitFor();
-await p.locator("#hint button").click();
+await page.goto(url);
+await page.locator("#toast", { hasText: "new" }).waitFor();
+await page.locator("#hint button").click();
 await write();
 await btn("Close").click();
-await p.waitForTimeout(200);
+await page.waitForTimeout(200);
 ok("empty: no question", !(await box.count()) && !(await form.count()));
 await write();
-await p.fill("[name=text]", "  ");
+await page.fill("[name=text]", "  ");
 await btn("Close").click();
-await p.waitForTimeout(200);
+await page.waitForTimeout(200);
 ok("only spaces: no question", !(await box.count()) && !(await form.count()));
 await write();
-await p.fill("[name=subject]", "Trip");
-await p.fill("[name=text]", "Hello");
+await page.fill("[name=subject]", "Trip");
+await page.fill("[name=text]", "Hello");
 await btn("Close").click();
 await box.waitFor();
 console.log((await box.innerText()).replace(/\n+/g, " | "));
 ok("names the account", /drafts of work@/.test(await box.innerText()));
 ok(
   "Save has the focus",
-  await box.getByRole("button", { name: "Save draft" }).evaluate((e) => e === document.activeElement),
+  await box.getByRole("button", { name: "Save draft" }).evaluate((node) => node === document.activeElement),
 );
-await p.screenshot({ path: S + "/ld1.png" });
-await p.keyboard.press("Escape");
-await p.waitForTimeout(200);
-ok("Escape goes on writing", (await p.inputValue("[name=text]")) === "Hello" && !saves);
+await page.screenshot({ path: folder + "/ld1.png" });
+await page.keyboard.press("Escape");
+await page.waitForTimeout(200);
+ok("Escape goes on writing", (await page.inputValue("[name=text]")) === "Hello" && !saves);
 await btn("Close").click();
 await pick("Keep writing");
-ok("the text is there", (await p.inputValue("[name=text]")) === "Hello");
-await p.evaluate(() => {
+ok("the text is there", (await page.inputValue("[name=text]")) === "Hello");
+await page.evaluate(() => {
   location.hash = "inbox";
 });
-await p.locator(".row.mail").first().click();
-await p.locator("#read h2").waitFor();
+await page.locator(".row.mail").first().click();
+await page.locator("#read h2").waitFor();
 ok("another mail does not ask", !(await box.count()) && (await form.count()) === 1);
-await p.route("**/draft/save", (r) =>
-  r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"This account has no drafts folder"}' }),
+await page.route("**/draft/save", (route) =>
+  route.fulfill({
+    status: 500,
+    contentType: "application/json",
+    body: '{"error":"This account has no drafts folder"}',
+  }),
 );
 await btn("Close").click();
 await pick("Save draft");
 await box.locator(".alarm").waitFor();
 ok("a failure shows why", /no drafts folder/.test(await box.innerText()));
-await p.screenshot({ path: S + "/ld2.png" });
-await p.unroute("**/draft/save");
+await page.screenshot({ path: folder + "/ld2.png" });
+await page.unroute("**/draft/save");
 await pick("Save draft");
-await p.locator("#toast", { hasText: "Draft saved" }).waitFor();
-await p.waitForTimeout(200);
+await page.locator("#toast", { hasText: "Draft saved" }).waitFor();
+await page.waitForTimeout(200);
 ok("saved and closed", !(await form.count()));
-await p.evaluate(() => {
-  location.hash = [...document.querySelectorAll("#side a")].find((a) => a.title === "Drafts").getAttribute("href");
+await page.evaluate(() => {
+  location.hash = [...document.querySelectorAll("#side a")]
+    .find((first) => first.title === "Drafts")
+    .getAttribute("href");
 });
-await p.locator(".row.mail", { hasText: "Trip" }).first().click();
+await page.locator(".row.mail", { hasText: "Trip" }).first().click();
 await form.waitFor();
-await p.fill("[name=text]", "Changed");
+await page.fill("[name=text]", "Changed");
 await btn("Close").click();
 await box.waitFor();
 ok("changes", /changes/.test(await box.innerText()));
 await pick("Do not save");
-await p.waitForTimeout(300);
-await p.locator(".row.mail", { hasText: "Trip" }).first().click();
+await page.waitForTimeout(300);
+await page.locator(".row.mail", { hasText: "Trip" }).first().click();
 await form.waitFor();
-ok("the old version stays", (await p.inputValue("[name=text]")).trim() === "Hello");
+ok("the old version stays", (await page.inputValue("[name=text]")).trim() === "Hello");
 await btn("Discard").click();
 await box.waitFor();
-await p.screenshot({ path: S + "/ld3.png" });
+await page.screenshot({ path: folder + "/ld3.png" });
 await box.locator(".opt").getByRole("button", { name: "Cancel" }).click();
 ok("cancel keeps it", (await form.count()) === 1);
 await btn("Discard").click();
 await pick("Discard");
-await p.waitForTimeout(500);
-ok("discarded", !(await p.locator(".row.mail", { hasText: "Trip" }).count()));
-await p.setViewportSize({ width: 420, height: 800 });
+await page.waitForTimeout(500);
+ok("discarded", !(await page.locator(".row.mail", { hasText: "Trip" }).count()));
+await page.setViewportSize({ width: 420, height: 800 });
 await write();
-await p.fill("[name=text]", "x");
+await page.fill("[name=text]", "x");
 await btn("Close").click();
 await box.waitFor();
-await p.screenshot({ path: S + "/ld4.png" });
-ok("fits a narrow window", await box.evaluate((e) => e.scrollWidth <= e.clientWidth));
+await page.screenshot({ path: folder + "/ld4.png" });
+ok("fits a narrow window", await box.evaluate((node) => node.scrollWidth <= node.clientWidth));
 await pick("Do not save");
 await Promise.all(
-  b
+  browser
     .contexts()
-    .flatMap((c) => [c, ...c.pages()])
-    .map((x) => x.unrouteAll({ behavior: "ignoreErrors" })),
+    .flatMap((part) => [part, ...part.pages()])
+    .map((one) => one.unrouteAll({ behavior: "ignoreErrors" })),
 );
-await b.close();
+await browser.close();

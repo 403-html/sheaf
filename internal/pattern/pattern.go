@@ -2,6 +2,7 @@
 package pattern
 
 import (
+	"cmp"
 	"errors"
 	"regexp"
 	"slices"
@@ -12,6 +13,15 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/403-html/sheaf/internal/memo"
+)
+
+const (
+	maxExample  = 32 // letters of one example
+	maxExamples = 3
+	kindDate    = "date"
+	kindBranch  = "branch"
+	kindID      = "id"
+	kindNumber  = "number"
 )
 
 const (
@@ -56,26 +66,26 @@ var signalStems = []string{
 	"faktur", "płatnoś", "hasł", "bezpiecze", "nieuda", "udan", "zaleg", "wypowiedz", "weryfik", "potwierd",
 }
 
-func set(s string) map[string]bool {
-	m := map[string]bool{}
-	for _, w := range strings.Fields(s) {
-		m[w] = true
+func set(text string) map[string]bool {
+	found := map[string]bool{}
+	for _, word := range strings.Fields(text) {
+		found[word] = true
 	}
-	return m
+	return found
 }
 
 // Signal reports whether a token contains a signal word.
 func Signal(tok string) bool { return signalPart(tok) != "" }
 
 func signalPart(tok string) string {
-	for _, w := range strings.FieldsFunc(tok, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		w = strings.TrimFunc(w, func(r rune) bool { return unicode.IsDigit(r) && !keep[w] })
-		if signalWords[w] {
-			return w
+	for _, word := range strings.FieldsFunc(tok, func(char rune) bool { return !unicode.IsLetter(char) && !unicode.IsDigit(char) }) {
+		word = strings.TrimFunc(word, func(char rune) bool { return unicode.IsDigit(char) && !keep[word] })
+		if signalWords[word] {
+			return word
 		}
-		for _, s := range signalStems {
-			if strings.HasPrefix(w, s) {
-				return w
+		for _, stem := range signalStems {
+			if strings.HasPrefix(word, stem) {
+				return word
 			}
 		}
 	}
@@ -91,19 +101,19 @@ func IsReply(subject string) bool { return replyPrefix.MatchString(strings.ToLow
 // Clean lowercases the subject and removes reply prefixes and spam tags.
 func Clean(subject string) string { return cleaned(subject) }
 
-var cleaned = memo.Of(func(s string) string { return clean(s, true) })
+var cleaned = memo.Of(func(text string) string { return clean(text, true) })
 
 func clean(subject string, untag bool) string {
-	s := strings.ToLower(norm.NFKC.String(subject))
+	text := strings.ToLower(norm.NFKC.String(subject))
 	for {
-		t := replyPrefix.ReplaceAllString(s, "")
+		bare := replyPrefix.ReplaceAllString(text, "")
 		if untag {
-			t = spamTag.ReplaceAllString(t, "")
+			bare = spamTag.ReplaceAllString(bare, "")
 		}
-		if t == s {
-			return s
+		if bare == text {
+			return text
 		}
-		s = t
+		text = bare
 	}
 }
 
@@ -120,63 +130,73 @@ const linkMark = "\uE000" // marks the place of a link
 
 func parse(subject string) ([]string, []part) {
 	var links []string
-	s := link.ReplaceAllStringFunc(strings.ReplaceAll(Clean(subject), linkMark, ""), func(l string) string {
-		links = append(links, l)
+	hidden := link.ReplaceAllStringFunc(strings.ReplaceAll(Clean(subject), linkMark, ""), func(line string) string {
+		links = append(links, line)
 		return " 0" + linkMark + " "
 	})
-	fields := strings.FieldsFunc(s, func(r rune) bool {
-		return unicode.IsSpace(r) || strings.ContainsRune(`:,;()[]{}|"<>„“”«»!?*=·•`, r)
+	fields := strings.FieldsFunc(hidden, func(char rune) bool {
+		return unicode.IsSpace(char) || strings.ContainsRune(`:,;()[]{}|"<>„“”«»!?*=·•`, char)
 	})
 	var toks []string
 	var parts []part
-	add := func(tok, text, kind string) { toks, parts = append(toks, tok), append(parts, part{text, kind}) }
-	for _, f := range fields {
-		if strings.Contains(f, linkMark) {
-			add(Masked, links[0], "link")
+	for _, field := range fields {
+		if strings.Contains(field, linkMark) {
+			toks, parts = append(toks, Masked), append(parts, part{links[0], "link"})
 			links = links[1:]
 			continue
 		}
-		// A name can contain any word, so signal words do not count here.
-		if handle.MatchString(strings.Trim(f, "/.'_-")) {
-			add(Masked, f, "name")
+		tok, kind, signal := token(&field)
+		if tok == "" {
 			continue
 		}
-		f = strings.TrimFunc(f, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-		switch {
-		case f == "":
-		case keep[f]:
-			add(f, f, "")
-		case branch.MatchString(f), trunk[f]:
-			add(Masked, f, "branch")
-		case hexWord.MatchString(f):
-			add(Masked, f, "id")
-		case weekday[f], month[f]:
-			add(Masked, f, "date")
-		case strings.ContainsFunc(f, unicode.IsDigit):
-			add(Masked, f, digits(f))
-			// "build-42-failed" must not hide "failed".
-			if w := signalPart(f); w != "" {
-				add(w, w, "")
-			}
-		default:
-			add(f, f, "")
+		toks, parts = append(toks, tok), append(parts, part{field, kind})
+		if signal != "" {
+			toks, parts = append(toks, signal), append(parts, part{signal, ""})
 		}
 	}
 	for i := range toks {
 		if datePart[toks[i]] && (i > 0 && toks[i-1] == Masked || i+1 < len(toks) && toks[i+1] == Masked) {
-			toks[i], parts[i].kind = Masked, "date"
+			toks[i], parts[i].kind = Masked, kindDate
 		}
 	}
-	n := 0
-	for i, t := range toks {
-		if t == Masked && n > 0 && toks[n-1] == Masked {
-			parts[n-1] = part{parts[n-1].text + " " + parts[i].text, join(parts[n-1].kind, parts[i].kind)}
+	return merge(toks, parts)
+}
+
+// token masks a changing word and tells its kind. It trims the word. A signal is a fixed word inside of it.
+func token(field *string) (tok, kind, signal string) {
+	// A name can contain any word, so signal words do not count here.
+	if handle.MatchString(strings.Trim(*field, "/.'_-")) {
+		return Masked, "name", ""
+	}
+	*field = strings.TrimFunc(*field, func(char rune) bool { return !unicode.IsLetter(char) && !unicode.IsDigit(char) })
+	word := *field
+	switch {
+	case word == "" || keep[word]:
+		return word, "", ""
+	case branch.MatchString(word), trunk[word]:
+		return Masked, kindBranch, ""
+	case hexWord.MatchString(word):
+		return Masked, kindID, ""
+	case weekday[word], month[word]:
+		return Masked, kindDate, ""
+	case strings.ContainsFunc(word, unicode.IsDigit):
+		return Masked, digits(word), signalPart(word) // "build-42-failed" must not hide "failed"
+	}
+	return word, "", ""
+}
+
+// merge makes one place of masked words in a row.
+func merge(toks []string, parts []part) ([]string, []part) {
+	count := 0
+	for i, tok := range toks {
+		if tok == Masked && count > 0 && toks[count-1] == Masked {
+			parts[count-1] = part{parts[count-1].text + " " + parts[i].text, join(parts[count-1].kind, parts[i].kind)}
 			continue
 		}
-		toks[n], parts[n] = t, parts[i]
-		n++
+		toks[count], parts[count] = tok, parts[i]
+		count++
 	}
-	return toks[:n], parts[:n]
+	return toks[:count], parts[:count]
 }
 
 var (
@@ -184,28 +204,32 @@ var (
 	numberLike = regexp.MustCompile(`^\d[\d.,']*(%|\p{L}{1,3})?$`) // also 20zł and 7min
 )
 
-func digits(f string) string {
+func digits(field string) string {
 	switch {
-	case dateLike.MatchString(f) && strings.Count(f, ".") != 1:
-		return "date"
-	case numberLike.MatchString(f):
-		return "number"
+	case dateLike.MatchString(field) && strings.Count(field, ".") != 1:
+		return kindDate
+	case numberLike.MatchString(field):
+		return kindNumber
 	}
-	return "id"
+	return kindID
 }
 
 // join finds one kind for two values. A date often has numbers around it.
-func join(a, b string) string {
-	number := func(k string) bool { return k == "number" }
-	switch {
-	case a == b || a == "":
-		return b
-	case a == "date" && number(b) || b == "date" && number(a):
-		return "date"
-	case a == "id" && number(b) || b == "id" && number(a):
-		return "id"
-	case a == "branch" && (b == "id" || number(b)) || b == "branch" && (a == "id" || number(a)):
-		return "branch" // a branch and its commit
+func join(first, second string) string {
+	if first == "" || first == second {
+		return second
+	}
+	// The stronger kind comes first: a branch and its commit are a branch.
+	for _, strong := range []string{kindDate, kindBranch, kindID} {
+		weak := second
+		if second == strong {
+			weak = first
+		} else if first != strong {
+			continue
+		}
+		if weak == kindNumber || strong == kindBranch && weak == kindID {
+			return strong
+		}
 	}
 	return "value"
 }
@@ -221,59 +245,59 @@ func Holes(template []string, subjects []string) []Hole {
 	if strings.Join(template, " ") == Others {
 		template = []string{Rest} // examples show the whole subject
 	}
-	at := map[int]*Hole{}
+	var places []int
 	out := []Hole{}
-	for i, w := range template {
-		if k := map[string]string{Masked: "", Any: "word", Rest: "text"}[w]; k != "" || w == Masked {
-			at[i] = &Hole{k, []string{}}
+	for i, word := range template {
+		if kind, changes := map[string]string{Masked: "", Any: "word", Rest: "text"}[word]; changes {
+			places, out = append(places, i), append(out, Hole{kind, []string{}})
 		}
 	}
-	for _, s := range subjects {
-		toks, parts := parse(s)
+	for _, subject := range subjects {
+		toks, parts := parse(subject)
 		where := align(template, toks, func(string) bool { return false })
-		for i, h := range at {
-			from, to := i, i+1
+		for i, place := range places {
+			from, to := place, place+1
 			if where != nil {
-				from, to = where[i], where[i+1]
+				from, to = where[place], where[place+1]
 			}
-			if from >= len(parts) || from == to {
-				continue
-			}
-			text := parts[from].text
-			if template[i] == Masked {
-				h.Kind = join(h.Kind, parts[from].kind)
-			}
-			for _, p := range parts[from+1 : min(to, len(parts))] {
-				text += " " + p.text
-			}
-			if r := []rune(text); len(r) > 32 {
-				text = string(r[:31]) + "…"
-			}
-			if len(h.Examples) < 3 && !slices.Contains(h.Examples, text) {
-				h.Examples = append(h.Examples, text)
+			if from < len(parts) && from != to {
+				out[i].add(parts[from:min(to, len(parts))], template[place] == Masked)
 			}
 		}
 	}
-	for i := range template {
-		if h := at[i]; h != nil {
-			if h.Kind == "" {
-				h.Kind = "value"
-			}
-			out = append(out, *h)
-		}
+	for i := range out {
+		out[i].Kind = cmp.Or(out[i].Kind, "value")
 	}
 	return out
 }
 
+// add puts a real value in the list of examples.
+func (h *Hole) add(parts []part, isMasked bool) {
+	if isMasked {
+		h.Kind = join(h.Kind, parts[0].kind)
+	}
+	texts := make([]string, len(parts))
+	for i, part := range parts {
+		texts[i] = part.text
+	}
+	text := strings.Join(texts, " ")
+	if chars := []rune(text); len(chars) > maxExample {
+		text = string(chars[:maxExample-1]) + "…"
+	}
+	if len(h.Examples) < maxExamples && !slices.Contains(h.Examples, text) {
+		h.Examples = append(h.Examples, text)
+	}
+}
+
 // Fixed counts the words that identify a template.
-func Fixed(t []string) int {
-	n := 0
-	for _, w := range t {
-		if w != Masked && w != Any && w != Rest && len([]rune(w)) >= 2 {
-			n++
+func Fixed(words []string) int {
+	count := 0
+	for _, word := range words {
+		if word != Masked && word != Any && word != Rest && len([]rune(word)) >= 2 {
+			count++
 		}
 	}
-	return n
+	return count
 }
 
 // Match reports whether subject tokens fit a template.
@@ -291,47 +315,47 @@ func match(template, toks []string, keep func(string) bool) bool {
 // align returns where the text of each template word starts, plus the end. It is nil if
 // the subject does not fit. "**" takes as few words as possible, and never a signal word.
 func align(template, toks []string, keep func(string) bool) []int {
-	at := make([]int, len(template)+1)
-	var walk func(i, j int) bool
-	walk = func(i, j int) bool {
-		at[i] = j
+	places := make([]int, len(template)+1)
+	var walk func(i, pos int) bool
+	walk = func(i, pos int) bool {
+		places[i] = pos
 		if i == len(template) {
-			return j == len(toks)
+			return pos == len(toks)
 		}
 		if template[i] == Rest {
-			for k := j; ; k++ {
-				if walk(i+1, k) {
-					at[i] = j
+			for next := pos; ; next++ {
+				if walk(i+1, next) {
+					places[i] = pos
 					return true
 				}
-				if k == len(toks) || keep(toks[k]) {
+				if next == len(toks) || keep(toks[next]) {
 					return false
 				}
 			}
 		}
-		return j < len(toks) && (template[i] == toks[j] || template[i] == Any && !keep(toks[j])) && walk(i+1, j+1)
+		return pos < len(toks) && (template[i] == toks[pos] || template[i] == Any && !keep(toks[pos])) && walk(i+1, pos+1)
 	}
 	if !walk(0, 0) {
 		return nil
 	}
-	return at
+	return places
 }
 
 // Valid checks a pattern that the user made.
-func Valid(t []string) error {
-	if len(t) == 0 || len(t) > 100 {
+func Valid(words []string) error {
+	if len(words) == 0 || len(words) > 100 {
 		return errors.New("The pattern is empty")
 	}
 	gaps := 0
-	for i, w := range t {
-		if w == Rest {
+	for i, word := range words {
+		if word == Rest {
 			gaps++
-			if gaps > 3 || i > 0 && t[i-1] == Rest {
+			if gaps > 3 || i > 0 && words[i-1] == Rest {
 				return errors.New("Use any text at most 3 times, with words between")
 			}
 		}
 	}
-	if Fixed(t) == 0 && (len(t) != 1 || t[0] != Rest) {
+	if Fixed(words) == 0 && (len(words) != 1 || words[0] != Rest) {
 		return errors.New("Keep at least one word")
 	}
 	return nil
@@ -347,45 +371,48 @@ func Covers(broad, narrow []string) bool {
 	if gap && slices.Equal(broad, narrow) || !gap && len(broad) != len(narrow) {
 		return false
 	}
-	old := slices.ContainsFunc(narrow, handle.MatchString)
-	same := func(b, n string) bool {
-		if handle.MatchString(n) {
-			n = Masked
-		}
-		return n != Rest && (b == n || b == Any && !Signal(n) || old && b == Masked && n == Any)
+	return covers(broad, narrow, slices.ContainsFunc(narrow, handle.MatchString))
+}
+
+func covers(broad, narrow []string, isOld bool) bool {
+	if len(broad) == 0 {
+		return len(narrow) == 0
 	}
-	var walk func(b, n []string) bool
-	walk = func(b, n []string) bool {
-		if len(b) == 0 {
-			return len(n) == 0
-		}
-		if b[0] == Rest {
-			return walk(b[1:], n) || len(n) > 0 && !Signal(n[0]) && walk(b, n[1:])
-		}
-		return len(n) > 0 && same(b[0], n[0]) && walk(b[1:], n[1:])
+	if broad[0] == Rest {
+		return covers(broad[1:], narrow, isOld) || len(narrow) > 0 && !Signal(narrow[0]) && covers(broad, narrow[1:], isOld)
 	}
-	return walk(broad, narrow)
+	return len(narrow) > 0 && coversWord(broad[0], narrow[0], isOld) && covers(broad[1:], narrow[1:], isOld)
+}
+
+func coversWord(broad, narrow string, isOld bool) bool {
+	if handle.MatchString(narrow) {
+		narrow = Masked
+	}
+	if narrow == Rest {
+		return false
+	}
+	return broad == narrow || broad == Any && !Signal(narrow) || isOld && broad == Masked && narrow == Any
 }
 
 // Merge combines near-matches. At most 1 word in 4 may differ in total.
-func Merge(a, b []string) ([]string, bool) {
-	if len(a) != len(b) {
+func Merge(first, other []string) ([]string, bool) {
+	if len(first) != len(other) {
 		return nil, false
 	}
-	out := make([]string, len(a))
+	out := make([]string, len(first))
 	diff := 0
-	for i := range a {
-		out[i] = a[i]
-		if a[i] == b[i] && a[i] != Any {
+	for i := range first {
+		out[i] = first[i]
+		if first[i] == other[i] && first[i] != Any {
 			continue
 		}
-		if Signal(a[i]) || Signal(b[i]) {
+		if Signal(first[i]) || Signal(other[i]) {
 			return nil, false
 		}
 		out[i] = Any
 		diff++
 	}
-	return out, diff*4 <= len(a) && Fixed(out) >= MinFixed
+	return out, diff*4 <= len(first) && Fixed(out) >= MinFixed
 }
 
 // Cluster is a set of subjects from one sender that share a template.
@@ -397,39 +424,39 @@ type Cluster struct {
 // Group clusters the token lists of one sender. The result is deterministic.
 func Group(subjects [][]string) []Cluster {
 	byKey := map[string]*Cluster{}
-	for i, t := range subjects {
-		k := strings.Join(t, " ")
-		if byKey[k] == nil {
-			byKey[k] = &Cluster{Template: t}
+	for i, words := range subjects {
+		key := strings.Join(words, " ")
+		if byKey[key] == nil {
+			byKey[key] = &Cluster{Template: words}
 		}
-		byKey[k].Members = append(byKey[k].Members, i)
+		byKey[key].Members = append(byKey[key].Members, i)
 	}
 	keys := make([]string, 0, len(byKey))
-	for k := range byKey {
-		keys = append(keys, k)
+	for key := range byKey {
+		keys = append(keys, key)
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		a, b := len(byKey[keys[i]].Members), len(byKey[keys[j]].Members)
-		if a != b {
-			return a > b
+	sort.Slice(keys, func(i, other int) bool {
+		first, second := len(byKey[keys[i]].Members), len(byKey[keys[other]].Members)
+		if first != second {
+			return first > second
 		}
-		return keys[i] < keys[j]
+		return keys[i] < keys[other]
 	})
 	var out []Cluster
 	byLen := map[int][]int{}
 next:
-	for _, k := range keys {
-		c := byKey[k]
-		n := len(c.Template)
-		for _, i := range byLen[n] {
-			if m, ok := Merge(out[i].Template, c.Template); ok {
-				out[i].Template = m
-				out[i].Members = append(out[i].Members, c.Members...)
+	for _, key := range keys {
+		cluster := byKey[key]
+		size := len(cluster.Template)
+		for _, i := range byLen[size] {
+			if merged, ok := Merge(out[i].Template, cluster.Template); ok {
+				out[i].Template = merged
+				out[i].Members = append(out[i].Members, cluster.Members...)
 				continue next
 			}
 		}
-		byLen[n] = append(byLen[n], len(out))
-		out = append(out, *c)
+		byLen[size] = append(byLen[size], len(out))
+		out = append(out, *cluster)
 	}
 	return out
 }
@@ -437,14 +464,14 @@ next:
 // Typed reads a pattern that a user wrote. The words in known stay as they are.
 func Typed(text string, known []string) []string {
 	var out []string
-	for _, w := range strings.Fields(strings.ToLower(text)) {
-		words := []string{w}
-		if w != Masked && w != Any && w != Rest && !slices.Contains(known, w) {
-			words = Parse(w)
+	for _, word := range strings.Fields(strings.ToLower(text)) {
+		words := []string{word}
+		if word != Masked && word != Any && word != Rest && !slices.Contains(known, word) {
+			words = Parse(word)
 		}
-		for _, x := range words {
-			if x != Masked && x != Rest || len(out) == 0 || out[len(out)-1] != x {
-				out = append(out, x)
+		for _, typed := range words {
+			if typed != Masked && typed != Rest || len(out) == 0 || out[len(out)-1] != typed {
+				out = append(out, typed)
 			}
 		}
 	}
