@@ -50,6 +50,7 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - No hidden errors. Handle an error, or pass it on.
 - An exception names its rule and says why: `//nolint:mnd // why` in Go, `// eslint-disable-next-line rule -- why` in the page.
 - New and changed code has tests. A fix comes with a test that fails without it.
+- Test at the lowest level that can show the problem. A page test in `e2e` is only for a whole journey of the user, not for one button.
 
 ## Rules for changes
 
