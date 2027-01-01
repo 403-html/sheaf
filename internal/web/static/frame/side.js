@@ -185,7 +185,8 @@ function tree(account, link) {
     {
       class: "tree",
       ontoggle: () => {
-        toggle.open ? openTrees.add(account.id) : openTrees.delete(account.id);
+        if (toggle.open) openTrees.add(account.id);
+        else openTrees.delete(account.id);
       },
     },
     el(

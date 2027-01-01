@@ -190,12 +190,12 @@ async function offer() {
   const rows = app.state.rows
     .filter((row) => people.keys?.[row.key] && sum(row.counts))
     .sort((first, second) => people.keys[first.key] - people.keys[second.key]);
-  const all = (mode, text, total) =>
+  const all = (mode, title, total) =>
     opt(
       "more-of",
       () => search(mode),
       icon("search"),
-      el("span", { class: "cut" }, text),
+      el("span", { class: "cut" }, title),
       el("span", { class: "num" }, num(total)),
     );
   const openGroup = (row) => {

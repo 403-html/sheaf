@@ -20,7 +20,8 @@ light.addEventListener("change", applyLook);
 export const split = $("#split");
 const panes = $("#panes");
 function setSplit(percent) {
-  percent ? panes.style.setProperty("--split", percent + "%") : panes.style.removeProperty("--split");
+  if (percent) panes.style.setProperty("--split", percent + "%");
+  else panes.style.removeProperty("--split");
   const now = Math.round(($("#list").offsetWidth / panes.offsetWidth) * 100);
   if (now) split.setAttribute("aria-valuenow", now);
 }
@@ -96,7 +97,8 @@ export function arrange() {
     );
 }
 function setCut(percent) {
-  percent ? desk.style.setProperty("--mail", percent + "%") : desk.style.removeProperty("--mail");
+  if (percent) desk.style.setProperty("--mail", percent + "%");
+  else desk.style.removeProperty("--mail");
   cut.setAttribute("aria-valuenow", Math.round(percent || 50));
 }
 const upright = () => ["left", "right"].includes(desk.dataset.place);
@@ -148,8 +150,10 @@ const putAt = (pane, side) => {
 const sideNow = (pane) => (pane === "read" ? desk.dataset.place : SIDES[desk.dataset.place]);
 function mover(pane) {
   const can = () => {
-    const { beside, stacked } = fits();
-    return Object.keys(SIDES).filter((side) => (side === "left" || side === "right" ? beside : stacked || !beside));
+    const space = fits();
+    return Object.keys(SIDES).filter((side) =>
+      side === "left" || side === "right" ? space.beside : space.stacked || !space.beside,
+    );
   };
   const down = (event) => {
     if (event.button) return;

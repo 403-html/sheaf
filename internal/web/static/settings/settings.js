@@ -20,8 +20,8 @@ const TABS = {
   language: () => language(),
   transfer: () => transfer(),
 };
-export function settings(tab) {
-  if (!(tab in TABS)) tab = "accounts";
+export function settings(wanted) {
+  const tab = wanted in TABS ? wanted : "accounts";
   return [
     bar(
       tr("settings"),

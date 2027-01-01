@@ -210,7 +210,8 @@ export function groupTable(group, rows) {
             text: every,
             cell: (row) => {
               const box = tick(chosen.has(row.key), tr("select"), (event) => {
-                event.target.checked ? chosen.add(row.key) : chosen.delete(row.key);
+                if (event.target.checked) chosen.add(row.key);
+                else chosen.delete(row.key);
                 page.renderList();
               });
               box.disabled = !!row.moving;

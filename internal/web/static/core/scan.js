@@ -52,7 +52,9 @@ export async function scan(quiet) {
         pull = null;
         shownAt = Date.now();
       }
-    } catch {}
+    } catch {
+      // Only the progress is missing. The scan itself tells an error.
+    }
   };
   const poll = setInterval(step, 700);
   setTimeout(step, 80);
@@ -83,7 +85,9 @@ export async function scan(quiet) {
   app.scanning = false;
   try {
     await pull;
-  } catch {}
+  } catch {
+    // The refresh below tells it.
+  }
   try {
     await page.refresh();
   } catch (error) {

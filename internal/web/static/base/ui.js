@@ -561,7 +561,8 @@ export const menu = (anchor, items) =>
 
 // Options: { value, text, side, mark, line }. A name adds a form field.
 export function select({ label, name, value, options, onchange, cls = "field", disabled, mark }) {
-  const now = () => options.find((option) => String(option.value) === String(value)) ?? options[0];
+  let chosen = value;
+  const now = () => options.find((option) => String(option.value) === String(chosen)) ?? options[0];
   const text = el("span", { class: "cut name" }, now().text);
   const input = name && el("input", { type: "hidden", name, value: now().value });
   const show = () =>
@@ -572,7 +573,7 @@ export function select({ label, name, value, options, onchange, cls = "field", d
         on: option === now(),
         run: () => {
           if (option.action) return option.action();
-          value = option.value;
+          chosen = option.value;
           text.textContent = option.text;
           if (input) input.value = option.value;
           onchange?.(option.value);
@@ -583,7 +584,7 @@ export function select({ label, name, value, options, onchange, cls = "field", d
   // Code can set the value too, for example after a lookup.
   if (input)
     input.pick = (next) => {
-      value = next;
+      chosen = next;
       input.value = now().value;
       text.textContent = now().text;
     };

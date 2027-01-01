@@ -109,7 +109,9 @@ setInterval(async () => {
     try {
       const progress = await api("progress");
       if (app.busy && progress) tell(progress);
-    } catch {}
+    } catch {
+      // Only the progress is missing. The action itself tells an error.
+    }
 }, 400);
 // A closed page still sends what waits. The browser drops a very long list, so the page asks first.
 addEventListener("beforeunload", (event) => {
@@ -222,7 +224,8 @@ addEventListener("keydown", (event) => {
     const i = Math.max(0, Math.min(app.mails.items.length - 1, app.cursor + direction));
     if (!app.mails.items.length || groups) return;
     app.cursor = i;
-    app.current ? page.open(app.mails.items[i]) : page.renderList();
+    if (app.current) page.open(app.mails.items[i]);
+    else page.renderList();
     $("#list .table")?.show?.(app.cursor);
   };
   const keys = {
@@ -238,7 +241,7 @@ addEventListener("keydown", (event) => {
     o: () => mail && page.open(mail),
     x: () => {
       if (mail) {
-        selected.has(mail.id) ? selected.delete(mail.id) : selected.add(mail.id);
+        if (!selected.delete(mail.id)) selected.add(mail.id);
         page.renderList();
       }
     },

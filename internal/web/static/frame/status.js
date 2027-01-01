@@ -6,7 +6,7 @@ import { accName } from "../core/groups.js";
 import { showPage } from "../core/load.js";
 import { drain, queuing } from "../core/queue.js";
 import { parse } from "../core/route.js";
-import { $, app, page } from "../core/state.js";
+import { $, app } from "../core/state.js";
 import { info, tellFresh, tellNew } from "../core/tell.js";
 
 const WAIT_STEP = 200; // milliseconds

@@ -224,8 +224,8 @@ export function renderRule() {
         },
       }),
     );
-  const pick = (isOn, run, ...kids) =>
-    el("button", { type: "button", class: "pick pat", "aria-pressed": String(isOn), onclick: run }, ...kids);
+  const pick = (isOn, onclick, ...kids) =>
+    el("button", { type: "button", class: "pick pat", "aria-pressed": String(isOn), onclick }, ...kids);
   // The patterns that the app found for this sender. One click takes one.
   const pats = el("div", { class: "pats" });
   const drawPats = () => {

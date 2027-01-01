@@ -42,11 +42,11 @@ function conceal(items) {
   for (const step of items) {
     if (step.move) {
       const row = rowOf(step.move);
-      row && regrouped(row, step.to);
+      if (row) regrouped(row, step.to);
     } else if (step.ids)
       for (const mail of step.mails) {
         const row = rowOf(mail.key);
-        row && less(row, mail.account, { counts: 1, unread: mail.seen ? 0 : 1, starred: mail.flagged ? 1 : 0 });
+        if (row) less(row, mail.account, { counts: 1, unread: mail.seen ? 0 : 1, starred: mail.flagged ? 1 : 0 });
       }
     else
       for (const row of app.state.rows)
@@ -139,7 +139,8 @@ function setWorking(isOn) {
   app.busy += isOn ? 1 : -1;
   for (const button of document.querySelectorAll(isOn ? "[data-wait]:not(:disabled)" : "[data-held]")) {
     button.disabled = isOn;
-    isOn ? (button.dataset.held = "") : delete button.dataset.held;
+    if (isOn) button.dataset.held = "";
+    else delete button.dataset.held;
   }
   page.renderTop();
 }
@@ -166,7 +167,8 @@ export function stepsOf(list) {
       out.find(
         (other) => other.ids && other.do === step.do && other.account === step.account && other.folder === step.folder,
       );
-    same ? same.ids.push(...step.ids) : out.push(step.ids ? { ...step, ids: [...step.ids] } : step);
+    if (same) same.ids.push(...step.ids);
+    else out.push(step.ids ? { ...step, ids: [...step.ids] } : step);
   }
   return out;
 }
@@ -251,7 +253,9 @@ export async function catchUp() {
       for (let left; (left = await api("queued")); await new Promise((resolve) => setTimeout(resolve, 800)))
         tell(tr("queue-late", { n: left }));
       await page.refresh();
-    } catch {}
+    } catch {
+      // The next check tells what is wrong.
+    }
     setWorking(false);
     if (!app.queue.length) toast(tr("saved"));
   })().finally(() => {

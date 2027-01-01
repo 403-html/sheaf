@@ -194,9 +194,8 @@ export function renderAccount() {
     },
     onchange: (event) => {
       const typed = event.target.value.trim();
-      typed && typed !== account.name
-        ? save("account/name", { ID: account.id, Name: typed })
-        : (event.target.value = account.name);
+      if (typed && typed !== account.name) save("account/name", { ID: account.id, Name: typed });
+      else event.target.value = account.name;
     },
   });
   const fact = (key, value) => [el("dt", {}, tr(key)), el("dd", {}, value)];

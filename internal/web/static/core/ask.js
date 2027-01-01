@@ -45,7 +45,8 @@ export function ask(title, body, ok, read, danger) {
         {
           onsubmit: (event) => {
             event.preventDefault();
-            danger ? dialog.close() : accept();
+            if (danger) dialog.close();
+            else accept();
           },
         },
         body,

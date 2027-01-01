@@ -62,11 +62,12 @@ function wrap(area, sign) {
   const marked = chosen.includes("\n")
     ? chosen.replace(/^(\s*(?:[-*>] |\d+\. )?)(\S.*?)(\s*)$/gm, `$1${sign}$2${sign}$3`)
     : sign + chosen + sign;
-  chosen.includes("\n")
-    ? put(area, start, end, marked, start, start + marked.length)
-    : put(area, start, end, marked, start + length, end + length);
+  if (chosen.includes("\n")) put(area, start, end, marked, start, start + marked.length);
+  else put(area, start, end, marked, start + length, end + length);
 }
 const LINES = { "# ": /^#{1,3} /, "- ": /^[-*] /, "1. ": /^\d+\. /, "> ": /^> ?/ };
+const withoutMark = (line) =>
+  Object.entries(LINES).reduce((text, [sign, test]) => (sign === "> " ? text : text.replace(test, "")), line);
 function lineMark(area, sign) {
   const text = area.value;
   const start = text.lastIndexOf("\n", area.selectionStart - 1) + 1;
@@ -86,9 +87,7 @@ function lineMark(area, sign) {
     .map((line) => {
       if (!line.trim() && lines.length > 1) return line;
       if (off) return line.replace(LINES[sign], "");
-      if (sign !== "> ")
-        for (const [key, test] of Object.entries(LINES)) if (key !== "> ") line = line.replace(test, "");
-      return (sign === "1. " ? `${++number}. ` : sign) + line;
+      return (sign === "1. " ? `${++number}. ` : sign) + (sign === "> " ? line : withoutMark(line));
     })
     .join("\n");
   put(area, start, stop, marked, lines.length > 1 ? start : start + marked.length, start + marked.length);
@@ -98,9 +97,8 @@ function addLink(area) {
   const chosen = area.value.slice(start, area.selectionEnd).trim();
   const url = /^https?:\/\/\S+$/.test(chosen);
   const link = url ? `[](${chosen})` : `[${chosen}](https://)`;
-  url || !chosen
-    ? put(area, start, area.selectionEnd, link, start + 1)
-    : put(area, start, area.selectionEnd, link, start + chosen.length + 3, start + link.length - 1);
+  if (url || !chosen) put(area, start, area.selectionEnd, link, start + 1);
+  else put(area, start, area.selectionEnd, link, start + chosen.length + 3, start + link.length - 1);
 }
 // Enter goes on with a list. Enter on an empty item ends it.
 function nextItem(event) {
@@ -122,9 +120,8 @@ function nextItem(event) {
   )
     return; // a date, such as "30. grudnia"
   event.preventDefault();
-  match[4].trim()
-    ? put(area, cursor, cursor, `\n${match[1]}${match[2] ?? +match[3] + 1 + "."} `)
-    : put(area, from, cursor, "");
+  if (match[4].trim()) put(area, cursor, cursor, `\n${match[1]}${match[2] ?? +match[3] + 1 + "."} `);
+  else put(area, from, cursor, "");
 }
 const FORMAT = {
   bold: ["Ctrl + B", (area) => wrap(area, "**")],

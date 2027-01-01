@@ -22,9 +22,9 @@ export const toSpam = (ids) => {
       spammed,
     );
 };
-export const allAway = (path, ask, done) =>
+export const allAway = (path, question, done) =>
   confirm(
-    tr(ask, {
+    tr(question, {
       n: count(
         app.state.rows.filter((row) => row.group === GROUP.SUSPICIOUS),
         "counts",
@@ -136,7 +136,8 @@ function take(ids, path, done) {
   if (app.current && ids.includes(app.current.id)) {
     const i = app.mails.items.findIndex((mail) => mail.id === app.current.id);
     const next = app.mails.items[i + 1];
-    next && wide() ? page.open(next) : page.close();
+    if (next && wide()) page.open(next);
+    else page.close();
   }
   enqueue({ do: path, ids }, { mails: mailsOf(ids), done });
 }

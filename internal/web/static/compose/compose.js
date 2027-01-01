@@ -19,8 +19,11 @@ const stampOf = (mail) =>
     mail.files.map((file) => file.name + file.size),
   ]);
 export const has = (draft) => stampOf(draft) !== draft.start;
+// The parts of a draft that the server knows. The rest is only for the page.
+const SENT_PARTS = ["account", "to", "cc", "bcc", "subject", "text", "replyTo", "draft", "forward"];
 const written = (draft) => {
-  const { start, files, copied, lost, noFiles, sign, quoted, sending, saving, savedAt, alone, small, ...mail } = draft;
+  const { files } = draft;
+  const mail = Object.fromEntries(SENT_PARTS.map((part) => [part, draft[part]]));
   const form = new FormData();
   const old = (key) => files.map((file) => file[key]).filter((value) => value !== undefined);
   form.append("mail", JSON.stringify({ ...mail, keep: old("keep"), take: old("take") }));
@@ -187,7 +190,8 @@ export async function dropCompose() {
     return toast(srv(error.message), { bad: true });
   }
   endCompose();
-  inDrafts() ? await page.refresh() : page.render();
+  if (inDrafts()) await page.refresh();
+  else page.render();
 }
 export async function write(draft = {}) {
   if (!app.state.accounts.length || !(await leaveCompose())) return false;

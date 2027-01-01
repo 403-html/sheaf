@@ -7,10 +7,10 @@ import { app, page } from "./state.js";
 
 // Other actions wait until the queue is empty. The body can be a function, because the list can change until then.
 // "first" runs before the page loads again, for example to leave a folder that is gone.
-export async function run(path, body, done, first) {
+export async function run(path, input, done, first) {
   if (queuing()) await drain();
   await sendMarks();
-  if (typeof body === "function") body = body();
+  const body = typeof input === "function" ? input() : input;
   app.busy++;
   page.renderTop();
   const last = app.state.batches[0]?.id ?? 0;

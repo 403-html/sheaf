@@ -28,8 +28,8 @@ function setOrder(list, id, before) {
   pref("order", JSON.stringify({ ...all, [list]: next }));
   page.render();
 }
-function grip(list, id, name) {
-  id = String(id);
+function grip(list, item, name) {
+  const id = String(item);
   const drop = () => unitsOf(list).forEach((one) => one.classList.remove("lifted", "drop-before", "drop-after"));
   const mark = () => {
     drop();
@@ -38,7 +38,8 @@ function grip(list, id, name) {
     const rest = all.filter((one) => one.dataset.id !== id);
     const next = rest.find((one) => one.dataset.id === app.dragged.at);
     all.find((one) => one.dataset.id === id)?.classList.add("lifted");
-    next ? next.classList.add("drop-before") : rest.at(-1)?.classList.add("drop-after");
+    if (next) next.classList.add("drop-before");
+    else rest.at(-1)?.classList.add("drop-after");
   };
   const down = (event) => {
     if (event.button) return;

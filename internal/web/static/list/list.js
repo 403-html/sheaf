@@ -83,7 +83,7 @@ function mailList(kind, arg) {
           kind
         ] || tr("whole-inbox");
   const ids = [...selected];
-  const picked = app.mails.items.filter((mail) => selected.has(mail.id));
+  const marked = app.mails.items.filter((mail) => selected.has(mail.id));
   const all = tick(app.mails.items.length > 0 && ids.length === app.mails.items.length, tr("select-all"), (event) => {
     const some = selected.size > 0;
     selected.clear();
@@ -112,17 +112,17 @@ function mailList(kind, arg) {
         : [
             parts(
               [
-                starBtn(picked),
-                picked.some((mail) => !mail.seen)
+                starBtn(marked),
+                marked.some((mail) => !mail.seen)
                   ? iconBtn("read", tr("mark-read"), () => flag(ids, true, true))
                   : iconBtn("unread", tr("mark-unread"), () => flag(ids, true, false)),
               ],
               live
                 ? away && iconBtn("toinbox", tr("move-to-inbox"), () => toInbox(ids))
                 : [
-                    !picked.every((mail) => mail.group === GROUP.SUSPICIOUS) &&
+                    !marked.every((mail) => mail.group === GROUP.SUSPICIOUS) &&
                       iconBtn("archive", tr("archive"), () => archive(ids)),
-                    canSpam(picked) && iconBtn("spam", tr("group-spam"), () => toSpam(ids)),
+                    canSpam(marked) && iconBtn("spam", tr("group-spam"), () => toSpam(ids)),
                     iconBtn("remove", tr("delete"), () => trash(ids)),
                   ],
             ),
@@ -225,7 +225,8 @@ function mailTable(label, spam, live, all) {
         text: all,
         cell: (mail) =>
           tick(selected.has(mail.id), tr("select"), (event) => {
-            event.target.checked ? selected.add(mail.id) : selected.delete(mail.id);
+            if (event.target.checked) selected.add(mail.id);
+            else selected.delete(mail.id);
             renderList();
           }),
       },

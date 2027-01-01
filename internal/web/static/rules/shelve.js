@@ -7,66 +7,76 @@ import { run } from "../core/run.js";
 import { app, page } from "../core/state.js";
 import { slashNote } from "./groupedit.js";
 
+const PROGRESS_STEP = 700; // milliseconds
+
+// A window that the user can close only after "finish". "closed" waits for that.
+function busyWindow(title) {
+  const text = el("div", { class: "dim", role: "status" }, tr("working"));
+  const body = el("div", { class: "busybox" }, el("div", {}, tr("shelve-busy")), text);
+  let isDone = false;
+  const dialog = el(
+    "dialog",
+    { class: "box", "aria-label": title, oncancel: (event) => event.preventDefault() },
+    el("div", { class: "bar" }, el("h1", { class: "cut" }, title)),
+    body,
+  );
+  const closed = new Promise((end) => {
+    dialog.addEventListener("close", () => {
+      if (!isDone) return dialog.showModal();
+      dialog.remove();
+      end();
+    });
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  const poll = setInterval(async () => {
+    try {
+      const progress = await api("progress");
+      if (progress && !isDone) text.textContent = srv(progress);
+    } catch {
+      // Only the progress is missing. The action itself tells an error.
+    }
+  }, PROGRESS_STEP);
+  const finish = (...parts) => {
+    clearInterval(poll);
+    isDone = true;
+    const close = el("button", { type: "button", class: "btn", onclick: () => dialog.close() }, "OK");
+    body.replaceChildren(...parts.filter(Boolean), el("div", { class: "opt" }, close));
+    close.focus();
+  };
+  return { finish, closed };
+}
 // Nothing else can start until the server is ready. It gives the result after the user closes the window.
-function blocked(title, path, input, done, note) {
-  return new Promise(async (end) => {
-    let row = null;
-    let err = "";
-    const text = el("div", { class: "dim", role: "status" }, tr("working"));
-    const body = el("div", { class: "busybox" }, el("div", {}, tr("shelve-busy")), text);
-    const dialog = el(
-      "dialog",
-      {
-        class: "box",
-        "aria-label": title,
-        oncancel: (event) => event.preventDefault(),
-        onclose: () => {
-          if (!body.dataset.done) return dialog.showModal();
-          dialog.remove();
-          end(row);
-        },
-      },
-      el("div", { class: "bar" }, el("h1", { class: "cut" }, title)),
-      body,
-    );
-    document.body.append(dialog);
-    dialog.showModal();
-    const poll = setInterval(async () => {
-      try {
-        const progress = await api("progress");
-        if (progress && !body.dataset.done) text.textContent = srv(progress);
-      } catch {}
-    }, 700);
+async function blocked(title, path, input, { done, note }) {
+  const { finish, closed } = busyWindow(title);
+  let result = null;
+  let failed = "";
+  try {
     await run(
       path,
       input,
       () => "",
-      (error) => {
-        row = error;
+      (answer) => {
+        result = answer;
       },
-    ).catch((error) => {
-      err = error.message;
-    });
-    clearInterval(poll);
-    body.dataset.done = "1";
-    const bad = [...(row ? row.errors : [err || tr("shelve-failed")])].filter(Boolean);
-    const close = el("button", { type: "button", class: "btn", onclick: () => dialog.close() }, "OK");
-    body.replaceChildren(
-      ...[
-        row && el("div", {}, done(row)),
-        bad.length > 0 &&
-          el(
-            "div",
-            { class: "warned" },
-            bad.map((problem) => el("div", {}, srv(problem))),
-            tr("shelve-again"),
-          ),
-        el("div", { class: "alarm" }, icon("suspicious"), el("div", {}, note)),
-        el("div", { class: "opt" }, close),
-      ].filter(Boolean),
     );
-    close.focus();
-  });
+  } catch (error) {
+    failed = error.message;
+  }
+  const bad = (result ? result.errors : [failed || tr("shelve-failed")]).filter(Boolean);
+  finish(
+    result && el("div", {}, done(result)),
+    bad.length > 0 &&
+      el(
+        "div",
+        { class: "warned" },
+        bad.map((problem) => el("div", {}, srv(problem))),
+        tr("shelve-again"),
+      ),
+    el("div", { class: "alarm" }, icon("suspicious"), el("div", {}, note)),
+  );
+  await closed;
+  return result;
 }
 // The groups of Sheaf become the folders at the provider.
 export async function shelveAll() {
@@ -189,7 +199,8 @@ export async function shelveAll() {
       "div",
       { class: "boxline shelf" },
       tick(true, group.name, (event) => {
-        event.target.checked ? chosen.add(group) : chosen.delete(group);
+        if (event.target.checked) chosen.add(group);
+        else chosen.delete(group);
         say();
       }),
       icon(group.icon),
@@ -241,10 +252,12 @@ export async function shelveAll() {
         group.at.map((place) => ({ Account: place.account, Group: group.group, Folder: group.field.value.trim() })),
       ),
     },
-    (row) =>
-      tr("shelve-done", { n: row.filed, folders: row.folders }) +
-      (row.kept ? " " + tr("shelve-kept", { list: row.kept.join(", ") }) : ""),
-    tr("shelve-filters"),
+    {
+      done: (result) =>
+        tr("shelve-done", { n: result.filed, folders: result.folders }) +
+        (result.kept ? " " + tr("shelve-kept", { list: result.kept.join(", ") }) : ""),
+      note: tr("shelve-filters"),
+    },
   );
   page.renderSide();
 }
