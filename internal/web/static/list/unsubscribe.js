@@ -4,15 +4,18 @@ import { avatar, chip, el, iconBtn, twoLines, wordsOf } from "../base/ui.js";
 import { archive, trash } from "../core/decide.js";
 import { bar, scroll } from "../core/frames.js";
 import { accName } from "../core/groups.js";
+import { waiting } from "../core/queue.js";
 import { shown } from "../core/route.js";
 import { dataTable } from "../core/sorting.js";
 import { app, page, sum } from "../core/state.js";
 import { left, unsubBtn } from "../core/unsub.js";
 import { nothing } from "./blank.js";
 
-const mine = (sender) => (app.account ? (sender.ids[app.account] ?? []) : Object.values(sender.ids).flat());
+const isLeaving = (id) => waiting().some((step) => step.ids?.has(id));
+const idsOf = (sender) => (app.account ? (sender.ids[app.account] ?? []) : Object.values(sender.ids).flat());
+const mine = (sender) => idsOf(sender).filter((id) => !isLeaving(id));
 const mailOf = (sender) => (app.account && sender.mails[app.account]) || sender.mail;
-const total = (sender) => sum(sender.inbox) + sum(sender.spam);
+const total = (sender) => sum(sender.inbox) + sum(sender.spam) - idsOf(sender).filter(isLeaving).length;
 const isFound = (sender) => {
   const words = wordsOf(sender.name + " " + sender.sender).join(" ");
   return wordsOf(app.query).every((word) => words.includes(word));
