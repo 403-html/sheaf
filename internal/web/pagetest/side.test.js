@@ -4,7 +4,8 @@ import { beforeEach, test } from "vitest";
 import { GROUP } from "../static/base/values.js";
 import { app, page } from "../static/core/state.js";
 import { renderSide } from "../static/frame/side.js";
-import { group, start } from "./mails.js";
+import { factsView } from "../static/reader/mailhead.js";
+import { group, mail, start } from "./mails.js";
 
 beforeEach(() => {
   page.renderMe = () => {};
@@ -42,4 +43,23 @@ test("the protected groups fold away, but not on the page of one of them", () =>
   assert.deepEqual(draw(".kind"), []);
   location.hash = "#" + encodeURIComponent("g/2/Bank");
   assert.equal(draw(".kind").length, 2);
+});
+
+test("the account menu has the same numbers as Whole inbox", () => {
+  let size = null;
+  page.renderMe = (sizeOf) => (size = sizeOf);
+  app.state.rows.push(group(GROUP.SPAM, { 1: 7 }, {}), group(GROUP.PEOPLE, { 2: 3 }, {}));
+  const inbox = () => draw('a[href="#inbox"] .num')[0];
+  assert.equal(inbox(), "17", "spam does not count");
+  assert.deepEqual([size(0), size(1), size(2)], ["17", "9", "8"]);
+  app.account = 2;
+  assert.equal(inbox(), "8");
+});
+
+test("an open mail says its protected group and how many mails are there", () => {
+  const [row] = app.state.rows;
+  const facts = factsView(mail(1, { key: row.key, group: GROUP.PROTECTED }), row);
+  assert.equal(facts.querySelector("button").textContent, "Bank14");
+  facts.querySelector("button").click();
+  assert.equal(decodeURIComponent(location.hash), "#key/" + row.key);
 });
