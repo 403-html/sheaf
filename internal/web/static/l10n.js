@@ -7,17 +7,30 @@ const DATES = { en: "en-GB", pl: "pl-PL" };
 export const num = (n) => n.toLocaleString("en").replaceAll(",", "\u202f");
 
 async function load(lang) {
-  const text = await (await fetch(`l10n/${lang}.ftl`)).text(), res = new FluentResource(text);
-  const bundle = new FluentBundle(lang, { useIsolating: false, functions: { NUM: ([n]) => num(Number(n?.value ?? 0)) } });
+  const text = await (await fetch(`l10n/${lang}.ftl`)).text(),
+    res = new FluentResource(text);
+  const bundle = new FluentBundle(lang, {
+    useIsolating: false,
+    functions: { NUM: ([n]) => num(Number(n?.value ?? 0)) },
+  });
   bundle.addResource(res);
   return { bundle, res };
 }
-const en = await load("en"), ready = { en };
+const en = await load("en"),
+  ready = { en };
 let now = "en";
 export const locale = () => DATES[now];
 export async function setLang(choice) {
-  const lang = choice in LANGS ? choice : navigator.languages.map((l) => l.slice(0, 2).toLowerCase()).find((l) => l in LANGS) ?? "en";
-  try { ready[lang] ??= await load(lang); now = lang; } catch { now = "en"; }
+  const lang =
+    choice in LANGS
+      ? choice
+      : (navigator.languages.map((l) => l.slice(0, 2).toLowerCase()).find((l) => l in LANGS) ?? "en");
+  try {
+    ready[lang] ??= await load(lang);
+    now = lang;
+  } catch {
+    now = "en";
+  }
   document.documentElement.lang = now;
 }
 export function tr(id, args) {
@@ -30,12 +43,18 @@ export function tr(id, args) {
 
 // The server speaks English. Each "srv-" and "kind-" text is also a template to find its translation.
 const plain = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const exact = new Map(), templates = [];
+const exact = new Map(),
+  templates = [];
 for (const { id, value } of en.res.body) {
   if (!/^(srv|kind)-/.test(id)) continue;
   if (typeof value === "string") exact.set(value, id);
-  else templates.push({ id, names: value.filter((p) => p.name).map((p) => p.name), size: value.join("").length,
-    re: new RegExp("^" + value.map((p) => typeof p === "string" ? plain(p) : "(.+?)").join("") + "$", "s") });
+  else
+    templates.push({
+      id,
+      names: value.filter((p) => p.name).map((p) => p.name),
+      size: value.join("").length,
+      re: new RegExp("^" + value.map((p) => (typeof p === "string" ? plain(p) : "(.+?)")).join("") + "$", "s"),
+    });
 }
 templates.sort((a, b) => b.names.length - a.names.length || b.size - a.size);
 export function srv(text) {
@@ -44,7 +63,7 @@ export function srv(text) {
   for (const { id, names, re } of templates) {
     const m = re.exec(text);
     if (!m) continue;
-    const part = (name, v) => name === "why" ? srv(v) : name === "list" ? v.split(", ").map(srv).join(", ") : v;
+    const part = (name, v) => (name === "why" ? srv(v) : name === "list" ? v.split(", ").map(srv).join(", ") : v);
     return tr(id, Object.fromEntries(names.map((n, i) => [n, part(n, m[i + 1])])));
   }
   // Joined messages, and messages after a name: "Work: connecting".

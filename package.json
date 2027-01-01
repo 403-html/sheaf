@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "description": "Tools for development only. Nothing from here goes into the app.",
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint:text": "markdownlint-cli2"
+  },
+  "devDependencies": {
+    "markdownlint-cli2": "0.25.0",
+    "prettier": "3.10.3"
+  }
+}

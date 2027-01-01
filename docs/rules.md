@@ -6,7 +6,7 @@ A decision in Sheaf is for a pattern, not for one mail. "Always" on a row makes 
 
 Sheaf compares the subjects of one sender and finds the part that stays the same.
 
-```
+```text
 acme/shop run passed ci main
 acme/shop run passed ci fix/login     ->  acme/shop run passed ci [branch]
 acme/shop run passed ci v2
@@ -16,14 +16,14 @@ A pattern can have a changing part of any length: "how was your order from [text
 
 ## What a rule can do
 
-| Rule | Effect |
-|---|---|
-| Archive always | Archives the mails of the pattern |
-| Archive after some days | Archives only older mail |
-| Spam always | Moves the mails to the spam folder |
-| Spam always, whole sender | The same, for all mail from an address |
-| Change group | Puts the pattern in a protected group |
-| Delete always | Only in the spam folder: moves spam to the trash |
+| Rule                      | Effect                                           |
+| ------------------------- | ------------------------------------------------ |
+| Archive always            | Archives the mails of the pattern                |
+| Archive after some days   | Archives only older mail                         |
+| Spam always               | Moves the mails to the spam folder               |
+| Spam always, whole sender | The same, for all mail from an address           |
+| Change group              | Puts the pattern in a protected group            |
+| Delete always             | Only in the spam folder: moves spam to the trash |
 
 - A rule can wait: "after 30 days" moves only older mail. It works for one pattern, and only for mail in Patterns.
 - "Spam always, whole sender" takes all mail from an address, also in People. Mail in Protected, login codes, password mail and starred mail stay. It asks first if that is more than the row shows. Settings, Layout can turn the question off.

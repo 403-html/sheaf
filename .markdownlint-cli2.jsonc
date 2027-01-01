@@ -1,0 +1,14 @@
+{
+  "globs": ["**/*.md"],
+  "ignores": ["**/node_modules", "dist", "build", "e2e/out", "internal/web/static/fluent"],
+  "config": {
+    // One line for each paragraph. The editor wraps it.
+    "MD013": false,
+    // The README has a centered title and pictures with a size.
+    "MD033": false,
+    // The pull request template has short bold labels.
+    "MD036": false,
+    // The README starts with HTML, and the pull request template has no title.
+    "MD041": false,
+  },
+}

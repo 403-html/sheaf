@@ -39,12 +39,12 @@ Most mail comes from machines, and only a number, a name or a date changes. Shea
 
 Get the file for your system from [Releases](https://github.com/403-html/sheaf/releases). No release there yet? Build it [from the source](#from-the-source).
 
-| System | File | How |
-|---|---|---|
-| Linux (Ubuntu 24.04, Debian 13 or newer) | `linux-amd64.deb`, `linux-arm64.deb` | `sudo apt install ./sheaf-*.deb` |
-| Windows 10 or 11 | `windows-setup.exe` | Start it. It needs no administrator rights |
-| Windows, without an installer | `windows-amd64.zip`, `windows-arm64.zip` | Unpack it and start `Sheaf.exe` |
-| macOS 12 or newer | `mac.zip` | Unpack it and move Sheaf to Applications |
+| System                                   | File                                     | How                                        |
+| ---------------------------------------- | ---------------------------------------- | ------------------------------------------ |
+| Linux (Ubuntu 24.04, Debian 13 or newer) | `linux-amd64.deb`, `linux-arm64.deb`     | `sudo apt install ./sheaf-*.deb`           |
+| Windows 10 or 11                         | `windows-setup.exe`                      | Start it. It needs no administrator rights |
+| Windows, without an installer            | `windows-amd64.zip`, `windows-arm64.zip` | Unpack it and start `Sheaf.exe`            |
+| macOS 12 or newer                        | `mac.zip`                                | Unpack it and move Sheaf to Applications   |
 
 The programs have no paid signature yet, so Windows and macOS warn you at the first start:
 
@@ -68,21 +68,21 @@ tools/install
 
 ### Commands
 
-| Command | What it does |
-|---|---|
-| `sheaf` | Opens the window |
-| `sheaf demo` | Opens the window with made-up mail. It needs no account |
-| `sheaf scan` | Scans and applies your rules without the window, for a timer |
-| `sheaf rules.sheaf` | Opens the import of a `.sheaf` file |
+| Command             | What it does                                                 |
+| ------------------- | ------------------------------------------------------------ |
+| `sheaf`             | Opens the window                                             |
+| `sheaf demo`        | Opens the window with made-up mail. It needs no account      |
+| `sheaf scan`        | Scans and applies your rules without the window, for a timer |
+| `sheaf rules.sheaf` | Opens the import of a `.sheaf` file                          |
 
 ## Documentation
 
-| Page | Content |
-|---|---|
-| [Guide](docs/guide.md) | First start, groups, writing, search, keys, folders, export and import |
-| [Rules and groups](docs/rules.md) | How patterns, rules and protected groups work |
-| [Privacy and safety](docs/privacy.md) | What Sheaf reads, saves and connects to, and how undo works |
-| [Development](docs/development.md) | Commands, code, tests and languages |
+| Page                                  | Content                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------- |
+| [Guide](docs/guide.md)                | First start, groups, writing, search, keys, folders, export and import |
+| [Rules and groups](docs/rules.md)     | How patterns, rules and protected groups work                          |
+| [Privacy and safety](docs/privacy.md) | What Sheaf reads, saves and connects to, and how undo works            |
+| [Development](docs/development.md)    | Commands, code, tests and languages                                    |
 
 ## Limits
 
