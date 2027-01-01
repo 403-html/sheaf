@@ -54,11 +54,11 @@ export function search(mode) {
 }
 function markPick(i, still) {
   pick = i;
-  [...found.querySelectorAll(".opt")].forEach((option, index) => {
-    option.setAttribute("aria-selected", String(index === i));
+  [...found.querySelectorAll(".opt")].forEach((line, index) => {
+    line.setAttribute("aria-selected", String(index === i));
     if (index === i) {
-      if (!still) option.scrollIntoView({ block: "nearest" });
-      searchBox.setAttribute("aria-activedescendant", option.id);
+      if (!still) line.scrollIntoView({ block: "nearest" });
+      searchBox.setAttribute("aria-activedescendant", line.id);
     }
   });
   if (i < 0) searchBox.removeAttribute("aria-activedescendant");
@@ -181,25 +181,31 @@ function offerFound(text, answer) {
   const words = [...wordsOf(text), ...(answer.lit ?? [])];
   const mark = (shownText) => lit(shownText, words);
   const to = pagesFor(text).map((target) => pageLine(target, mark));
-  const hasSome = answer.total > 0;
-  const similar = answer.near ? answer.items : (answer.similar ?? []);
-  const groups = hasSome && !answer.near ? groupLines(text, answer, mark) : [];
-  const isMore = answer.total > answer.items.length;
-  const mails = hasSome && !answer.near ? answer.items.map((mail) => mailLine(text, mail, mark)) : [];
-  if (mails.length && isMore) mails.push(allLine("mails", tr("all-mails"), answer.total));
-  const near = similar.map((mail) => mailLine(text, mail, mark));
-  if (near.length && answer.near && isMore) near.push(allLine("mails", tr("find-all-similar"), answer.total));
-  const isEmpty = !to.length && !hasSome && !similar.length;
+  const exact = answer.near
+    ? []
+    : [...partOf("groups", groupLines(text, answer, mark)), ...mailPart(text, answer, mark)];
+  const similar = partOf("find-similar", similarLines(text, answer, mark));
+  const isEmpty = !to.length && !exact.length && !similar.length;
   show(
     ...partOf("find-go", to),
-    ...partOf("groups", groups),
-    ...partOf("mails", mails),
-    ...partOf("find-similar", near),
+    ...exact,
+    ...similar,
     isEmpty && el("div", { class: "none", role: "presentation" }, icon("search"), tr("search-none")),
     text.length > 2 &&
       !inSpam() &&
       option("more-of last", () => search("mails"), icon("read"), el("span", { class: "cut" }, tr("find-inside"))),
   );
+}
+function mailPart(text, { items, total }, mark) {
+  const lines = items.map((mail) => mailLine(text, mail, mark));
+  if (total > items.length) lines.push(allLine("mails", tr("all-mails"), total));
+  return partOf("mails", lines);
+}
+function similarLines(text, answer, mark) {
+  const lines = (answer.near ? answer.items : (answer.similar ?? [])).map((mail) => mailLine(text, mail, mark));
+  if (answer.near && lines.length && answer.total > lines.length)
+    lines.push(allLine("mails", tr("find-all-similar"), answer.total));
+  return lines;
 }
 const partOf = (name, lines) => (lines.length ? [part(tr(name)), ...lines] : []);
 function pagesFor(text) {
@@ -234,7 +240,8 @@ const allLine = (mode, title, total) =>
     el("span", { class: "num" }, num(total)),
   );
 const placeChip = (row) => chip(placeName(row), row.group === GROUP.SUSPICIOUS ? "red" : "grey");
-function groupLines(text, { keys }, mark) {
+function groupLines(text, { keys, total }, mark) {
+  if (!total) return [];
   const rows = app.state.rows
     .filter((row) => keys?.[row.key] && sum(row.counts))
     .sort((first, second) => keys[first.key] - keys[second.key]);

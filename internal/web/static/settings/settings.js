@@ -36,140 +36,26 @@ export function settings(wanted) {
     scroll(TABS[tab]()),
   ];
 }
-function layout() {
-  const now = look();
-  const set = (key) => (value) => {
-    pref("look", JSON.stringify({ ...look(), [key]: value }));
-    applyLook();
-    page.render();
-    document.querySelector(`#list [data-key="${key}"] [data-value="${value}"]`)?.focus();
-  };
-  const pick = (key, values, about) => {
-    const control = choice(
-      tr(key),
-      now[key],
-      values.map((value) => [value, tr(`${key}-${value}`)]),
-      set(key),
-    );
-    control.dataset.key = key;
-    return option(tr(key), control, about);
-  };
-  const pages = [
-    [pageOf(GROUP.PATTERNS), groupName(GROUP.PATTERNS)],
-    [pageOf(GROUP.PEOPLE), groupName(GROUP.PEOPLE)],
-    ["inbox", tr("whole-inbox")],
-    ["unread", tr("unread")],
-  ];
-  return el(
+const layout = () =>
+  el(
     "div",
     { class: "sheet" },
     section(
       tr("look"),
-      pick("theme", ["dark", "light", "system"]),
-      pick("density", ["normal", "compact"]),
-      pick("size", ["normal", "large"]),
+      lookPick("theme", ["dark", "light", "system"]),
+      lookPick("density", ["normal", "compact"]),
+      lookPick("size", ["normal", "large"]),
     ),
-    section(
-      tr("menu-lines"),
-      ...MENU().map(([line, mark, text]) => {
-        const row = option(
-          el("span", { class: "with" }, icon(mark), text),
-          toggle(
-            !off(line),
-            text,
-            (isOn) => {
-              set("off")(isOn ? look().off.filter((other) => other !== line) : [...look().off, line]);
-              document.querySelector(`#list [data-line="${line}"]`)?.focus();
-            },
-            { "data-line": line },
-          ),
-          line === "folders" ? tr("tree-about") : null,
-        );
-        if (line === "starred") {
-          row.classList.add("many");
-          row.append(...stars());
-        }
-        return row;
-      }),
-    ),
+    section(tr("menu-lines"), ...MENU().map(menuLine)),
     section(
       tr("reading"),
-      pick("reader", ["beside", "full"]),
-      option(
-        tr("quick"),
-        toggle(
-          now.quick,
-          tr("quick"),
-          (isOn) => {
-            set("quick")(isOn);
-            document.querySelector('#list [data-word="quick"]')?.focus();
-          },
-          { "data-word": "quick" },
-        ),
-        tr("quick-about"),
-      ),
-      option(
-        tr("ask-spam"),
-        toggle(
-          now.ask,
-          tr("ask-spam"),
-          (isOn) => {
-            set("ask")(isOn);
-            document.querySelector('#list [data-word="ask"]')?.focus();
-          },
-          { "data-word": "ask" },
-        ),
-        tr("ask-spam-about"),
-      ),
-      option(
-        tr("start"),
-        select({
-          label: tr("start"),
-          value: now.start,
-          options: pages.map(([value, text]) => ({ value, text })),
-          onchange: set("start"),
-        }),
-      ),
+      lookPick("reader", ["beside", "full"]),
+      lookSwitch("quick", "quick"),
+      lookSwitch("ask", "ask-spam"),
+      startPick(),
     ),
-    app.state.window &&
-      section(
-        tr("window"),
-        app.state.window.canStart &&
-          option(
-            tr("window-start"),
-            toggle(app.state.window.start, tr("window-start"), startSwitch, { "data-word": "window-start" }),
-            tr("window-start-about"),
-          ),
-        option(
-          tr("window-keep"),
-          toggle(
-            app.state.prefs.keep === "1",
-            tr("window-keep"),
-            (isOn) => {
-              pref("keep", isOn ? "1" : "");
-              page.render();
-              document.querySelector('#list [data-word="window-keep"]')?.focus();
-            },
-            { "data-word": "window-keep" },
-          ),
-          tr("window-keep-about"),
-        ),
-      ),
-    app.state.window?.update &&
-      section(
-        tr("updates"),
-        option(
-          tr("update-auto"),
-          toggle(app.state.prefs.update === "1", tr("update-auto"), updateSwitch, {
-            "data-word": "update",
-            disabled: app.state.window.update.byHand,
-          }),
-          [
-            el("div", {}, tr(app.state.window.update.byHand ? "update-by-hand" : "update-about")),
-            el("div", {}, tr("update-now", { version: app.state.window.update.now })),
-          ],
-        ),
-      ),
+    app.state.window && windowSection(app.state.window),
+    app.state.window?.update && updateSection(app.state.window.update),
     section(
       tr("safety"),
       option(tr("sites"), toggle(app.state.sites.on, tr("sites"), sitesSwitch, { "data-word": "sites" }), sitesAbout()),
@@ -188,7 +74,98 @@ function layout() {
       ),
     ),
   );
+function setLook(key, value) {
+  pref("look", JSON.stringify({ ...look(), [key]: value }));
+  applyLook();
+  page.render();
 }
+const focusWord = (word) => document.querySelector(`#list [data-word="${word}"]`)?.focus();
+function lookPick(key, values) {
+  const options = values.map((value) => [value, tr(`${key}-${value}`)]);
+  const control = choice(tr(key), look()[key], options, (value) => {
+    setLook(key, value);
+    document.querySelector(`#list [data-key="${key}"] [data-value="${value}"]`)?.focus();
+  });
+  control.dataset.key = key;
+  return option(tr(key), control);
+}
+function lookSwitch(key, name) {
+  const change = (isOn) => {
+    setLook(key, isOn);
+    focusWord(key);
+  };
+  return option(tr(name), toggle(look()[key], tr(name), change, { "data-word": key }), tr(name + "-about"));
+}
+function menuLine([line, mark, text]) {
+  const change = (isOn) => {
+    const hidden = look().off.filter((other) => other !== line);
+    setLook("off", isOn ? hidden : [...hidden, line]);
+    document.querySelector(`#list [data-line="${line}"]`)?.focus();
+  };
+  const row = option(
+    el("span", { class: "with" }, icon(mark), text),
+    toggle(!off(line), text, change, { "data-line": line }),
+    line === "folders" ? tr("tree-about") : null,
+  );
+  if (line !== "starred") return row;
+  row.classList.add("many");
+  row.append(...stars());
+  return row;
+}
+function startPick() {
+  const pages = {
+    [pageOf(GROUP.PATTERNS)]: groupName(GROUP.PATTERNS),
+    [pageOf(GROUP.PEOPLE)]: groupName(GROUP.PEOPLE),
+    inbox: tr("whole-inbox"),
+    unread: tr("unread"),
+  };
+  return option(
+    tr("start"),
+    select({
+      label: tr("start"),
+      value: look().start,
+      options: Object.entries(pages).map(([value, text]) => ({ value, text })),
+      onchange: (value) => setLook("start", value),
+    }),
+  );
+}
+function windowSection({ canStart, start }) {
+  const keep = (isOn) => {
+    pref("keep", isOn ? "1" : "");
+    page.render();
+    focusWord("window-keep");
+  };
+  const isKept = app.state.prefs.keep === "1";
+  return section(
+    tr("window"),
+    canStart &&
+      option(
+        tr("window-start"),
+        toggle(start, tr("window-start"), startSwitch, { "data-word": "window-start" }),
+        tr("window-start-about"),
+      ),
+    option(
+      tr("window-keep"),
+      toggle(isKept, tr("window-keep"), keep, { "data-word": "window-keep" }),
+      tr("window-keep-about"),
+    ),
+  );
+}
+const updateSection = ({ byHand, now }) =>
+  section(
+    tr("updates"),
+    option(
+      tr("update-auto"),
+      toggle(app.state.prefs.update === "1", tr("update-auto"), updateSwitch, {
+        "data-word": "update",
+        disabled: byHand,
+      }),
+      [
+        el("div", {}, tr(byHand ? "update-by-hand" : "update-about")),
+        el("div", {}, tr("update-now", { version: now })),
+      ],
+    ),
+  );
 async function startSwitch(isOn) {
   try {
     await api("window/start", { On: isOn });

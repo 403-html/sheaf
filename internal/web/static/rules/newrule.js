@@ -105,14 +105,15 @@ const kindOf = (from) =>
     ?.reasons.find((reason) => guarded().includes(reason));
 // Another action keeps the sender and the subject. The old values come back if the user returns to the first type.
 export function become(maker, value) {
+  const isSender = maker.does === "rule" || maker.field === "sender";
   const from = (maker.does === "rule" ? maker.sender : maker.value).trim().replace(/^@/, "");
-  const isOne = (maker.does === "rule" || maker.field === "sender") && from.includes("@");
+  const isOne = isSender && from.includes("@");
   // A group can take a whole domain or a word, but a pattern belongs to one sender.
   const isWide = value === "delete" || (value === "group" && (!maker.edit || !isOne));
   const does = isWide ? value : "rule";
   const act = isWide ? {} : { act: value };
   const next = { ...act, ...(value === "group" && { group: kindOf(from) ?? "HR" }) };
-  if (does === maker.does) return value === "archive" || maker.edit ? next : { ...next, by: "sender" };
+  if (does === maker.does) return next;
   if (maker.edit && does === maker.was.does) return { ...maker.was, does, ...act };
   return { does, ...next, ...(isWide ? wideFrom(maker, from, does) : senderFrom(maker, from, isOne)) };
 }

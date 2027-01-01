@@ -5,128 +5,134 @@ import { named } from "./contacts.js";
 
 const OFFERS = 6; // suggestions at once
 
-export function addressInput(draft, name, label) {
-  let list = [];
-  let index = -1;
-  let asked = 0;
-  const box = el("div", {
-    class: "people-list",
-    role: "listbox",
-    id: "people-" + name,
-    "aria-label": label,
-    hidden: true,
-  });
-  const hide = () => {
-    asked++;
-    box.hidden = true;
-    list = [];
-    index = -1;
-    input.setAttribute("aria-expanded", "false");
-    input.removeAttribute("aria-activedescendant");
-  };
-  const mark = (next) => {
-    index = next;
-    [...box.children].forEach((option, i) => {
-      option.setAttribute("aria-selected", String(i === next));
-      if (i === next) {
-        input.setAttribute("aria-activedescendant", option.id);
-        option.scrollIntoView({ block: "nearest" });
-      }
+export const addressInput = (draft, name, label) => new AddressInput(draft, name, label).view;
+
+// A comma in quotes is a part of a name. This gives the place where the last address starts.
+function lastStart(text) {
+  let isQuoted = false;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '"') isQuoted = !isQuoted;
+    else if (!isQuoted && (text[i] === "," || text[i] === ";")) start = i + 1;
+  }
+  return start;
+}
+// 2: each word starts a name or the address. 1: each word is somewhere in them.
+function score(person, words) {
+  const names = wordsOf(person.name || "");
+  const address = person.addr.toLowerCase();
+  const fits = (test) => words.every((word) => test(address, word) || names.some((part) => test(part, word)));
+  if (!fits((text, word) => text.includes(word))) return 0;
+  return fits((text, word) => text.startsWith(word)) ? 2 : 1;
+}
+class AddressInput {
+  list = []; // the people in the open list
+  index = -1;
+  asked = 0;
+  constructor(draft, name, label) {
+    this.draft = draft;
+    this.name = name;
+    this.box = el("div", {
+      class: "people-list",
+      role: "listbox",
+      id: "people-" + name,
+      "aria-label": label,
+      hidden: true,
     });
-  };
-  // A comma in quotes is a part of a name.
-  const cut = (text) => {
-    let quoted = false;
-    let i = 0;
-    for (let key = 0; key < text.length; key++) {
-      if (text[key] === '"') quoted = !quoted;
-      else if (!quoted && (text[key] === "," || text[key] === ";")) i = key + 1;
-    }
-    return i;
-  };
-  const pick = (person) => {
-    const i = cut(input.value);
-    input.value = draft[name] = input.value.slice(0, i).trimEnd() + (i ? " " : "") + named(person) + ", ";
-    hide();
+    this.input = el("input", {
+      name,
+      value: draft[name],
+      autocomplete: "off",
+      spellcheck: "false",
+      role: "combobox",
+      "aria-expanded": "false",
+      "aria-autocomplete": "list",
+      "aria-controls": this.box.id,
+      oninput: () => {
+        draft[name] = this.input.value;
+        this.show();
+      },
+      onblur: () => this.hide(),
+      onkeydown: (event) => this.key(event),
+    });
+    this.view = el("label", { class: "to" }, el("span", {}, label), this.input, this.box);
+  }
+  hide() {
+    this.asked++;
+    this.box.hidden = true;
+    this.list = [];
+    this.index = -1;
+    this.input.setAttribute("aria-expanded", "false");
+    this.input.removeAttribute("aria-activedescendant");
+  }
+  mark(next) {
+    this.index = next;
+    [...this.box.children].forEach((option, i) => option.setAttribute("aria-selected", String(i === next)));
+    const now = this.box.children[next];
+    this.input.setAttribute("aria-activedescendant", now.id);
+    now.scrollIntoView({ block: "nearest" });
+  }
+  pick(person) {
+    const { input } = this;
+    const start = lastStart(input.value);
+    const before = input.value.slice(0, start).trimEnd() + (start ? " " : "");
+    input.value = this.draft[this.name] = before + named(person) + ", ";
+    this.hide();
     showSave();
     input.focus();
     input.scrollLeft = input.scrollWidth;
-  };
-  const show = async () => {
-    const mine = ++asked;
-    const i = cut(input.value);
-    const words = wordsOf(input.value.slice(i));
-    if (!words.length || input.selectionStart < i) return hide();
+  }
+  async show() {
+    const { input } = this;
+    const mine = ++this.asked;
+    const start = lastStart(input.value);
+    const typed = input.value.slice(start).trim().toLowerCase();
+    const words = wordsOf(typed);
+    if (!words.length || input.selectionStart < start) return this.hide();
     const all = (await app.contacts) ?? [];
-    if (mine !== asked || document.activeElement !== input) return;
-    const used = input.value.slice(0, i).toLowerCase();
-    const score = (mail) => {
-      const names = wordsOf(mail.name || "");
-      const address = mail.addr.toLowerCase();
-      if (!words.every((word) => address.includes(word) || names.some((part) => part.includes(word)))) return 0;
-      return words.every((word) => address.startsWith(word) || names.some((part) => part.startsWith(word))) ? 2 : 1;
-    };
-    list = all
-      .map((person) => [score(person), person])
+    if (mine !== this.asked || document.activeElement !== input) return;
+    const used = input.value.slice(0, start).toLowerCase();
+    const list = all
+      .map((person) => [score(person, words), person])
       .filter(([points, person]) => points && !used.includes(person.addr.toLowerCase()))
       .sort((first, second) => second[0] - first[0])
       .slice(0, OFFERS)
       .map(([, person]) => person);
-    if (!list.length || (list.length === 1 && input.value.slice(i).trim().toLowerCase() === list[0].addr.toLowerCase()))
-      return hide();
-    box.replaceChildren(
-      ...list.map((mail, key) =>
-        el(
-          "div",
-          {
-            class: "opt",
-            role: "option",
-            id: `people-${name}-${key}`,
-            "aria-selected": "false",
-            onpointerdown: (event) => {
-              event.preventDefault();
-              pick(mail);
-            },
-            onpointermove: () => index !== key && mark(key),
-          },
-          avatar(mail.name || mail.addr, mail.addr),
-          el("div", { class: "cut" }, lit(mail.name || mail.addr, words)),
-          mail.name && mail.name !== mail.addr && el("div", { class: "cut dim" }, lit(mail.addr, words)),
-        ),
-      ),
-    );
-    box.hidden = false;
+    if (!list.length || (list.length === 1 && typed === list[0].addr.toLowerCase())) return this.hide();
+    this.list = list;
+    this.box.replaceChildren(...list.map((person, i) => this.line(person, i, words)));
+    this.box.hidden = false;
     input.setAttribute("aria-expanded", "true");
-    mark(0);
-  };
-  const input = el("input", {
-    name,
-    value: draft[name],
-    autocomplete: "off",
-    spellcheck: "false",
-    role: "combobox",
-    "aria-expanded": "false",
-    "aria-autocomplete": "list",
-    "aria-controls": box.id,
-    oninput: (event) => {
-      draft[name] = event.target.value;
-      show();
-    },
-    onblur: hide,
-    onkeydown: (event) => {
-      if (box.hidden || event.isComposing || event.ctrlKey || event.metaKey) return;
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        mark((index + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
-      } else if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {
-        event.preventDefault();
-        pick(list[index]);
-      } else if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        hide();
-      }
-    },
-  });
-  return el("label", { class: "to" }, el("span", {}, label), input, box);
+    this.mark(0);
+  }
+  line(person, i, words) {
+    return el(
+      "div",
+      {
+        class: "opt",
+        role: "option",
+        id: `people-${this.name}-${i}`,
+        "aria-selected": "false",
+        onpointerdown: (event) => {
+          event.preventDefault(); // the field keeps the focus
+          this.pick(person);
+        },
+        onpointermove: () => this.index !== i && this.mark(i),
+      },
+      avatar(person.name || person.addr, person.addr),
+      el("div", { class: "cut" }, lit(person.name || person.addr, words)),
+      person.name && person.name !== person.addr && el("div", { class: "cut dim" }, lit(person.addr, words)),
+    );
+  }
+  key(event) {
+    if (this.box.hidden || event.isComposing || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowDown: 1, ArrowUp: this.list.length - 1 }[event.key];
+    const isPick = event.key === "Enter" || (event.key === "Tab" && !event.shiftKey);
+    if (!step && step !== 0 && !isPick && event.key !== "Escape") return;
+    event.preventDefault();
+    if (isPick) return this.pick(this.list[this.index]);
+    if (event.key !== "Escape") return this.mark((this.index + step) % this.list.length);
+    event.stopPropagation();
+    this.hide();
+  }
 }
