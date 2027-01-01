@@ -1,4 +1,4 @@
-// All parts of the design system. See design.html.
+// All parts of the design system. See internal/web/stories.
 export {
   avatar,
   chip,

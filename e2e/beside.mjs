@@ -37,32 +37,8 @@ await row(0).click();
 await read.locator("h2").waitFor();
 ok("no question", !(await page.locator("dialog.box").count()));
 ok("the draft stays", (await text()) === "My plan");
-let readBox = await box("#read");
-let draftBox = await box("#draft");
-ok(
-  "normal window: the mail is above",
-  readBox.y + readBox.height <= draftBox.y && Math.abs(readBox.x - draftBox.x) < 2,
-);
-await page.screenshot({ path: out + "/beside-normal.png" });
 await size(1920, 1000);
-readBox = await box("#read");
-draftBox = await box("#draft");
-ok("wide window: side by side", readBox.x + readBox.width <= draftBox.x && Math.abs(readBox.y - draftBox.y) < 2);
-await page.screenshot({ path: out + "/beside-wide.png" });
-ok(
-  "the address stays in its place",
-  await page.locator("#draft .writer").evaluate((node) => {
-    const rect = node.getBoundingClientRect();
-    const oneRect = node.querySelector(".turn").getBoundingClientRect();
-    const otherRect = node.querySelector(".name").getBoundingClientRect();
-    const next = node.parentElement.querySelector(".ib").getBoundingClientRect();
-    return (
-      rect.right <= next.left &&
-      otherRect.right <= oneRect.left + 1 &&
-      Math.abs(oneRect.top + oneRect.height / 2 - rect.top - rect.height / 2) < 4
-    );
-  }),
-);
+const readBox = await box("#read");
 // The line between them.
 const cutBox = await box("#cut");
 await page.mouse.move(cutBox.x + 6, cutBox.y + 300);
@@ -159,38 +135,6 @@ ok("a click brings the mail back", (await read.isVisible()) && (await form.count
 await read.getByRole("button", { name: "Close", exact: true }).click();
 await page.fill("[name=text]", "Hello");
 await page.fill("[name=subject]", "Holiday");
-// A narrow window: the draft becomes a bar.
-await size(1000, 760);
-ok("narrow: only the draft", (await page.locator("#list").isHidden()) && (await page.locator("#dock").isHidden()));
-await page.locator("#draft .shrink").click();
-ok(
-  "small: list and bar",
-  (await page.locator("#list").isVisible()) &&
-    (await page.locator("#draft").isHidden()) &&
-    /Holiday/.test(await page.locator("#dock").innerText()),
-);
-await page.screenshot({ path: out + "/beside-dock.png" });
-await row(3).click();
-await read.locator("h2").waitFor();
-ok("the mail over the bar", (await page.locator("#list").isHidden()) && (await page.locator("#dock").isVisible()));
-await page.screenshot({ path: out + "/beside-dock2.png" });
-await page.locator("#dock").click();
-ok("both at once", (await read.isVisible()) && (await text()) === "Hello");
-await page.screenshot({ path: out + "/beside-narrow.png" });
-await to("g/3");
-await page.waitForTimeout(300);
-ok("the menu makes it small", (await page.locator("#list").isVisible()) && (await page.locator("#dock").isVisible()));
-await size(420, 700);
-await page.screenshot({ path: out + "/beside-phone.png" });
-await page.locator("#dock").click();
-ok("back to the draft", (await text()) === "Hello" && (await page.locator("#list").isHidden()));
-await size(1400, 860);
-ok(
-  "a large window shows all again",
-  (await page.locator("#list").isVisible()) &&
-    (await page.locator("#draft").isVisible()) &&
-    (await page.locator("#dock").isHidden()),
-);
 // Another draft still asks.
 await page.keyboard.press("Control+s");
 await page

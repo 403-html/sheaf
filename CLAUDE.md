@@ -5,11 +5,12 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 ## Commands
 
 - Run with made-up mail: `go run . demo`
-- Once after you clone: `npm ci` (tools for development only, nothing of it goes into the app)
+- Once after you clone: `npm ci && npx playwright install chromium` (tools for development only, nothing of it goes into the app)
 - Format the page code and Markdown: `npm run format` (Prettier). `npm run lint:text` checks the Markdown. Go has `gofmt`.
 - Check before each commit: `tools/check` (format, lint, vet for Linux, Windows and macOS, tests). `npm run lint` runs only the lint.
 - The real program: `tools/desktop` builds it, `tools/install` puts it in the app menu. A plain `go build` has no window and is only for tests.
 - Page tests without a browser window, with Vitest: `npm test`. They are in `internal/web/pagetest/`, and `tools/check` runs them.
+- Parts of the design system and layout: `npm run stories` opens Storybook. Each story in `internal/web/stories/` is also a test in a real browser, and `npm test` runs it.
 - Each Go line has a test, or a reason: `// uncovered: why`. `tools/coverage` shows what is open, and `tools/check` runs it.
 - Mutation tests for the changed lines: `tools/mutants.mjs [go|page] [base]`. GitHub runs them for each commit of a PR. Each mistake needs a test that finds it, or a named reason.
 - Page tests: `go build -o sheaf . && e2e/run`, or `e2e/run <name>` for one. Results are in `e2e/out/`.
@@ -53,7 +54,7 @@ A desktop mail client that groups look-alike mail, so one decision works for man
 - No hidden errors. Handle an error, or pass it on.
 - An exception names its rule and says why: `//nolint:mnd // why` in Go, `// eslint-disable-next-line rule -- why` in the page.
 - New and changed code has tests. A fix comes with a test that fails without it.
-- Test at the lowest level that can show the problem. A page test in `e2e` is only for a whole journey of the user, not for one button.
+- Test at the lowest level that can show the problem. A size or a position is a story. A page test in `e2e` is only for a whole journey of the user, not for one button.
 
 ## Rules for changes
 

@@ -1,4 +1,4 @@
-import js from "@eslint/js";
+import base from "@eslint/js";
 import globals from "globals";
 
 // Short names that everybody knows: a counter, an identifier, a yes, a target, and the two helpers of each view.
@@ -30,18 +30,16 @@ const small = {
 
 export default [
   { ignores: ["internal/web/static/fluent/", "dist/", "build/", "e2e/out/"] },
-  js.configs.recommended,
+  base.configs.recommended,
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
   {
     files: ["internal/web/static/**/*.js"],
     languageOptions: { globals: globals.browser },
     rules: { ...readable, ...safe, ...small },
   },
-  // The page with all parts of the design shows made-up numbers.
-  { files: ["internal/web/static/design.js"], rules: { "no-magic-numbers": "off" } },
   // Tests may have numbers and long tables of cases.
   {
-    files: ["e2e/**/*.mjs", "tools/**/*.mjs", "internal/web/pagetest/*.js"],
+    files: ["e2e/**/*.mjs", "tools/**/*.mjs", "internal/web/{pagetest,stories}/**/*.js", ".storybook/*.js", "*.js"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     rules: { ...readable, ...safe },
   },
