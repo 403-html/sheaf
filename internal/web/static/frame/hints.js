@@ -18,7 +18,7 @@ const hintStep = () =>
       : app.state.prefs.intro !== "2" &&
           !off("starred") &&
           count(
-            app.state.rows.filter((r) => r.group !== GROUP.SPAM),
+            app.state.rows.filter((row) => row.group !== GROUP.SPAM),
             "starred",
           ) > 0
         ? "starred"
@@ -30,8 +30,8 @@ export const hintDone = (step = hintStep()) => {
   }
 };
 function fillHint(step) {
-  const n = count(
-    app.state.rows.filter((r) => r.group !== GROUP.SPAM),
+  const total = count(
+    app.state.rows.filter((row) => row.group !== GROUP.SPAM),
     "starred",
   );
   const btn = (text, onclick, cls = "") => el("button", { type: "button", class: "btn " + cls, onclick }, tr(text));
@@ -39,7 +39,7 @@ function fillHint(step) {
     ...(step === "inbox"
       ? [el("b", {}, tr("whole-inbox")), el("div", {}, tr("hint-text")), btn("hint-ok", () => hintDone(step))]
       : [
-          el("b", {}, tr("hint-stars", { n })),
+          el("b", {}, tr("hint-stars", { n: total })),
           el("div", {}, tr("hint-stars-text")),
           el(
             "div",
@@ -61,35 +61,35 @@ export const hintSoon = () => {
 };
 export function placeHint() {
   const step = hintStep();
-  const at = step && $(`#side a[href="#${step}"]`);
-  hintBox.hidden = !at;
-  if (!at) return;
+  const anchor = step && $(`#side a[href="#${step}"]`);
+  hintBox.hidden = !anchor;
+  if (!anchor) return;
   if (placeHint.step !== step) {
     placeHint.step = step;
     placeHint.y = -1;
     fillHint(step);
   }
-  if (placeHint.y !== at.offsetTop) {
-    placeHint.y = at.offsetTop;
-    at.scrollIntoView({ block: "nearest" });
+  if (placeHint.y !== anchor.offsetTop) {
+    placeHint.y = anchor.offsetTop;
+    anchor.scrollIntoView({ block: "nearest" });
   } // the menu got longer or shorter
-  const r = at.getBoundingClientRect();
+  const rect = anchor.getBoundingClientRect();
   const box = $("#side").getBoundingClientRect();
-  if (r.bottom > box.bottom + 1 || r.top < box.top - 1) {
+  if (rect.bottom > box.bottom + 1 || rect.top < box.top - 1) {
     hintBox.hidden = true;
     return;
   } // the line is scrolled away
-  const top = Math.max(8, Math.min(innerHeight - hintBox.offsetHeight - 8, r.top + r.height / 2 - 28));
-  hintBox.style.left = r.right + 14 + "px";
+  const top = Math.max(8, Math.min(innerHeight - hintBox.offsetHeight - 8, rect.top + rect.height / 2 - 28));
+  hintBox.style.left = rect.right + 14 + "px";
   hintBox.style.top = top + "px";
-  hintBox.style.setProperty("--tip", r.top + r.height / 2 - top - 6 + "px");
+  hintBox.style.setProperty("--tip", rect.top + rect.height / 2 - top - 6 + "px");
 }
 new ResizeObserver(() => {
   placeHint.step = "";
   hintSoon();
 }).observe($("#side"));
 $("#side").addEventListener("scroll", hintSoon);
-$("#side").addEventListener("click", (e) => {
+$("#side").addEventListener("click", (event) => {
   const step = hintStep();
-  if (step && e.target.closest(`a[href="#${step}"]`)) hintDone(step);
+  if (step && event.target.closest(`a[href="#${step}"]`)) hintDone(step);
 });

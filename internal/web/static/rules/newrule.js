@@ -32,85 +32,95 @@ export async function newRule(start = {}) {
   page.renderList();
   countRule();
 }
-const wiped = (m) => ({
-  ID: same(m) ? m.id : 0,
-  Field: m.field,
-  Sender: m.field === "domain" ? "x@" + m.value.replace(/^@/, "") : m.value,
-  Name: m.value,
+const wiped = (maker) => ({
+  ID: same(maker) ? maker.id : 0,
+  Field: maker.field,
+  Sender: maker.field === "domain" ? "x@" + maker.value.replace(/^@/, "") : maker.value,
+  Name: maker.value,
   Subject: "",
-  Pattern: m.text,
+  Pattern: maker.text,
   Typed: true,
-  Account: m.account,
+  Account: maker.account,
 });
-const changed = (m) => ({
-  ID: same(m) ? m.id : 0,
-  Sender: m.sender,
-  Account: m.account,
-  Pattern: m.text,
+const changed = (maker) => ({
+  ID: same(maker) ? maker.id : 0,
+  Sender: maker.sender,
+  Account: maker.account,
+  Pattern: maker.text,
   Action:
-    m.act === "archive" ? (m.days ? "after:" + m.days : "archive") : m.act === "group" ? "group:" + m.group : m.act,
+    maker.act === "archive"
+      ? maker.days
+        ? "after:" + maker.days
+        : "archive"
+      : maker.act === "group"
+        ? "group:" + maker.group
+        : maker.act,
 });
 let countAt = 0;
 // An empty form is not a mistake yet, so it shows no error.
-const filled = (m) => (m.does === "rule" ? m.sender.includes("@") : m.field === "any" || m.value.trim().length > 2);
+const filled = (maker) =>
+  maker.does === "rule" ? maker.sender.includes("@") : maker.field === "any" || maker.value.trim().length > 2;
 async function countRule() {
-  const m = app.maker;
+  const maker = app.maker;
   const id = ++countAt;
-  let v = null;
+  let row = null;
   let bad = "";
-  if (filled(m) && m.does !== "group")
+  if (filled(maker) && maker.does !== "group")
     try {
-      v = m.does === "rule" ? await api("rule/edit/preview", changed(m)) : await api("sweep/preview", wiped(m));
-    } catch (e) {
-      bad = srv(e.message);
+      row =
+        maker.does === "rule"
+          ? await api("rule/edit/preview", changed(maker))
+          : await api("sweep/preview", wiped(maker));
+    } catch (error) {
+      bad = srv(error.message);
     }
-  if (app.maker !== m || id !== countAt) return;
-  const seen = v?.pattern ?? v?.words?.join(" ");
+  if (app.maker !== maker || id !== countAt) return;
+  const seen = row?.pattern ?? row?.words?.join(" ");
   const says = { archive: "rule-now", spam: "rule-to-spam", delete: "rule-now-spam" }[
-    m.does === "rule" ? m.act : m.does
+    maker.does === "rule" ? maker.act : maker.does
   ];
-  m.bad = !!bad;
+  maker.bad = !!bad;
   document.querySelector("#read .seen")?.replaceChildren(seen ? pattern(seen) : "");
-  document.querySelector("#read .count")?.replaceChildren(bad || (v && says ? tr(says, { n: v.count }) : ""));
-  document.querySelector("#read .opt .btn")?.toggleAttribute("disabled", m.bad || !filled(m) || working);
+  document.querySelector("#read .count")?.replaceChildren(bad || (row && says ? tr(says, { n: row.count }) : ""));
+  document.querySelector("#read .opt .btn")?.toggleAttribute("disabled", maker.bad || !filled(maker) || working);
 }
 // The addresses of a domain that wrote, the one with the most mail first.
 const sendersAt = (domain) => {
-  const n = {};
-  for (const r of app.state.rows) {
-    const at = r.sender.split("@")[1] ?? "";
-    if (r.group !== GROUP.SPAM && domain && (at === domain || at.endsWith("." + domain)))
-      n[r.sender] = (n[r.sender] ?? 0) + sum(r.counts);
+  const numbers = {};
+  for (const row of app.state.rows) {
+    const host = row.sender.split("@")[1] ?? "";
+    if (row.group !== GROUP.SPAM && domain && (host === domain || host.endsWith("." + domain)))
+      numbers[row.sender] = (numbers[row.sender] ?? 0) + sum(row.counts);
   }
-  return Object.keys(n).sort((x, y) => n[y] - n[x]);
+  return Object.keys(numbers).sort((first, second) => numbers[second] - numbers[first]);
 };
 // The protected group that mail of this address or domain is in now.
 const kindOf = (from) =>
   app.state.rows
     .find(
-      (r) =>
-        r.group === GROUP.PROTECTED &&
+      (row) =>
+        row.group === GROUP.PROTECTED &&
         from &&
-        (r.sender === from || r.sender.endsWith("@" + from) || r.sender.endsWith("." + from)),
+        (row.sender === from || row.sender.endsWith("@" + from) || row.sender.endsWith("." + from)),
     )
-    ?.reasons.find((x) => guarded().includes(x));
+    ?.reasons.find((reason) => guarded().includes(reason));
 // Another action keeps the sender and the subject. The old values come back if the user returns to the first type.
-function become(m, v) {
-  const from = (m.does === "rule" ? m.sender : m.value).trim().replace(/^@/, "");
-  const one = m.does === "rule" || m.field === "sender" ? from.includes("@") : false;
-  const site = !one && m.field === "domain";
+function become(maker, value) {
+  const from = (maker.does === "rule" ? maker.sender : maker.value).trim().replace(/^@/, "");
+  const one = maker.does === "rule" || maker.field === "sender" ? from.includes("@") : false;
+  const site = !one && maker.field === "domain";
   // A group can take a whole domain or a word, but a pattern belongs to one sender.
-  const does = v === "delete" ? v : v === "group" && (!m.edit || !one) ? "group" : "rule";
-  const act = does === "rule" ? { act: v } : {};
-  if (does === m.does)
+  const does = value === "delete" ? value : value === "group" && (!maker.edit || !one) ? "group" : "rule";
+  const act = does === "rule" ? { act: value } : {};
+  if (does === maker.does)
     return {
       ...act,
-      ...(v === "group" && { group: kindOf(from) ?? "HR" }),
-      ...(v !== "archive" && !m.edit && { by: "sender" }),
+      ...(value === "group" && { group: kindOf(from) ?? "HR" }),
+      ...(value !== "archive" && !maker.edit && { by: "sender" }),
     };
-  if (m.edit && does === m.was.does) return { ...m.was, does, ...act };
+  if (maker.edit && does === maker.was.does) return { ...maker.was, does, ...act };
   const known = site ? sendersAt(from) : [];
-  const group = v === "group" && { group: kindOf(from) ?? "HR" };
+  const group = value === "group" && { group: kindOf(from) ?? "HR" };
   return {
     does,
     ...act,
@@ -118,18 +128,19 @@ function become(m, v) {
     ...(does === "rule"
       ? { sender: one ? from : (known[0] ?? ""), known: known.length > 1 ? known : null }
       : {
-          value: from || m.value,
+          value: from || maker.value,
           field:
-            m.does === "rule" || !["sender", "domain", ...(does === "delete" ? ["name", "any"] : [])].includes(m.field)
+            maker.does === "rule" ||
+            !["sender", "domain", ...(does === "delete" ? ["name", "any"] : [])].includes(maker.field)
               ? "sender"
-              : m.field,
+              : maker.field,
         }),
   };
 }
 export function renderRule() {
-  const m = app.maker;
+  const maker = app.maker;
   const set = (change, focus) => {
-    Object.assign(m, change);
+    Object.assign(maker, change);
     renderRule();
     countRule();
     if (focus) document.querySelector(`#read [data-value="${focus}"]`)?.focus();
@@ -140,30 +151,36 @@ export function renderRule() {
     page.renderList();
   };
   const field = (label, ...kids) => el("div", { class: "lab" }, label, ...kids);
-  const done = (r) => {
+  const done = (row) => {
     shut();
-    return r.archived ? archived(r) : r.spam ? spammed(r) : r.deleted ? deleted(r) : tr("saved");
+    return row.archived ? archived(row) : row.spam ? spammed(row) : row.deleted ? deleted(row) : tr("saved");
   };
   const save = async () => {
-    if (m.edit && !same(m))
+    if (maker.edit && !same(maker))
       return run(
         "rule/swap",
         {
-          Old: { rule: "r", delete: "s" }[m.was.does] + m.id,
+          Old: { rule: "r", delete: "s" }[maker.was.does] + maker.id,
           ...{
-            rule: { Rule: changed(m) },
-            delete: { Sweep: wiped(m) },
-            group: { Group: m.group, Word: m.value.trim() },
-          }[m.does],
+            rule: { Rule: changed(maker) },
+            delete: { Sweep: wiped(maker) },
+            group: { Group: maker.group, Word: maker.value.trim() },
+          }[maker.does],
         },
         done,
       );
-    if (m.does === "rule") return run("rule/edit", changed(m), done);
-    if (m.does === "delete") return run("sweep/make", wiped(m), done);
-    const b = app.state.builtins.find((x) => x.name === m.group);
+    if (maker.does === "rule") return run("rule/edit", changed(maker), done);
+    if (maker.does === "delete") return run("sweep/make", wiped(maker), done);
+    const rule = app.state.builtins.find((one) => one.name === maker.group);
     return run(
       "builtin",
-      { Name: b.name, off: b.off, auto: b.auto, also: [...b.also, m.value.trim()], except: b.except },
+      {
+        Name: rule.name,
+        off: rule.off,
+        auto: rule.auto,
+        also: [...rule.also, maker.value.trim()],
+        except: rule.except,
+      },
       done,
     );
   };
@@ -175,59 +192,65 @@ export function renderRule() {
       spellcheck: "false",
       "aria-label": label,
       ...props,
-      oninput: (e) => {
-        m[key] = e.target.value;
+      oninput: (event) => {
+        maker[key] = event.target.value;
         after();
-        btn.disabled = !filled(m);
+        btn.disabled = !filled(maker);
         countRule();
       },
     });
-    i.value = m[key];
+    i.value = maker[key];
     return i;
   };
-  const off = new Set(app.state.builtins.filter((b) => b.off).map((b) => b.name));
+  const off = new Set(app.state.builtins.filter((rule) => rule.off).map((rule) => rule.name));
   const where = () =>
     app.state.accounts.length > 1 &&
     field(
       tr("account"),
       select({
         label: tr("account"),
-        value: m.account,
+        value: maker.account,
         options: [
           { value: 0, text: tr("all") },
-          ...app.state.accounts.map((a) => ({ value: a.id, text: a.name, mark: avatar(a.name, a.name) })),
+          ...app.state.accounts.map((account) => ({
+            value: account.id,
+            text: account.name,
+            mark: avatar(account.name, account.name),
+          })),
         ],
-        onchange: (v) => {
-          m.account = v;
+        onchange: (value) => {
+          maker.account = value;
           countRule();
         },
       }),
     );
-  const pick = (on, run, ...kids) =>
-    el("button", { type: "button", class: "pick pat", "aria-pressed": String(on), onclick: run }, ...kids);
+  const pick = (isOn, run, ...kids) =>
+    el("button", { type: "button", class: "pick pat", "aria-pressed": String(isOn), onclick: run }, ...kids);
   // The patterns that the app found for this sender. One click takes one.
   const pats = el("div", { class: "pats" });
   const drawPats = () => {
-    const s = m.sender.trim().toLowerCase();
+    const sender = maker.sender.trim().toLowerCase();
     pats.replaceChildren(
       ...app.state.rows
-        .filter((r) => r.group === GROUP.PATTERNS && r.sender === s && sum(r.counts))
+        .filter((row) => row.group === GROUP.PATTERNS && row.sender === sender && sum(row.counts))
         .slice(0, 8)
-        .map((r) =>
+        .map((row) =>
           pick(
-            m.text === r.pattern,
-            () => set({ text: r.pattern }),
-            el("span", { class: "cut" }, pattern(r.pattern, r.holes)),
-            el("span", { class: "dim num" }, num(sum(r.counts))),
+            maker.text === row.pattern,
+            () => set({ text: row.pattern }),
+            el("span", { class: "cut" }, pattern(row.pattern, row.holes)),
+            el("span", { class: "dim num" }, num(sum(row.counts))),
           ),
         ),
     );
   };
   drawPats();
   const who = () => {
-    if (same(m)) return field(tr("col-for"), el("div", { class: "who" }, m.sender));
+    if (same(maker)) return field(tr("col-for"), el("div", { class: "who" }, maker.sender));
     const senders = [
-      ...new Set(app.state.rows.filter((r) => r.group !== GROUP.SPAM && r.sender.includes("@")).map((r) => r.sender)),
+      ...new Set(
+        app.state.rows.filter((row) => row.group !== GROUP.SPAM && row.sender.includes("@")).map((row) => row.sender),
+      ),
     ].sort();
     return field(
       tr("col-sender"),
@@ -235,16 +258,18 @@ export function renderRule() {
       el(
         "datalist",
         { id: "senders" },
-        senders.map((s) => el("option", { value: s })),
+        senders.map((sender) => el("option", { value: sender })),
       ),
-      m.known && [
+      maker.known && [
         el("div", {}, tr("rule-one-only")),
         el(
           "div",
           { class: "pats" },
-          m.known
+          maker.known
             .slice(0, 8)
-            .map((s) => pick(m.sender === s, () => set({ sender: s }), el("span", { class: "cut" }, s))),
+            .map((sender) =>
+              pick(maker.sender === sender, () => set({ sender: sender }), el("span", { class: "cut" }, sender)),
+            ),
         ),
       ],
     );
@@ -253,11 +278,11 @@ export function renderRule() {
   const words = () => {
     const i = text(tr("col-pattern"), "text", {}, drawPats);
     i.classList.add("mono");
-    const put = (w) => {
-      const at = i.selectionStart;
+    const put = (word) => {
+      const cursor = i.selectionStart;
       const end = i.selectionEnd;
-      i.value = (i.value.slice(0, at).trimEnd() + ` ${w} ` + i.value.slice(end).trimStart()).trim();
-      m.text = i.value;
+      i.value = (i.value.slice(0, cursor).trimEnd() + ` ${word} ` + i.value.slice(end).trimStart()).trim();
+      maker.text = i.value;
       i.focus();
       countRule();
     };
@@ -273,17 +298,17 @@ export function renderRule() {
           ["?", "hole-word"],
           ["*", "hole-value"],
           ["**", "hole-text"],
-        ].map(([w, t]) =>
+        ].map(([word, label]) =>
           el(
             "button",
-            { type: "button", class: "plus", onclick: () => put(w) },
+            { type: "button", class: "plus", onclick: () => put(word) },
             icon("plus"),
-            tr(t),
-            el("code", {}, w),
+            tr(label),
+            el("code", {}, word),
           ),
         ),
       ),
-      m.does === "rule" && pats,
+      maker.does === "rule" && pats,
     );
   };
   const groups = (skip) =>
@@ -291,18 +316,18 @@ export function renderRule() {
       tr("group"),
       select({
         label: tr("group"),
-        value: m.group,
+        value: maker.group,
         options: targetsOf()
-          .filter((t) => !skip.includes(t) && (t === m.group || !off.has(t)))
-          .map((t) => ({ value: t, text: kindName(t) })),
-        onchange: (v) => set({ group: v }),
+          .filter((target) => !skip.includes(target) && (target === maker.group || !off.has(target)))
+          .map((target) => ({ value: target, text: kindName(target) })),
+        onchange: (value) => set({ group: value }),
       }),
     );
   $("#read").replaceChildren(
     el(
       "div",
       { class: "bar" },
-      el("h1", { class: "cut" }, tr(m.edit ? "rule-edit" : "rule-new")),
+      el("h1", { class: "cut" }, tr(maker.edit ? "rule-edit" : "rule-new")),
       el("span", { class: "grow" }),
       iconBtn("close", tr("close"), shut),
     ),
@@ -313,7 +338,7 @@ export function renderRule() {
         tr("col-action"),
         choice(
           tr("col-action"),
-          m.does === "rule" ? m.act : m.does,
+          maker.does === "rule" ? maker.act : maker.does,
           [
             ["archive", tr("archive")],
             ["spam", tr("spam-always")],
@@ -321,61 +346,61 @@ export function renderRule() {
             ["keep", tr("keep-always")],
             ["group", tr("change-group")],
           ],
-          (v) => set(become(m, v), v),
+          (value) => set(become(maker, value), value),
         ),
       ),
-      m.does === "rule" && [
+      maker.does === "rule" && [
         who(),
         words(),
-        m.act === "archive" &&
+        maker.act === "archive" &&
           field(
             tr("rule-when"),
             select({
               label: tr("rule-when"),
-              value: m.days,
+              value: maker.days,
               options: [
                 { value: 0, text: tr("rule-at-once") },
-                ...[...new Set([...DAYS, m.days])]
+                ...[...new Set([...DAYS, maker.days])]
                   .filter(Boolean)
-                  .sort((a, b) => a - b)
-                  .map((n) => ({ value: n, text: tr("after-days", { n }) })),
+                  .sort((first, second) => first - second)
+                  .map((days) => ({ value: days, text: tr("after-days", { n: days }) })),
               ],
-              onchange: (v) => {
-                m.days = Number(v);
+              onchange: (value) => {
+                maker.days = Number(value);
                 countRule();
               },
             }),
           ),
-        m.act === "group" ? groups(["Patterns", "Suspicious"]) : where(),
-        el("div", { class: "dim" }, tr(m.edit ? "rule-edit-note" : "rule-safe")),
+        maker.act === "group" ? groups(["Patterns", "Suspicious"]) : where(),
+        el("div", { class: "dim" }, tr(maker.edit ? "rule-edit-note" : "rule-safe")),
       ],
-      m.does === "delete" && [
-        m.field !== "any" &&
+      maker.does === "delete" && [
+        maker.field !== "any" &&
           field(
             tr("col-sender"),
             choice(
               tr("col-sender"),
-              m.field,
+              maker.field,
               [
                 ["sender", tr("sweep-sender")],
                 ["domain", tr("sweep-domain")],
                 ["name", tr("sweep-name")],
               ],
-              (v) => set({ field: v }, v),
+              (value) => set({ field: value }, value),
             ),
             text(tr("col-sender"), "value", {
-              placeholder: { sender: "win@prize.example", domain: "prize.example", name: "Prize Team" }[m.field],
+              placeholder: { sender: "win@prize.example", domain: "prize.example", name: "Prize Team" }[maker.field],
             }),
           ),
         words(),
         where(),
         el("div", { class: "dim" }, tr("sweep-note")),
       ],
-      m.does === "group" && [
+      maker.does === "group" && [
         field(
           tr("col-for"),
           text(tr("col-for"), "value", {
-            placeholder: tr(["People", "Suspicious"].includes(m.group) ? "rule-hint-sender" : "rule-hint-any"),
+            placeholder: tr(["People", "Suspicious"].includes(maker.group) ? "rule-hint-sender" : "rule-hint-any"),
           }),
         ),
         groups(["Patterns"]),
@@ -384,5 +409,5 @@ export function renderRule() {
       el("div", { class: "opt" }, btn),
     ),
   );
-  btn.disabled ||= !filled(m);
+  btn.disabled ||= !filled(maker);
 }

@@ -11,38 +11,38 @@ import { left, unsubBtn } from "../core/unsub.js";
 import { nothing } from "./blank.js";
 
 export function unsubList() {
-  const ls = app.leaves.filter(
-    (l) =>
-      (sum(l.inbox) || sum(l.spam)) &&
-      wordsOf(app.query).every((w) =>
-        wordsOf(l.name + " " + l.sender)
+  const senders = app.leaves.filter(
+    (sender) =>
+      (sum(sender.inbox) || sum(sender.spam)) &&
+      wordsOf(app.query).every((word) =>
+        wordsOf(sender.name + " " + sender.sender)
           .join(" ")
-          .includes(w),
+          .includes(word),
       ),
   );
-  const mine = (l) => (app.account ? (l.ids[app.account] ?? []) : Object.values(l.ids).flat());
-  const box = (l) => mine(l).filter((id) => id > 0); // spam has negative numbers
-  const mailOf = (l) => (app.account && l.mails[app.account]) || l.mail;
-  const total = (l) => sum(l.inbox) + sum(l.spam);
-  const ids = (l) => [...new Set([...Object.keys(l.inbox), ...Object.keys(l.spam)])].map(Number);
+  const mine = (sender) => (app.account ? (sender.ids[app.account] ?? []) : Object.values(sender.ids).flat());
+  const box = (sender) => mine(sender).filter((id) => id > 0); // spam has negative numbers
+  const mailOf = (sender) => (app.account && sender.mails[app.account]) || sender.mail;
+  const total = (sender) => sum(sender.inbox) + sum(sender.spam);
+  const ids = (sender) => [...new Set([...Object.keys(sender.inbox), ...Object.keys(sender.spam)])].map(Number);
   return [
-    bar(tr("unsubscribe"), el("span", { class: "dim num" }, num(ls.length))),
+    bar(tr("unsubscribe"), el("span", { class: "dim num" }, num(senders.length))),
     scroll(
-      ls.length
+      senders.length
         ? dataTable("unsub", {
             label: tr("senders"),
-            rows: ls,
+            rows: senders,
             cls: () => "group",
-            onrow: (l) => page.open(mailOf(l)),
+            onrow: (sender) => page.open(mailOf(sender)),
             cols: [
-              { at: "lead", w: "34px", cell: (l) => avatar(l.name, l.sender) },
+              { at: "lead", w: "34px", cell: (sender) => avatar(sender.name, sender.sender) },
               {
                 at: "main",
                 key: "sender",
                 text: tr("col-sender"),
                 up: true,
-                by: (l) => l.name || l.sender,
-                cell: (l) => twoLines(l.name || shown(l), l.name && shown(l)),
+                by: (sender) => sender.name || sender.sender,
+                cell: (sender) => twoLines(sender.name || shown(sender), sender.name && shown(sender)),
               },
               {
                 at: "sub",
@@ -50,24 +50,24 @@ export function unsubList() {
                 key: "last",
                 text: tr("col-last"),
                 up: true,
-                by: (l) => mailOf(l).subject,
-                cell: (l) =>
+                by: (sender) => mailOf(sender).subject,
+                cell: (sender) =>
                   el(
                     "span",
                     { class: "end" },
-                    l.unsub.risky && chip(tr("risky"), "red"),
-                    sum(l.spam) > 0 && chip(tr("group-spam"), "grey"),
-                    l.still && chip(tr("still-writes"), "amber"),
-                    el("span", { class: "cut" }, mailOf(l).subject || tr("no-subject")),
+                    sender.unsub.risky && chip(tr("risky"), "red"),
+                    sum(sender.spam) > 0 && chip(tr("group-spam"), "grey"),
+                    sender.still && chip(tr("still-writes"), "amber"),
+                    el("span", { class: "cut" }, mailOf(sender).subject || tr("no-subject")),
                   ),
               },
               {
                 w: "auto",
-                cell: (l) =>
+                cell: (sender) =>
                   el(
                     "span",
                     { class: "end" },
-                    !app.account && app.state.accounts.length > 1 && ids(l).map((id) => chip(accName(id), "grey")),
+                    !app.account && app.state.accounts.length > 1 && ids(sender).map((id) => chip(accName(id), "grey")),
                   ),
               },
               {
@@ -75,8 +75,8 @@ export function unsubList() {
                 right: true,
                 key: "latest",
                 text: tr("col-latest"),
-                by: (l) => mailOf(l).date,
-                cell: (l) => el("span", { class: "when num" }, when(mailOf(l).date)),
+                by: (sender) => mailOf(sender).date,
+                cell: (sender) => el("span", { class: "when num" }, when(mailOf(sender).date)),
               },
               {
                 at: "side",
@@ -85,22 +85,22 @@ export function unsubList() {
                 key: "count",
                 text: tr("col-mails"),
                 by: total,
-                cell: (l) => count1(total(l)),
+                cell: (sender) => count1(total(sender)),
               },
               {
                 at: "acts",
                 w: "144px",
-                cell: (l) =>
+                cell: (sender) =>
                   el(
                     "div",
                     { class: "acts" },
-                    l.unsub.method === "link" && iconBtn("ok", tr("unsub-left"), () => left(l.id)),
-                    unsubBtn(l.id, l.unsub, l.name || l.sender, mailOf(l)),
-                    box(l).length > 0
-                      ? iconBtn("archive", tr("leave-archive"), () => archive(box(l)))
+                    sender.unsub.method === "link" && iconBtn("ok", tr("unsub-left"), () => left(sender.id)),
+                    unsubBtn(sender.id, sender.unsub, sender.name || sender.sender, mailOf(sender)),
+                    box(sender).length > 0
+                      ? iconBtn("archive", tr("leave-archive"), () => archive(box(sender)))
                       : el("span", { class: "ib" }),
-                    mine(l).length > 0
-                      ? iconBtn("remove", tr("leave-delete"), () => trash(mine(l)))
+                    mine(sender).length > 0
+                      ? iconBtn("remove", tr("leave-delete"), () => trash(mine(sender)))
                       : el("span", { class: "ib" }),
                   ),
               },

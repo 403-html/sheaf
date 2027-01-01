@@ -18,150 +18,160 @@ let ruleKind = "";
 // All that the user decided, in one list: what it is, what it does, and how to remove it.
 function myRules() {
   // These words belong to a built-in rule, so they open there.
-  const words = (b) => () => {
-    app.builtinEdit = b.name;
+  const words = (rule) => () => {
+    app.builtinEdit = rule.name;
     location.hash = encodeURIComponent("rules/built");
   };
   const all = tr("all");
   const own = (id) => (id ? accName(id) : all);
   const gone = () => tr("removed");
-  const off = (id) => waiting().some((q) => q.rule === id);
+  const off = (id) => waiting().some((step) => step.rule === id);
   const forget = (id, what) => ({ id, off: () => enqueue({ do: "forget", forget: what }, { rule: id, done: gone }) });
-  const word = (b, e, Except) => forget(`w${b.name} ${Except} ${e}`, { Word: { Name: b.name, Word: e, Except } });
+  const word = (rule, entry, Except) =>
+    forget(`w${rule.name} ${Except} ${entry}`, { Word: { Name: rule.name, Word: entry, Except } });
   return [
-    ...app.state.rules.map((r) => {
-      const days = daysOf(r.action);
-      const group = r.action.startsWith("group:") && r.action.slice(6);
-      const kind = days ? "later" : group ? "group" : r.action;
+    ...app.state.rules.map((row) => {
+      const days = daysOf(row.action);
+      const group = row.action.startsWith("group:") && row.action.slice(6);
+      const kind = days ? "later" : group ? "group" : row.action;
       return {
         kind,
-        used: ["keep", "group"].includes(kind) ? null : (app.state.used["r" + r.id] ?? 0),
-        account: r.account,
+        used: ["keep", "group"].includes(kind) ? null : (app.state.used["r" + row.id] ?? 0),
+        account: row.account,
         icon: { spam: "spam", archive: "always", later: "clock", group: "tag", keep: "keep" }[kind],
-        who: r.sender,
-        text: r.pattern,
+        who: row.sender,
+        text: row.pattern,
         pat: true,
         does: days
           ? tr("after-days", { n: days })
           : group
             ? kindName(group)
-            : tr({ archive: "archive-always", spam: "spam-always" }[r.action] ?? "keep-always"),
-        scope: own(r.account),
+            : tr({ archive: "archive-always", spam: "spam-always" }[row.action] ?? "keep-always"),
+        scope: own(row.account),
         edit: () =>
           newRule({
             edit: true,
             does: "rule",
-            id: r.id,
-            account: r.account,
-            sender: r.sender,
-            text: r.pattern,
-            act: days ? "archive" : group ? "group" : r.action,
+            id: row.id,
+            account: row.account,
+            sender: row.sender,
+            text: row.pattern,
+            act: days ? "archive" : group ? "group" : row.action,
             days,
             group: group || "Bank",
           }),
         wide:
-          r.account > 0 && app.state.accounts.length > 1 && (() => run("rule/all", { ID: r.id }, () => tr("saved"))),
-        ...forget("r" + r.id, { rule: r.id }),
+          row.account > 0 &&
+          app.state.accounts.length > 1 &&
+          (() => run("rule/all", { ID: row.id }, () => tr("saved"))),
+        ...forget("r" + row.id, { rule: row.id }),
       };
     }),
-    ...app.state.sweeps.map((w) => ({
+    ...app.state.sweeps.map((row) => ({
       kind: "delete",
-      used: app.state.used["s" + w.id] ?? 0,
-      account: w.account,
+      used: app.state.used["s" + row.id] ?? 0,
+      account: row.account,
       icon: "remove",
-      who: w.field === "any" ? tr("sweep-any") : w.value,
-      text: w.pattern === "**" ? tr("sweep-all") : w.pattern,
-      pat: w.pattern !== "**",
+      who: row.field === "any" ? tr("sweep-any") : row.value,
+      text: row.pattern === "**" ? tr("sweep-all") : row.pattern,
+      pat: row.pattern !== "**",
       does: tr("sweep"),
-      scope: own(w.account),
+      scope: own(row.account),
       edit: () =>
         newRule({
           edit: true,
           does: "delete",
-          id: w.id,
-          account: w.account,
-          field: w.field,
-          value: w.value,
-          text: w.pattern,
+          id: row.id,
+          account: row.account,
+          field: row.field,
+          value: row.value,
+          text: row.pattern,
         }),
-      ...forget("s" + w.id, { sweep: w.id }),
+      ...forget("s" + row.id, { sweep: row.id }),
     })),
-    ...app.state.builtins.flatMap((b) => [
-      ...b.also.map((e) => ({
+    ...app.state.builtins.flatMap((rule) => [
+      ...rule.also.map((entry) => ({
         kind: "group",
         icon: "tag",
-        who: e,
+        who: entry,
         text: tr("rule-word"),
-        does: kindName(b.name),
+        does: kindName(rule.name),
         scope: all,
-        edit: words(b),
-        ...word(b, e, false),
+        edit: words(rule),
+        ...word(rule, entry, false),
       })),
-      ...b.except.map((e) => ({
+      ...rule.except.map((entry) => ({
         kind: "group",
         icon: "tag",
-        who: e,
+        who: entry,
         text: tr("rule-word"),
-        does: tr("rule-not", { name: kindName(b.name) }),
+        does: tr("rule-not", { name: kindName(rule.name) }),
         scope: all,
-        edit: words(b),
-        ...word(b, e, true),
+        edit: words(rule),
+        ...word(rule, entry, true),
       })),
     ]),
     ...app.state.marks
       .filter(
-        (m, i, list) => list.findIndex((x) => x.kind === m.kind && x.sender === m.sender && x.mark === m.mark) === i,
+        (rule, i, list) =>
+          list.findIndex(
+            (other) => other.kind === rule.kind && other.sender === rule.sender && other.mark === rule.mark,
+          ) === i,
       )
-      .map((m) => ({
+      .map((rule) => ({
         kind: "sender",
-        icon: m.mark === "checked" ? "ok" : "bot",
-        who: m.sender,
+        icon: rule.mark === "checked" ? "ok" : "bot",
+        who: rule.sender,
         text: "",
-        does: tr(m.mark === "checked" ? "sender-ok" : "not-person"),
-        scope: tr(m.kind === "work" ? "work" : "private"),
-        ...forget(`m${m.kind} ${m.sender} ${m.mark}`, { mark: m }),
+        does: tr(rule.mark === "checked" ? "sender-ok" : "not-person"),
+        scope: tr(rule.kind === "work" ? "work" : "private"),
+        ...forget(`m${rule.kind} ${rule.sender} ${rule.mark}`, { mark: rule }),
       })),
-    ...app.state.left.map((l) => ({
+    ...app.state.left.map((entry) => ({
       kind: "left",
       icon: "leave",
-      who: l.sender,
-      text: when(l.at),
+      who: entry.sender,
+      text: when(entry.at),
       does: tr("rule-left"),
-      scope: tr(l.kind === "work" ? "work" : "private"),
-      ...forget(`l${l.kind} ${l.sender}`, { Left: { Kind: l.kind, Sender: l.sender } }),
+      scope: tr(entry.kind === "work" ? "work" : "private"),
+      ...forget(`l${entry.kind} ${entry.sender}`, { Left: { Kind: entry.kind, Sender: entry.sender } }),
     })),
-    ...app.state.accounts.flatMap((a) =>
-      (a.rulesOff || "")
+    ...app.state.accounts.flatMap((account) =>
+      (account.rulesOff || "")
         .split("\n")
         .filter(Boolean)
         .map((name) => ({
           kind: "folder",
-          account: a.id,
+          account: account.id,
           icon: "folder",
           who: name,
           text: "",
           does: tr("rule-folder"),
-          scope: a.name,
+          scope: account.name,
           off: async () => {
             try {
-              const f = await api(`account/${a.id}/folders`);
-              await run("account/folders", { ...f, rulesOff: f.rulesOff.filter((x) => x !== name) }, gone);
+              const folders = await api(`account/${account.id}/folders`);
+              await run(
+                "account/folders",
+                { ...folders, rulesOff: folders.rulesOff.filter((folder) => folder !== name) },
+                gone,
+              );
               page.scan(true);
-            } catch (e) {
-              toast(srv(e.message), { bad: true });
+            } catch (error) {
+              toast(srv(error.message), { bad: true });
             }
           },
         })),
     ),
-  ].filter((r) => !off(r.id) && (!app.account || !r.account || r.account === app.account));
+  ].filter((row) => !off(row.id) && (!app.account || !row.account || row.account === app.account));
 }
 export function rules(arg) {
   const built = arg === "built";
-  const rs = built ? [] : myRules();
-  const n = Object.groupBy(rs, (r) => r.kind);
-  if (!n[ruleKind]) ruleKind = "";
-  const rows = ruleKind ? n[ruleKind] : rs;
-  const line = (x) => [x[0], " ", el("span", { class: "dim num" }, num(x[1]))];
+  const results = built ? [] : myRules();
+  const numbers = Object.groupBy(results, (row) => row.kind);
+  if (!numbers[ruleKind]) ruleKind = "";
+  const rows = ruleKind ? numbers[ruleKind] : results;
+  const line = (pair) => [pair[0], " ", el("span", { class: "dim num" }, num(pair[1]))];
   const head = [
     bar(
       tr("rules"),
@@ -185,7 +195,7 @@ export function rules(arg) {
           "div",
           { class: "cap with" },
           tr("rules-built-note"),
-          groupRules().some((b) => !b.default && !isOwn(b.name)) &&
+          groupRules().some((rule) => !rule.default && !isOwn(rule.name)) &&
             el(
               "button",
               {
@@ -202,10 +212,10 @@ export function rules(arg) {
   return [
     ...head,
     scroll(
-      !rs.length
+      !results.length
         ? empty("rules", tr("rules-none"), tr("blank-rules-about"))
         : [
-            Object.keys(n).length > 1 &&
+            Object.keys(numbers).length > 1 &&
               el(
                 "div",
                 { class: "filters" },
@@ -213,13 +223,16 @@ export function rules(arg) {
                   tr("col-action"),
                   ruleKind,
                   [
-                    ["", line([tr("all"), rs.length])],
-                    ...KINDS.filter((k) => n[k]).map((k) => [k, line([tr("rules-" + k), n[k].length])]),
+                    ["", line([tr("all"), results.length])],
+                    ...KINDS.filter((key) => numbers[key]).map((key) => [
+                      key,
+                      line([tr("rules-" + key), numbers[key].length]),
+                    ]),
                   ],
-                  (v) => {
-                    ruleKind = v;
+                  (value) => {
+                    ruleKind = value;
                     page.renderList();
-                    document.querySelector(`#list .filters [data-value="${v}"]`)?.focus();
+                    document.querySelector(`#list .filters [data-value="${value}"]`)?.focus();
                   },
                 ),
               ),
@@ -227,14 +240,14 @@ export function rules(arg) {
               label: tr("rules-own"),
               rows,
               cols: [
-                { at: "lead", w: "18px", cell: (r) => icon(r.icon) },
+                { at: "lead", w: "18px", cell: (row) => icon(row.icon) },
                 {
                   at: "main",
                   key: "sender",
                   text: tr("col-for"),
                   up: true,
-                  by: (r) => r.who,
-                  cell: (r) => el("div", { class: "cut" }, r.who),
+                  by: (row) => row.who,
+                  cell: (row) => el("div", { class: "cut" }, row.who),
                 },
                 {
                   at: "sub",
@@ -242,12 +255,12 @@ export function rules(arg) {
                   key: "pattern",
                   text: tr("col-rule"),
                   up: true,
-                  by: (r) => r.text,
-                  cell: (r) =>
+                  by: (row) => row.text,
+                  cell: (row) =>
                     el(
                       "div",
-                      { class: "cut dim" + (r.pat ? " pat" : "") },
-                      r.pat ? pattern(r.text, holesOf(r.who, r.text)) : r.text,
+                      { class: "cut dim" + (row.pat ? " pat" : "") },
+                      row.pat ? pattern(row.text, holesOf(row.who, row.text)) : row.text,
                     ),
                 },
                 {
@@ -256,10 +269,10 @@ export function rules(arg) {
                   key: "action",
                   text: tr("col-action"),
                   up: true,
-                  by: (r) => r.does,
-                  cell: (r) =>
+                  by: (row) => row.does,
+                  cell: (row) =>
                     chip(
-                      r.does,
+                      row.does,
                       {
                         spam: "red",
                         delete: "red",
@@ -268,7 +281,7 @@ export function rules(arg) {
                         later: "amber",
                         archive: "blue",
                         move: "blue",
-                      }[r.kind] ?? "grey",
+                      }[row.kind] ?? "grey",
                     ),
                 },
                 // Only rules that move mail have a last use.
@@ -277,43 +290,43 @@ export function rules(arg) {
                   right: true,
                   key: "used",
                   text: tr("col-used"),
-                  by: (r) => r.used?.at ?? (r.used === 0 ? 0 : -1),
-                  cell: (r) =>
-                    r.used
+                  by: (row) => row.used?.at ?? (row.used === 0 ? 0 : -1),
+                  cell: (row) =>
+                    row.used
                       ? el(
                           "span",
                           {
                             class: "when num",
                             title: tr("used-tip", {
-                              n: r.used.count,
-                              date: new Date(r.used.at * 1000).toLocaleString(locale(), {
+                              n: row.used.count,
+                              date: new Date(row.used.at * 1000).toLocaleString(locale(), {
                                 dateStyle: "medium",
                                 timeStyle: "short",
                               }),
                             }),
                           },
-                          when(r.used.at),
+                          when(row.used.at),
                         )
-                      : r.used === 0 && el("span", { class: "dim" }, tr("used-never")),
+                      : row.used === 0 && el("span", { class: "dim" }, tr("used-never")),
                 },
                 {
                   w: "110px",
                   key: "account",
                   text: tr("account"),
                   up: true,
-                  by: (r) => r.scope,
-                  cell: (r) => el("span", { class: "dim cut" }, r.scope),
+                  by: (row) => row.scope,
+                  cell: (row) => el("span", { class: "dim cut" }, row.scope),
                 },
                 {
                   at: "acts",
                   w: "108px",
-                  cell: (r) =>
+                  cell: (row) =>
                     el(
                       "div",
                       { class: "acts" },
-                      r.edit && iconBtn("edit", tr("edit"), r.edit),
-                      r.wide && iconBtn("all", tr("rule-all"), r.wide),
-                      iconBtn("remove", tr("remove"), r.off),
+                      row.edit && iconBtn("edit", tr("edit"), row.edit),
+                      row.wide && iconBtn("all", tr("rule-all"), row.wide),
+                      iconBtn("remove", tr("remove"), row.off),
                     ),
                 },
               ],

@@ -14,24 +14,25 @@ export async function run(path, body, done, first) {
   app.busy++;
   page.renderTop();
   const last = app.state.batches[0]?.id ?? 0;
-  let r;
+  let result;
   let err;
   try {
-    r = await api(path, body);
-    first?.(r);
-  } catch (e) {
-    err = e;
+    result = await api(path, body);
+    first?.(result);
+  } catch (error) {
+    err = error;
   }
   app.busy--;
   try {
     await page.refresh();
-  } catch (e) {
-    err ??= e;
+  } catch (error) {
+    err ??= error;
   }
   page.renderTop();
-  if (err || r?.errors?.length) return toast(err ? srv(err.message) : r.errors.map(srv).join(" "), { bad: true });
-  const made = app.state.batches.filter((b) => b.id > last && !b.automatic).map((b) => b.id);
-  const text = done?.(r);
+  if (err || result?.errors?.length)
+    return toast(err ? srv(err.message) : result.errors.map(srv).join(" "), { bad: true });
+  const made = app.state.batches.filter((batch) => batch.id > last && !batch.automatic).map((batch) => batch.id);
+  const text = done?.(result);
   if (text) toast(text, { undo: made.length ? () => undo(made) : null });
 }
 export async function undo(ids) {
@@ -43,13 +44,13 @@ export async function undo(ids) {
   toast("");
   page.renderTop();
   try {
-    for (const r of await api("batch", { steps: ids.map((id) => ({ do: "undo", id })) })) {
-      back += r.restored;
-      lost += r.missing;
-      bad ||= r.errors.map(srv).join(" ");
+    for (const answer of await api("batch", { steps: ids.map((id) => ({ do: "undo", id })) })) {
+      back += answer.restored;
+      lost += answer.missing;
+      bad ||= answer.errors.map(srv).join(" ");
     }
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   } finally {
     app.busy--;
   }
@@ -58,11 +59,13 @@ export async function undo(ids) {
   if (bad) return toast(bad, { bad: true });
   toast(tr("done-back", { n: back }) + (lost ? ", " + tr("done-lost", { n: lost }) : ""), { bad: lost > 0 });
 }
-const moved = (what) => (r) =>
-  r[what]
-    ? tr("done-" + what, { n: r[what] }) + (r.skipped ? ", " + tr("done-kept", { n: r.skipped }) : "")
+const moved = (what) => (result) =>
+  result[what]
+    ? tr("done-" + what, { n: result[what] }) + (result.skipped ? ", " + tr("done-kept", { n: result.skipped }) : "")
     : tr("none-" + what);
-export const archived = (r) =>
-  r.locked ? (r.archived ? tr("done-archived", { n: r.archived }) + ". " : "") + stays(r) : moved("archived")(r);
+export const archived = (result) =>
+  result.locked
+    ? (result.archived ? tr("done-archived", { n: result.archived }) + ". " : "") + stays(result)
+    : moved("archived")(result);
 export const deleted = moved("deleted");
 export const spammed = moved("spam");

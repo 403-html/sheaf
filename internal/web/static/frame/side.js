@@ -29,53 +29,68 @@ import { tool } from "./status.js";
 const openTrees = new Set();
 export function renderSide() {
   hintSoon();
-  const { h } = parse();
-  const inbox = app.state.rows.filter((r) => r.group !== GROUP.SPAM);
+  const { h: address } = parse();
+  const inbox = app.state.rows.filter((row) => row.group !== GROUP.SPAM);
   // Protected and its groups stay in the menu with a 0.
-  const link = (to, mark, text, n, fresh, came = 0) =>
+  const link = (to, mark, text, total, fresh, came = 0) =>
     el(
       "a",
       {
         class: "nav",
-        oncontextmenu: (e) => context(e, () => viewMenu(to)),
+        oncontextmenu: (event) => context(event, () => viewMenu(to)),
         href: "#" + encodeURIComponent(to),
-        "aria-current": h === to ? "page" : null,
+        "aria-current": address === to ? "page" : null,
         "aria-label": came ? `${text}, ${tr("arrived", { n: came })}` : text,
         title: text,
       },
       typeof mark === "string" ? icon(mark) : mark,
       el("span", { class: "name" }, text),
       arrow(came) || null,
-      n || to.startsWith(pageOf(GROUP.PROTECTED)) ? el("span", { class: "num" + (fresh ? " new" : "") }, num(n)) : null,
+      total || to.startsWith(pageOf(GROUP.PROTECTED))
+        ? el("span", { class: "num" + (fresh ? " new" : "") }, num(total))
+        : null,
     );
   const size = (id) =>
-    num(inbox.reduce((t, r) => t + (id ? (r.counts[id] ?? 0) : Object.values(r.counts).reduce((x, y) => x + y, 0)), 0));
+    num(
+      inbox.reduce(
+        (total, row) =>
+          total + (id ? (row.counts[id] ?? 0) : Object.values(row.counts).reduce((one, two) => one + two, 0)),
+        0,
+      ),
+    );
   const top = $("#side").scrollTop;
   $("#side").replaceChildren(
     ...groupOrder()
-      .map((g) => {
-        const n = count(app.state.rows.filter(inGroup(g)), "counts");
+      .map((group) => {
+        const total = count(app.state.rows.filter(inGroup(group)), "counts");
         const to = link(
-          pageOf(g),
-          GROUPS[g],
-          groupName(g),
-          n,
+          pageOf(group),
+          GROUPS[group],
+          groupName(group),
+          total,
           false,
-          g === GROUP.SPAM ? 0 : freshIn(app.state.rows.filter(inGroup(g))),
+          group === GROUP.SPAM ? 0 : freshIn(app.state.rows.filter(inGroup(group))),
         );
-        return n || g === GROUP.PATTERNS || g === GROUP.PROTECTED || (g === GROUP.SPAM && ourSpam())
+        return total || group === GROUP.PATTERNS || group === GROUP.PROTECTED || (group === GROUP.SPAM && ourSpam())
           ? [
-              g === GROUP.PROTECTED && (n || guarded().some((k) => !ruleOf(k).off)) ? foldRow(to) : to,
-              g === GROUP.PROTECTED &&
+              group === GROUP.PROTECTED && (total || guarded().some((key) => !ruleOf(key).off)) ? foldRow(to) : to,
+              group === GROUP.PROTECTED &&
                 kindsOpen() &&
-                guarded().map((k) => {
-                  const n = count(ofKind(k), "counts");
+                guarded().map((key) => {
+                  const mails = count(ofKind(key), "counts");
                   return (
-                    (n > 0 || !ruleOf(k).off) &&
+                    (mails > 0 || !ruleOf(key).off) &&
                     el(
                       "div",
                       { class: "kind" },
-                      link(pageOf(GROUP.PROTECTED, k), kindIcon(k), kindName(k), n, false, freshIn(ofKind(k))),
+                      link(
+                        pageOf(GROUP.PROTECTED, key),
+                        kindIcon(key),
+                        kindName(key),
+                        mails,
+                        false,
+                        freshIn(ofKind(key)),
+                      ),
                     )
                   );
                 }),
@@ -89,7 +104,7 @@ export function renderSide() {
       !off("inbox") && link("inbox", "inbox", tr("whole-inbox"), count(inbox, "counts")),
       !off("unread") && link("unread", "unread", tr("unread"), count(inbox, "unread"), true),
       !off("starred") && link("starred", "star", tr("starred"), count(inbox, "starred")),
-      ...PLACES.map((p) => !off(p) && hasPlace(p) && link(p, ROLES[p], roleName(p))),
+      ...PLACES.map((place) => !off(place) && hasPlace(place) && link(place, ROLES[place], roleName(place))),
       !off("unsub") &&
         app.state.unsubs > 0 &&
         link("unsub", "leave", tr("unsubscribe"), app.account ? 0 : app.state.unsubs),
@@ -128,12 +143,12 @@ function foldRow(row) {
 function folderTree(link) {
   if (off("folders")) return "";
   const mine = app.state.accounts
-    .filter((a) => !app.account || a.id === app.account)
-    .map((a) => tree(a, link))
+    .filter((account) => !app.account || account.id === app.account)
+    .map((account) => tree(account, link))
     .filter(Boolean);
   if (!mine.length) return "";
   const open = app.state.prefs.folders === "1";
-  const t = el(
+  const toggle = el(
     "details",
     { class: "folders-all" },
     el(
@@ -145,41 +160,45 @@ function folderTree(link) {
     ),
     mine,
   );
-  t.open = open || !!folder()?.name;
-  t.querySelector("summary").addEventListener("click", () => pref("folders", t.open ? "" : "1")); // the click comes before the change
-  t.addEventListener("toggle", () => {
-    if (t.open && t.contains(document.activeElement))
-      (mine[0].querySelector(".nav") ?? t).scrollIntoView({ block: "center" });
+  toggle.open = open || !!folder()?.name;
+  toggle.querySelector("summary").addEventListener("click", () => pref("folders", toggle.open ? "" : "1")); // the click comes before the change
+  toggle.addEventListener("toggle", () => {
+    if (toggle.open && toggle.contains(document.activeElement))
+      (mine[0].querySelector(".nav") ?? toggle).scrollIntoView({ block: "center" });
   });
-  return t;
+  return toggle;
 }
 // Folders only show how the mail server looks. All work happens in groups.
-function tree(a, link) {
-  const links = a.folders
-    .filter((f) => f.name && !PLACES.includes(f.role))
-    .sort((x, y) => (y.role === "spam") - (x.role === "spam") || x.name.localeCompare(y.name))
-    .map((f) => el("div", { class: "own" }, link(`f/${a.id}/${f.name}`, ROLES[f.role] ?? "folder", f.name)));
+function tree(account, link) {
+  const links = account.folders
+    .filter((entry) => entry.name && !PLACES.includes(entry.role))
+    .sort(
+      (first, second) => (second.role === "spam") - (first.role === "spam") || first.name.localeCompare(second.name),
+    )
+    .map((entry) =>
+      el("div", { class: "own" }, link(`f/${account.id}/${entry.name}`, ROLES[entry.role] ?? "folder", entry.name)),
+    );
   if (!links.length) return null;
   if (app.account || app.state.accounts.length === 1) return el("div", { class: "tree" }, links);
-  const t = el(
+  const toggle = el(
     "details",
     {
       class: "tree",
       ontoggle: () => {
-        t.open ? openTrees.add(a.id) : openTrees.delete(a.id);
+        toggle.open ? openTrees.add(account.id) : openTrees.delete(account.id);
       },
     },
     el(
       "summary",
-      { class: "nav", title: a.name },
-      avatar(a.name, a.name),
-      el("span", { class: "name" }, a.name),
+      { class: "nav", title: account.name },
+      avatar(account.name, account.name),
+      el("span", { class: "name" }, account.name),
       icon("go", "turn"),
     ),
     links,
   );
-  t.open = openTrees.has(a.id) || folder()?.account === a.id;
-  return t;
+  toggle.open = openTrees.has(account.id) || folder()?.account === account.id;
+  return toggle;
 }
 export function renderTop() {
   $("#new").replaceChildren(

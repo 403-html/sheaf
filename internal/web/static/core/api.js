@@ -2,7 +2,7 @@ import { tr } from "../base/l10n.js";
 
 export const REMOTE = 100; // mails per load, from the database and from a mail server
 export async function api(path, body, signal) {
-  const r = await fetch(
+  const answer = await fetch(
     "api/" + path,
     body === undefined
       ? { signal }
@@ -12,13 +12,13 @@ export async function api(path, body, signal) {
   ).catch(() => {
     throw new Error(tr("offline"));
   });
-  const text = await r.text();
-  let v;
+  const text = await answer.text();
+  let value;
   try {
-    v = JSON.parse(text);
+    value = JSON.parse(text);
   } catch {
-    throw new Error(text || r.statusText);
+    throw new Error(text || answer.statusText);
   }
-  if (!r.ok) throw new Error(v.error);
-  return v;
+  if (!answer.ok) throw new Error(value.error);
+  return value;
 }

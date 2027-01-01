@@ -7,12 +7,12 @@ import { composeView } from "./compose/composeview.js";
 import { api } from "./core/api.js";
 import { archive, toSpam, trash } from "./core/decide.js";
 import { unsafeMail } from "./core/links.js";
-import { go, loadMails, refresh } from "./core/load.js";
+import { showPage, loadMails, refresh } from "./core/load.js";
 import { home } from "./core/look.js";
 import { flag, flagsOf, nextStar } from "./core/marks.js";
 import { cut, split } from "./core/panes.js";
 import { catchUp, loadState, queuing, stepsOf, timer } from "./core/queue.js";
-import { parse, q, seeking } from "./core/route.js";
+import { parse, searchBox, seeking } from "./core/route.js";
 import { undo } from "./core/run.js";
 import { scan } from "./core/scan.js";
 import { $, app, chosen, page, selected } from "./core/state.js";
@@ -107,21 +107,21 @@ export async function applyLang() {
 setInterval(async () => {
   if (app.busy && !app.scanning)
     try {
-      const t = await api("progress");
-      if (app.busy && t) tell(t);
+      const progress = await api("progress");
+      if (app.busy && progress) tell(progress);
     } catch {}
 }, 400);
 // A closed page still sends what waits. The browser drops a very long list, so the page asks first.
-addEventListener("beforeunload", (e) => {
-  if (app.queue.length && JSON.stringify(stepsOf(app.queue)).length > 60000) e.preventDefault();
+addEventListener("beforeunload", (event) => {
+  if (app.queue.length && JSON.stringify(stepsOf(app.queue)).length > 60000) event.preventDefault();
 });
 addEventListener("pagehide", () => {
-  for (const q of flagsOf(app.marks))
+  for (const change of flagsOf(app.marks))
     fetch("api/flag", {
       method: "POST",
       keepalive: true,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(q),
+      body: JSON.stringify(change),
     }).catch(() => {});
   app.marks = new Map();
   if (!app.queue.length) return;
@@ -134,11 +134,11 @@ addEventListener("pagehide", () => {
   app.queue = [];
   clearTimeout(timer);
 });
-addEventListener("beforeunload", (e) => {
-  if (app.compose && has(app.compose)) e.preventDefault();
+addEventListener("beforeunload", (event) => {
+  if (app.compose && has(app.compose)) event.preventDefault();
 });
-addEventListener("hashchange", (e) => {
-  const old = new URL(e.oldURL).hash.slice(1);
+addEventListener("hashchange", (event) => {
+  const old = new URL(event.oldURL).hash.slice(1);
   const from = old || encodeURIComponent(home());
   const was = decodeURIComponent(old).startsWith("key/");
   const to = parse();
@@ -147,31 +147,37 @@ addEventListener("hashchange", (e) => {
     app.leftAt = { from, key: to.arg, at: $("#list .table")?.place?.() ?? 0 };
   }
   app.backAt = was && app.leftAt?.from === (location.hash.slice(1) || encodeURIComponent(home())) ? app.leftAt : null;
-  if (app.state) go();
+  if (app.state) showPage();
 }); // the first load shows the right page itself
-addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && app.compose) {
-    e.preventDefault();
+addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && app.compose) {
+    event.preventDefault();
     return send();
   }
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s" && app.compose) {
-    e.preventDefault();
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.shiftKey &&
+    !event.altKey &&
+    event.key.toLowerCase() === "s" &&
+    app.compose
+  ) {
+    event.preventDefault();
     return document.querySelector("dialog.box") ? null : saveDraft();
   }
   if (document.querySelector("dialog.box")) return;
   if (
-    (e.ctrlKey || e.metaKey) &&
-    e.key === "p" &&
+    (event.ctrlKey || event.metaKey) &&
+    event.key === "p" &&
     !app.compose?.alone &&
     app.current?.body &&
     !unsafeMail(app.current)
   ) {
-    e.preventDefault();
+    event.preventDefault();
     return printMail();
   }
-  if (e.key === "Escape") {
+  if (event.key === "Escape") {
     if (!hintBox.hidden) return hintDone();
-    if (app.compose && e.target.closest?.("#draft form")) return e.target.blur();
+    if (app.compose && event.target.closest?.("#draft form")) return event.target.blur();
     if (app.maker && !app.compose?.alone) {
       app.maker = null;
       page.renderRead();
@@ -188,11 +194,11 @@ addEventListener("keydown", (e) => {
           page.renderRead();
         }
       });
-    if (e.target.id === "q") {
-      e.target.value = "";
+    if (event.target.id === "q") {
+      event.target.value = "";
       app.query = app.seek = "";
-      e.target.blur();
-      go();
+      event.target.blur();
+      showPage();
     } else if (app.current) {
       page.close();
       page.renderList();
@@ -201,19 +207,19 @@ addEventListener("keydown", (e) => {
       chosen.clear();
       page.renderList();
     } else if (app.query) {
-      q.value = "";
+      searchBox.value = "";
       page.search();
     }
     return;
   }
   if ($("#keys")) return;
-  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input:not(.tick), textarea")) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target.matches("input:not(.tick), textarea")) return;
   const groups = seeking() === "groups"; // no mails on the page, so no key acts on one
-  const at = groups && !app.current ? undefined : app.mails.items[app.cursor];
-  const ids = selected.size ? [...selected] : at ? [at.id] : [];
-  const spam = at?.group === GROUP.SPAM;
-  const move = (d) => {
-    const i = Math.max(0, Math.min(app.mails.items.length - 1, app.cursor + d));
+  const mail = groups && !app.current ? undefined : app.mails.items[app.cursor];
+  const ids = selected.size ? [...selected] : mail ? [mail.id] : [];
+  const spam = mail?.group === GROUP.SPAM;
+  const move = (direction) => {
+    const i = Math.max(0, Math.min(app.mails.items.length - 1, app.cursor + direction));
     if (!app.mails.items.length || groups) return;
     app.cursor = i;
     app.current ? page.open(app.mails.items[i]) : page.renderList();
@@ -229,30 +235,30 @@ addEventListener("keydown", (e) => {
     a: () => page.reply(true),
     f: () => page.forward(),
     p: () => printMail(),
-    o: () => at && page.open(at),
+    o: () => mail && page.open(mail),
     x: () => {
-      if (at) {
-        selected.has(at.id) ? selected.delete(at.id) : selected.add(at.id);
+      if (mail) {
+        selected.has(mail.id) ? selected.delete(mail.id) : selected.add(mail.id);
         page.renderList();
       }
     },
-    e: () => ids.length && !spam && at?.group !== GROUP.OTHER && archive(ids),
-    "#": () => ids.length && !spam && at?.group !== GROUP.OTHER && trash(ids),
-    "!": () => ids.length && !spam && at?.group !== GROUP.OTHER && toSpam(ids),
+    e: () => ids.length && !spam && mail?.group !== GROUP.OTHER && archive(ids),
+    "#": () => ids.length && !spam && mail?.group !== GROUP.OTHER && trash(ids),
+    "!": () => ids.length && !spam && mail?.group !== GROUP.OTHER && toSpam(ids),
     s: () => {
-      const ms = app.mails.items.filter((m) => ids.includes(m.id));
-      const on = at && !spam && ms.length ? nextStar(ms) : null;
-      if (on !== null) flag(ids, false, on);
+      const mails = app.mails.items.filter((other) => ids.includes(other.id));
+      const next = mail && !spam && mails.length ? nextStar(mails) : null;
+      if (next !== null) flag(ids, false, next);
     },
-    u: () => at && !spam && flag(ids, true, !at.seen),
+    u: () => mail && !spam && flag(ids, true, !mail.seen),
   };
-  if (e.key === "?") {
-    e.preventDefault();
+  if (event.key === "?") {
+    event.preventDefault();
     return showKeys();
   }
-  if (keys[e.key]) {
-    e.preventDefault();
-    keys[e.key]();
+  if (keys[event.key]) {
+    event.preventDefault();
+    keys[event.key]();
   }
 });
 // All shortcuts on one sheet. "?" opens it.
@@ -279,14 +285,14 @@ const KEYS = [
 ];
 export function showKeys() {
   if ($("#keys")) return;
-  const d = el(
+  const dialog = el(
     "dialog",
     {
       id: "keys",
       "aria-label": tr("shortcuts"),
-      onclose: () => d.remove(),
-      onclick: (e) => {
-        if (e.target === d) d.close();
+      onclose: () => dialog.remove(),
+      onclick: (event) => {
+        if (event.target === dialog) dialog.close();
       },
     },
     el(
@@ -294,27 +300,27 @@ export function showKeys() {
       { class: "bar" },
       el("h1", {}, tr("shortcuts")),
       el("span", { class: "grow" }),
-      iconBtn("close", tr("close"), () => d.close()),
+      iconBtn("close", tr("close"), () => dialog.close()),
     ),
     el(
       "div",
       { class: "keys" },
-      KEYS.map(([k, t]) => el("div", {}, el("kbd", {}, k), el("span", {}, tr(t)))),
+      KEYS.map(([key, text]) => el("div", {}, el("kbd", {}, key), el("span", {}, tr(text)))),
     ),
   );
-  document.body.append(d);
-  d.showModal();
+  document.body.append(dialog);
+  dialog.showModal();
 }
 $("#find").prepend(icon("search"));
-wipe.addEventListener("pointerdown", (e) => e.preventDefault());
+wipe.addEventListener("pointerdown", (event) => event.preventDefault());
 $("#find").append(wipe, el("kbd", { class: "slash", "aria-hidden": "true" }, "/"));
 $("#list").replaceChildren(skeleton());
 try {
   await page.refresh();
   await catchUp();
   page.scan(true);
-} catch (e) {
-  toast(srv(e.message), { bad: true });
+} catch (error) {
+  toast(srv(error.message), { bad: true });
 }
 setInterval(
   () => {
@@ -322,14 +328,14 @@ setInterval(
   },
   5 * 60 * 1000,
 );
-for (let n = -1; ;) {
+for (let known = -1; ;) {
   try {
-    const now = await api("news?since=" + n);
-    if (n >= 0 && now !== n) {
+    const now = await api("news?since=" + known);
+    if (known >= 0 && now !== known) {
       await sleep(1500);
       page.scan("again");
     }
-    n = now;
+    known = now;
   } catch {
     await sleep(30000);
   }

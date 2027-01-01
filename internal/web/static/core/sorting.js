@@ -27,23 +27,23 @@ export const dataTable = (list, props) =>
   table({
     ...props,
     sort: orderOfList(list),
-    onsort: async (by) => {
-      if (app.query) app.seekSorts[list] = by;
+    onsort: async (order) => {
+      if (app.query) app.seekSorts[list] = order;
       else {
-        app.sorts[list] = by;
+        app.sorts[list] = order;
         pref("sorts", JSON.stringify(app.sorts));
       }
       if (list === "mail") {
         app.mails = { items: [], total: app.mails.total };
         try {
           await page.loadMails();
-        } catch (e) {
-          toast(srv(e.message), { bad: true });
+        } catch (error) {
+          toast(srv(error.message), { bad: true });
         }
-        app.cursor = app.current ? app.mails.items.findIndex((m) => m.id === app.current.id) : -1;
+        app.cursor = app.current ? app.mails.items.findIndex((mail) => mail.id === app.current.id) : -1;
       }
       page.renderList();
       $("#list .scroll").scrollTop = 0;
-      document.querySelector(`#list [data-sort="${by.key}"]`)?.focus({ preventScroll: true });
+      document.querySelector(`#list [data-sort="${order.key}"]`)?.focus({ preventScroll: true });
     },
   });

@@ -7,7 +7,9 @@ export const loadContacts = () => {
     return [];
   });
 };
-export const named = (c) => {
-  const n = (c.name ?? "").replace(/["\\;]/g, "").trim();
-  return !n || n === c.addr ? c.addr : `${/[^\p{L}\p{N} .'-]/u.test(n) ? `"${n}"` : n} <${c.addr}>`;
+export const named = (mail) => {
+  const name = (mail.name ?? "").replace(/["\\;]/g, "").trim();
+  return !name || name === mail.addr
+    ? mail.addr
+    : `${/[^\p{L}\p{N} .'-]/u.test(name) ? `"${name}"` : name} <${mail.addr}>`;
 };

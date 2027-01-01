@@ -6,8 +6,8 @@ import { app } from "./state.js";
 
 export async function readAll(view) {
   let ids;
-  await run("read/all", { Account: app.account, ...view }, (r) => {
-    ids = r;
+  await run("read/all", { Account: app.account, ...view }, (result) => {
+    ids = result;
   });
   if (ids?.length) toast(tr("done-read", { n: ids.length }), { undo: () => flag(ids, true, false) });
 }

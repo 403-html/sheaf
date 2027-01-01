@@ -44,9 +44,10 @@ export const app = {
 // The parts that draw or load again. main.js fills this, so the parts need no import of each other.
 export const page = {};
 
-export const $ = (s) => document.querySelector(s);
+export const $ = (selector) => document.querySelector(selector);
 export const PAGE = 200;
 export const selected = new Set();
 export const chosen = new Set(); // mails, and rows of a group list
-export const sum = (o) => (app.account ? (o[app.account] ?? 0) : Object.values(o).reduce((a, b) => a + b, 0));
-export const count = (rows, k) => rows.reduce((a, r) => a + sum(r[k]), 0);
+export const sum = (numbers) =>
+  app.account ? (numbers[app.account] ?? 0) : Object.values(numbers).reduce((total, number) => total + number, 0);
+export const count = (rows, what) => rows.reduce((total, row) => total + sum(row[what]), 0);

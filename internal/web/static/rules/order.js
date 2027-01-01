@@ -10,13 +10,13 @@ import { CHECKS, terms } from "../core/why.js";
 import { editGroup, removeGroup } from "./groupedit.js";
 
 const unitsOf = (list) => [...document.querySelectorAll(`#list [data-unit="${list}"]`)];
-function setOrder(list, id, at) {
+function setOrder(list, id, before) {
   const now = list === "kinds" ? guarded() : groupOrder().slice(1);
-  const next = now.filter((x) => String(x) !== id);
+  const next = now.filter((other) => String(other) !== id);
   next.splice(
-    at === null ? next.length : next.findIndex((x) => String(x) === at),
+    before === null ? next.length : next.findIndex((other) => String(other) === before),
     0,
-    now.find((x) => String(x) === id),
+    now.find((other) => String(other) === id),
   );
   if (next.join() === now.join()) return;
   let all = {};
@@ -30,69 +30,69 @@ function setOrder(list, id, at) {
 }
 function grip(list, id, name) {
   id = String(id);
-  const drop = () => unitsOf(list).forEach((u) => u.classList.remove("lifted", "drop-before", "drop-after"));
+  const drop = () => unitsOf(list).forEach((one) => one.classList.remove("lifted", "drop-before", "drop-after"));
   const mark = () => {
     drop();
     if (app.dragged.at === undefined) return;
     const all = unitsOf(list);
-    const rest = all.filter((u) => u.dataset.id !== id);
-    const next = rest.find((u) => u.dataset.id === app.dragged.at);
-    all.find((u) => u.dataset.id === id)?.classList.add("lifted");
+    const rest = all.filter((one) => one.dataset.id !== id);
+    const next = rest.find((one) => one.dataset.id === app.dragged.at);
+    all.find((one) => one.dataset.id === id)?.classList.add("lifted");
     next ? next.classList.add("drop-before") : rest.at(-1)?.classList.add("drop-after");
   };
-  const down = (e) => {
-    if (e.button) return;
-    e.preventDefault();
-    e.currentTarget.focus();
+  const down = (event) => {
+    if (event.button) return;
+    event.preventDefault();
+    event.currentTarget.focus();
     app.dragged = { list, id, at: undefined, mark };
     const stop = new AbortController();
-    const on = (type, f) => window.addEventListener(type, f, { signal: stop.signal, capture: true });
+    const listen = (type, listener) => window.addEventListener(type, listener, { signal: stop.signal, capture: true });
     const end = (save) => {
-      const d = app.dragged;
+      const dragged = app.dragged;
       app.dragged = null;
       stop.abort();
       drop();
       document.body.classList.remove("dragging");
-      if (save && d.at !== undefined) {
-        setOrder(list, id, d.at);
+      if (save && dragged.at !== undefined) {
+        setOrder(list, id, dragged.at);
         focusGrip(list, id);
       }
     };
-    on("pointermove", (m) => {
+    listen("pointermove", (move) => {
       const box = $("#list .scroll")?.getBoundingClientRect();
       if (!box) return end(false);
       document.body.classList.add("dragging");
-      if (m.clientY < box.top + 40) $("#list .scroll").scrollTop -= 12;
-      else if (m.clientY > box.bottom - 40) $("#list .scroll").scrollTop += 12;
+      if (move.clientY < box.top + 40) $("#list .scroll").scrollTop -= 12;
+      else if (move.clientY > box.bottom - 40) $("#list .scroll").scrollTop += 12;
       const next = unitsOf(list)
-        .filter((u) => u.dataset.id !== id)
-        .find((u) => {
-          const r = u.getBoundingClientRect();
-          return m.clientY < r.top + r.height / 2;
+        .filter((one) => one.dataset.id !== id)
+        .find((one) => {
+          const rect = one.getBoundingClientRect();
+          return move.clientY < rect.top + rect.height / 2;
         });
       app.dragged.at = next ? next.dataset.id : null;
       mark();
     });
-    on("pointerup", () => end(true));
-    on("pointercancel", () => end(false));
-    on("blur", (x) => x.target === window && end(false)); // a redraw also blurs the handle
-    on("keydown", (k) => {
-      if (k.key === "Escape") {
-        k.preventDefault();
-        k.stopPropagation();
+    listen("pointerup", () => end(true));
+    listen("pointercancel", () => end(false));
+    listen("blur", (blur) => blur.target === window && end(false)); // a redraw also blurs the handle
+    listen("keydown", (press) => {
+      if (press.key === "Escape") {
+        press.preventDefault();
+        press.stopPropagation();
         end(false);
       }
     });
   };
-  const key = (e) => {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-    e.preventDefault();
-    e.stopPropagation();
-    const ids = unitsOf(list).map((u) => u.dataset.id);
+  const key = (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const ids = unitsOf(list).map((one) => one.dataset.id);
     const i = ids.indexOf(id);
-    const up = e.key === "ArrowUp";
-    if (up ? i > 0 : i < ids.length - 1) {
-      setOrder(list, id, up ? ids[i - 1] : (ids[i + 2] ?? null));
+    const isUp = event.key === "ArrowUp";
+    if (isUp ? i > 0 : i < ids.length - 1) {
+      setOrder(list, id, isUp ? ids[i - 1] : (ids[i + 2] ?? null));
       focusGrip(list, id);
     }
   };
@@ -111,7 +111,7 @@ function grip(list, id, name) {
 }
 export const focusGrip = (list, id) =>
   unitsOf(list)
-    .find((u) => u.dataset.id === id)
+    .find((one) => one.dataset.id === id)
     ?.querySelector(".grip")
     ?.focus({ preventScroll: true });
 const unit = (list, id, name, line, inner) => {
@@ -121,12 +121,12 @@ const unit = (list, id, name, line, inner) => {
 };
 // All groups in the order of the menu. The protected groups are inside "Protected".
 export function groupUnits() {
-  const fixed = (g, about) =>
+  const fixed = (group, about) =>
     el(
       "div",
       { class: "line" },
-      icon(GROUPS[g]),
-      el("div", { class: "cut" }, el("div", {}, groupName(g)), el("div", { class: "cut dim" }, tr(about))),
+      icon(GROUPS[group]),
+      el("div", { class: "cut" }, el("div", {}, groupName(group)), el("div", { class: "cut dim" }, tr(about))),
       el("span", { class: "ib still", "data-tip": tr("always-on") }, icon("lock")),
     );
   const lines = {
@@ -138,47 +138,47 @@ export function groupUnits() {
     [GROUP.PEOPLE]: () => builtin(ruleOf("People")),
     [GROUP.SPAM]: () => fixed(GROUP.SPAM, "about-Spam"),
   };
-  return groupOrder().map((g) =>
-    g === GROUP.PATTERNS
+  return groupOrder().map((group) =>
+    group === GROUP.PATTERNS
       ? el("div", { class: "pinned" }, lines[GROUP.PATTERNS]())
       : unit(
           "groups",
-          g,
-          groupName(g),
-          lines[g](),
-          g === GROUP.PROTECTED &&
+          group,
+          groupName(group),
+          lines[group](),
+          group === GROUP.PROTECTED &&
             el(
               "div",
               { class: "inside" },
-              guarded().map((k) => unit("kinds", k, kindName(k), builtin(ruleOf(k)))),
+              guarded().map((key) => unit("kinds", key, kindName(key), builtin(ruleOf(key)))),
             ),
         ),
   );
 }
-function builtin(b) {
-  const senders = b.name === "People" || b.name === "Suspicious";
-  const own = senders ? `rule-${b.name.toLowerCase()}-` : "rule-";
-  const name = kindName(b.name);
-  const open = app.builtinEdit === b.name;
+function builtin(rule) {
+  const senders = rule.name === "People" || rule.name === "Suspicious";
+  const own = senders ? `rule-${rule.name.toLowerCase()}-` : "rule-";
+  const name = kindName(rule.name);
+  const open = app.builtinEdit === rule.name;
   const save = async (change, key) => {
     await run(
       "builtin",
-      { Name: b.name, off: b.off, auto: b.auto, also: b.also, except: b.except, ...change },
+      { Name: rule.name, off: rule.off, auto: rule.auto, also: rule.also, except: rule.except, ...change },
       () => "",
     );
     if (key) document.querySelector(`[data-key="${key}"]`)?.focus();
   };
   const changes = [
-    b.off && tr("rule-off"),
-    b.also.length && tr("rule-added", { n: b.also.length }),
-    b.except.length && tr("rule-excluded", { n: b.except.length }),
-    b.auto && tr("rule-auto-on"),
+    rule.off && tr("rule-off"),
+    rule.also.length && tr("rule-added", { n: rule.also.length }),
+    rule.except.length && tr("rule-excluded", { n: rule.except.length }),
+    rule.auto && tr("rule-auto-on"),
   ]
     .filter(Boolean)
     .join(", ");
   const hint = tr(senders ? "rule-hint-sender" : "rule-hint-any");
-  const t = b.terms;
-  const k = (x) => b.name + ":" + x;
+  const mail = rule.terms;
+  const keyOf = (part) => rule.name + ":" + part;
   const text = el(
     "button",
     {
@@ -186,47 +186,51 @@ function builtin(b) {
       class: "cut",
       "aria-expanded": String(open),
       onclick: () => {
-        app.builtinEdit = open ? "" : b.name;
+        app.builtinEdit = open ? "" : rule.name;
         page.renderList();
-        document.querySelector(`[data-rule="${b.name}"] button.cut`)?.focus();
+        document.querySelector(`[data-rule="${rule.name}"] button.cut`)?.focus();
       },
     },
     el("div", {}, name, icon("down", open ? "fold up" : "fold"), changes && el("span", { class: "changed" }, changes)),
-    el("div", { class: "cut dim" }, isOwn(b.name) ? b.also.join(", ") || tr("about-own") : tr("about-" + b.name)),
+    el(
+      "div",
+      { class: "cut dim" },
+      isOwn(rule.name) ? rule.also.join(", ") || tr("about-own") : tr("about-" + rule.name),
+    ),
   );
   return el(
     "div",
-    { class: "line rule" + (b.off ? " off" : "") + (open ? " open" : ""), "data-rule": b.name },
-    icon(kindIcon(b.name)),
+    { class: "line rule" + (rule.off ? " off" : "") + (open ? " open" : ""), "data-rule": rule.name },
+    icon(kindIcon(rule.name)),
     text,
     el(
       "div",
       { class: "end" },
-      guarded().includes(b.name) && iconBtn("edit", tr("group-edit"), () => editGroup(b.name)),
-      isOwn(b.name) && iconBtn("remove", tr("group-remove"), () => removeGroup(b.name)),
-      !b.default &&
-        !isOwn(b.name) &&
+      guarded().includes(rule.name) && iconBtn("edit", tr("group-edit"), () => editGroup(rule.name)),
+      isOwn(rule.name) && iconBtn("remove", tr("group-remove"), () => removeGroup(rule.name)),
+      !rule.default &&
+        !isOwn(rule.name) &&
         iconBtn("reset", tr("rule-reset"), () =>
-          run("builtin/reset", { Name: b.name }, () => tr("rule-reset-done", { name })),
+          run("builtin/reset", { Name: rule.name }, () => tr("rule-reset-done", { name })),
         ),
-      b.name === "Suspicious"
+      rule.name === "Suspicious"
         ? el("span", { class: "ib still", "data-tip": tr("always-on") }, icon("lock"))
-        : toggle(!b.off, name, (on) => save({ off: !on })),
+        : toggle(!rule.off, name, (isOn) => save({ off: !isOn })),
     ),
     open &&
       el(
         "div",
         { class: "edit" },
-        guarded().includes(b.name) &&
-          !isOwn(b.name) &&
-          !b.off &&
+        guarded().includes(rule.name) &&
+          !isOwn(rule.name) &&
+          !rule.off &&
           el(
             "div",
             { class: "auto" },
             el("div", {}, el("div", {}, tr("rule-auto")), el("div", { class: "dim" }, tr("rule-auto-about"))),
-            toggle(!!b.auto, tr("rule-auto"), (on) => save({ auto: on })),
+            toggle(!!rule.auto, tr("rule-auto"), (isOn) => save({ auto: isOn })),
           ),
-        CHECKS[b.name] &&
+        CHECKS[rule.name] &&
           el(
             "div",
             { class: "lab" },
@@ -234,16 +238,18 @@ function builtin(b) {
             el(
               "ul",
               {},
-              Array.from({ length: CHECKS[b.name] }, (_, i) =>
-                el("li", {}, tr(`check-${b.name.toLowerCase()}-${i + 1}`)),
+              Array.from({ length: CHECKS[rule.name] }, (_, i) =>
+                el("li", {}, tr(`check-${rule.name.toLowerCase()}-${i + 1}`)),
               ),
             ),
           ),
-        terms(tr("terms-subject"), t.subject, k("s")),
-        terms(tr(senders ? "terms-brands" : "terms-domains"), t.domains, k("d")),
-        terms(tr(senders ? "terms-robots" : "terms-names"), t.names, k("n")),
-        tokens(tr(own + "also"), k("also"), b.also, hint, (v) => save({ also: v }, k("also"))),
-        tokens(tr(own + "except"), k("except"), b.except, hint, (v) => save({ except: v }, k("except"))),
+        terms(tr("terms-subject"), mail.subject, keyOf("s")),
+        terms(tr(senders ? "terms-brands" : "terms-domains"), mail.domains, keyOf("d")),
+        terms(tr(senders ? "terms-robots" : "terms-names"), mail.names, keyOf("n")),
+        tokens(tr(own + "also"), keyOf("also"), rule.also, hint, (value) => save({ also: value }, keyOf("also"))),
+        tokens(tr(own + "except"), keyOf("except"), rule.except, hint, (value) =>
+          save({ except: value }, keyOf("except")),
+        ),
       ),
   );
 }

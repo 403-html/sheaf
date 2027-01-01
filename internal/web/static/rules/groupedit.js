@@ -52,7 +52,7 @@ const ICONS = [
     "palette",
     "leaf",
     "bell",
-  ].map((x) => "g-" + x),
+  ].map((name) => "g-" + name),
 ];
 function iconPick(value, onpick) {
   const box = el("div", { class: "icons", role: "radiogroup", "aria-label": tr("icon") });
@@ -71,21 +71,21 @@ function iconPick(value, onpick) {
     ),
   );
   const choose = (name, first) => {
-    ICONS.forEach((x, i) => {
-      btns[i].setAttribute("aria-checked", String(x === name));
-      btns[i].tabIndex = x === name ? 0 : -1;
+    ICONS.forEach((iconName, i) => {
+      btns[i].setAttribute("aria-checked", String(iconName === name));
+      btns[i].tabIndex = iconName === name ? 0 : -1;
     });
     if (!first) {
       onpick(name);
       btns[ICONS.indexOf(name)].focus();
     }
   };
-  box.addEventListener("keydown", (e) => {
-    const at = btns.indexOf(document.activeElement);
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (step && at >= 0) {
-      e.preventDefault();
-      choose(ICONS[(at + step + ICONS.length) % ICONS.length]);
+  box.addEventListener("keydown", (event) => {
+    const index = btns.indexOf(document.activeElement);
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (step && index >= 0) {
+      event.preventDefault();
+      choose(ICONS[(index + step + ICONS.length) % ICONS.length]);
     }
   });
   box.append(...btns);
@@ -93,27 +93,27 @@ function iconPick(value, onpick) {
   return box;
 }
 export const slashNote = (text) => {
-  const n = el("div", { class: "slash", role: "status" });
+  const note = el("div", { class: "slash", role: "status" });
   return {
-    n,
-    show: (v) => {
-      const t = splits(v) ? tr(text) : "";
-      if (n.textContent !== t) n.textContent = t;
+    n: note,
+    show: (name) => {
+      const warning = splits(name) ? tr(text) : "";
+      if (note.textContent !== warning) note.textContent = warning;
     },
   };
 };
 // Without a name it makes a new group. "sender" goes to the new group at once.
-export async function editGroup(k = "", sender = "", pat = "") {
-  const was = k ? kindName(k) : "";
+export async function editGroup(key = "", sender = "", pat = "") {
+  const was = key ? kindName(key) : "";
   const name = nameField(was);
-  const before = k ? kindIcon(k) : "tag";
+  const before = key ? kindIcon(key) : "tag";
   let mark = before;
   name.id = "group-name";
   name.maxLength = 30;
   name.setAttribute("aria-label", tr("group-name"));
-  if (k && !isOwn(k)) {
+  if (key && !isOwn(key)) {
     name.required = false;
-    name.placeholder = tr("kind-" + k);
+    name.placeholder = tr("kind-" + key);
   }
   const bad = el("div", { class: "warned", role: "alert" });
   const slash = slashNote("slash-group");
@@ -122,53 +122,53 @@ export async function editGroup(k = "", sender = "", pat = "") {
     slash.show(name.value);
   });
   slash.show(was);
-  const taken = (v) =>
+  const taken = (wanted) =>
     [
       ...targetsOf()
-        .filter((x) => x !== k)
+        .filter((kind) => kind !== key)
         .map(kindName),
       ...Object.keys(GROUPS).map(groupName),
-    ].some((x) => x.toLowerCase() === v.toLowerCase());
-  const v = await ask(
-    tr(k ? "group-edit" : "group-new"),
+    ].some((used) => used.toLowerCase() === wanted.toLowerCase());
+  const answer = await ask(
+    tr(key ? "group-edit" : "group-new"),
     [
       el("div", { class: "lab" }, tr("group-name"), name, bad, slash.n),
       el(
         "div",
         { class: "lab" },
         tr("icon"),
-        iconPick(before, (x) => {
-          mark = x;
+        iconPick(before, (chosen) => {
+          mark = chosen;
         }),
       ),
-      !k && el("div", { class: "dim" }, tr(sender ? "group-new-with" : "group-new-note", { sender })),
+      !key && el("div", { class: "dim" }, tr(sender ? "group-new-with" : "group-new-note", { sender })),
     ],
-    tr(k ? "save" : "group-make"),
+    tr(key ? "save" : "group-make"),
     () => {
-      const t = name.value.trim();
-      if (taken(t)) {
+      const title = name.value.trim();
+      if (taken(title)) {
         bad.textContent = tr("srv-name-used");
         name.focus();
         return undefined;
       }
-      return { t };
+      return { t: title };
     },
   );
-  if (!v) return;
+  if (!answer) return;
   // The default name and icon of a built-in group are not saved, so they follow the language.
-  const Title = !isOwn(k) && k && v.t === tr("kind-" + k) ? "" : v.t;
-  const Icon = mark === BUILTIN[k] ? "" : mark;
+  const Title = !isOwn(key) && key && answer.t === tr("kind-" + key) ? "" : answer.t;
+  const Icon = mark === BUILTIN[key] ? "" : mark;
   let made = "";
   await run(
     "group/save",
-    { Name: k, Title, Icon },
-    () => (sender && !k ? "" : tr(k ? "saved" : "group-made", { name: v.t })),
-    (r) => {
-      made = r;
+    { Name: key, Title, Icon },
+    () => (sender && !key ? "" : tr(key ? "saved" : "group-made", { name: answer.t })),
+    (other) => {
+      made = other;
     },
   );
-  if (!made || k) return;
-  if (sender) return run("group", { Sender: sender, To: made, Pattern: pat }, () => `${sender}: ${v.t}`);
+  if (!made || key) return;
+  if (sender) return run("group", { Sender: sender, To: made, Pattern: pat }, () => `${sender}: ${answer.t}`);
   pref("kinds", "1");
   app.builtinEdit = made;
   location.hash = encodeURIComponent("rules/built");
@@ -178,32 +178,36 @@ export async function editGroup(k = "", sender = "", pat = "") {
   row?.scrollIntoView({ block: "nearest" });
   row?.querySelector(".tokens button")?.focus();
 }
-export async function removeGroup(k) {
-  const b = ruleOf(k);
-  const name = kindName(k);
-  const n = b.also.length + b.except.length + app.state.rules.filter((r) => r.action === "group:" + k).length;
+export async function removeGroup(key) {
+  const rule = ruleOf(key);
+  const name = kindName(key);
+  const total =
+    rule.also.length + rule.except.length + app.state.rules.filter((row) => row.action === "group:" + key).length;
   if (
     !(await ask(
       tr("group-remove-ask", { name }),
-      [el("div", {}, tr("group-remove-note")), n > 0 && el("div", { class: "dim" }, tr("group-remove-rules", { n }))],
+      [
+        el("div", {}, tr("group-remove-note")),
+        total > 0 && el("div", { class: "dim" }, tr("group-remove-rules", { n: total })),
+      ],
       tr("group-remove"),
       () => true,
       true,
     ))
   )
     return;
-  if (parse().sub === k) location.hash = encodeURIComponent(pageOf(GROUP.PROTECTED));
-  return run("group/remove", { Name: k }, () => tr("group-removed", { name }));
+  if (parse().sub === key) location.hash = encodeURIComponent(pageOf(GROUP.PROTECTED));
+  return run("group/remove", { Name: key }, () => tr("group-removed", { name }));
 }
-export const groupItems = (k) => [
-  { icon: "edit", text: tr("group-edit"), run: () => editGroup(k) },
+export const groupItems = (key) => [
+  { icon: "edit", text: tr("group-edit"), run: () => editGroup(key) },
   {
     icon: "rules",
     text: tr("group-words"),
     run: () => {
-      app.builtinEdit = k;
+      app.builtinEdit = key;
       location.hash = encodeURIComponent("rules/built");
     },
   },
-  ...(isOwn(k) ? [{ icon: "remove", text: tr("group-remove"), run: () => removeGroup(k), line: true }] : []),
+  ...(isOwn(key) ? [{ icon: "remove", text: tr("group-remove"), run: () => removeGroup(key), line: true }] : []),
 ];

@@ -31,28 +31,28 @@ export function settings(tab) {
     ),
     tabs(
       tr("settings"),
-      Object.keys(TABS).map((k) => [`settings/${k}`, tr("tab-" + k), k === tab]),
+      Object.keys(TABS).map((key) => [`settings/${key}`, tr("tab-" + key), key === tab]),
     ),
     scroll(TABS[tab]()),
   ];
 }
 function layout() {
   const now = look();
-  const set = (key) => (v) => {
-    pref("look", JSON.stringify({ ...look(), [key]: v }));
+  const set = (key) => (value) => {
+    pref("look", JSON.stringify({ ...look(), [key]: value }));
     applyLook();
     page.render();
-    document.querySelector(`#list [data-key="${key}"] [data-value="${v}"]`)?.focus();
+    document.querySelector(`#list [data-key="${key}"] [data-value="${value}"]`)?.focus();
   };
   const pick = (key, values, about) => {
-    const c = choice(
+    const control = choice(
       tr(key),
       now[key],
-      values.map((v) => [v, tr(`${key}-${v}`)]),
+      values.map((value) => [value, tr(`${key}-${value}`)]),
       set(key),
     );
-    c.dataset.key = key;
-    return option(tr(key), c, about);
+    control.dataset.key = key;
+    return option(tr(key), control, about);
   };
   const pages = [
     [pageOf(GROUP.PATTERNS), groupName(GROUP.PATTERNS)],
@@ -77,8 +77,8 @@ function layout() {
           toggle(
             !off(line),
             text,
-            (on) => {
-              set("off")(on ? look().off.filter((x) => x !== line) : [...look().off, line]);
+            (isOn) => {
+              set("off")(isOn ? look().off.filter((other) => other !== line) : [...look().off, line]);
               document.querySelector(`#list [data-line="${line}"]`)?.focus();
             },
             { "data-line": line },
@@ -100,8 +100,8 @@ function layout() {
         toggle(
           now.quick,
           tr("quick"),
-          (on) => {
-            set("quick")(on);
+          (isOn) => {
+            set("quick")(isOn);
             document.querySelector('#list [data-word="quick"]')?.focus();
           },
           { "data-word": "quick" },
@@ -113,8 +113,8 @@ function layout() {
         toggle(
           now.ask,
           tr("ask-spam"),
-          (on) => {
-            set("ask")(on);
+          (isOn) => {
+            set("ask")(isOn);
             document.querySelector('#list [data-word="ask"]')?.focus();
           },
           { "data-word": "ask" },
@@ -145,8 +145,8 @@ function layout() {
           toggle(
             app.state.prefs.keep === "1",
             tr("window-keep"),
-            (on) => {
-              pref("keep", on ? "1" : "");
+            (isOn) => {
+              pref("keep", isOn ? "1" : "");
               page.render();
               document.querySelector('#list [data-word="window-keep"]')?.focus();
             },
@@ -189,37 +189,37 @@ function layout() {
     ),
   );
 }
-async function startSwitch(on) {
+async function startSwitch(isOn) {
   try {
-    await api("window/start", { On: on });
-    app.state.window.start = on;
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+    await api("window/start", { On: isOn });
+    app.state.window.start = isOn;
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   }
   page.renderList();
   document.querySelector('#list [data-word="window-start"]')?.focus();
 }
 // The switch also starts the download of a version that waits.
-async function updateSwitch(on) {
-  app.state.prefs.update = on ? "1" : "";
+async function updateSwitch(isOn) {
+  app.state.prefs.update = isOn ? "1" : "";
   page.renderList();
   document.querySelector('#list [data-word="update"]')?.focus();
   try {
     await api("pref", { Name: "update", Value: app.state.prefs.update });
-  } catch (e) {
-    return toast(srv(e.message), { bad: true });
+  } catch (error) {
+    return toast(srv(error.message), { bad: true });
   }
-  if (on && app.state.window.update.step === "new") page.getNew();
+  if (isOn && app.state.window.update.step === "new") page.getNew();
 }
 // The list of dangerous websites comes to this computer. Links are never sent anywhere.
-async function sitesSwitch(on) {
-  app.state.sites = { ...app.state.sites, on, wait: on };
+async function sitesSwitch(isOn) {
+  app.state.sites = { ...app.state.sites, on: isOn, wait: isOn };
   page.renderList();
   try {
-    app.state.sites = await api("sites", { On: on });
-  } catch (e) {
-    app.state.sites = { ...app.state.sites, on: !on, wait: false };
-    toast(srv(e.message), { bad: true });
+    app.state.sites = await api("sites", { On: isOn });
+  } catch (error) {
+    app.state.sites = { ...app.state.sites, on: !isOn, wait: false };
+    toast(srv(error.message), { bad: true });
   }
   if (parse().kind === "settings") {
     page.renderList();
@@ -227,20 +227,20 @@ async function sitesSwitch(on) {
   }
 }
 function sitesAbout() {
-  const s = app.state.sites;
+  const sites = app.state.sites;
   return [
     el("div", {}, tr("sites-about")),
-    s.on &&
-      (s.wait
+    sites.on &&
+      (sites.wait
         ? el("div", {}, tr("sites-wait"))
-        : s.lists.map((l) =>
+        : sites.lists.map((siteList) =>
             el(
               "div",
               {},
-              l.name,
+              siteList.name,
               ": ",
-              l.count > 0 && tr("sites-now", { n: l.count, when: when(l.at) }),
-              l.error && " " + tr("sites-old"),
+              siteList.count > 0 && tr("sites-now", { n: siteList.count, when: when(siteList.at) }),
+              siteList.error && " " + tr("sites-old"),
             ),
           )),
   ];
@@ -248,35 +248,35 @@ function sitesAbout() {
 // The two switches for stars are in the row of "Starred".
 function stars() {
   const keep = ruleOf("Starred");
-  const sub = (key, on, change) =>
+  const sub = (key, isOn, change) =>
     el(
       "div",
       { class: "sub" },
       el("div", {}, el("div", {}, tr(`stars-${key}`)), el("div", { class: "dim" }, tr(`stars-${key}-about`))),
       toggle(
-        on,
+        isOn,
         tr(`stars-${key}`),
-        async (v) => {
-          await change(v);
+        async (value) => {
+          await change(value);
           document.querySelector(`#list [data-word="stars-${key}"]`)?.focus();
         },
         { "data-word": `stars-${key}` },
       ),
     );
   return [
-    sub("new", look().stars, (on) => {
-      pref("look", JSON.stringify({ ...look(), stars: on }));
+    sub("new", look().stars, (isOn) => {
+      pref("look", JSON.stringify({ ...look(), stars: isOn }));
       page.render();
     }),
-    sub("keep", !keep.off, (on) => run("builtin", { Name: "Starred", off: !on, also: [], except: [] }, () => "")),
+    sub("keep", !keep.off, (isOn) => run("builtin", { Name: "Starred", off: !isOn, also: [], except: [] }, () => "")),
   ];
 }
 function language() {
-  const set = async (v) => {
-    pref("lang", v);
+  const set = async (value) => {
+    pref("lang", value);
     await page.applyLang();
     page.render();
-    document.querySelector(`#list [data-value="${v}"]`)?.focus();
+    document.querySelector(`#list [data-value="${value}"]`)?.focus();
   };
   return el(
     "div",

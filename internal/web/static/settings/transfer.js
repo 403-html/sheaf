@@ -11,10 +11,10 @@ export function transfer() {
     type: "file",
     accept: ".sheaf",
     hidden: true,
-    onchange: async (e) => {
-      const f = e.target.files[0];
-      e.target.value = "";
-      if (f) importFile(f.size > 3e6 ? "" : await f.text());
+    onchange: async (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (file) importFile(file.size > 3e6 ? "" : await file.text());
     },
   });
   if (app.state.window)
@@ -45,7 +45,7 @@ function exportFile() {
   if (!app.state.window) return el("a", { href: "api/export", download: "" }).click();
   api("window/export", {}).then(
     (name) => toast(tr("saved-file", { name })),
-    (e) => toast(srv(e.message), { bad: true }),
+    (error) => toast(srv(error.message), { bad: true }),
   );
 }
 // Shows what the file changes, before it changes anything.
@@ -57,30 +57,30 @@ async function importFile(File) {
   let some = false;
   const show = async () => {
     const mine = ++round;
-    const v = await api("import", { File, ...parts });
+    const result = await api("import", { File, ...parts });
     if (mine !== round) return;
-    some = v.settings + v.groups.length + v.changed + v.rules + v.other > 0;
+    some = result.settings + result.groups.length + result.changed + result.rules + result.other > 0;
     found.replaceChildren(
       ...[
-        v.settings && tr("import-settings", { n: v.settings }),
-        v.groups.length && tr("import-groups", { list: v.groups.join(", ") }),
-        v.changed && tr("import-changed", { n: v.changed }),
-        v.rules && tr("import-rules", { n: v.rules }),
-        v.other && tr("import-other", { n: v.other }),
-        v.spam && tr("import-spam", { n: v.spam }),
-        v.skipped && tr("import-skipped", { n: v.skipped }),
+        result.settings && tr("import-settings", { n: result.settings }),
+        result.groups.length && tr("import-groups", { list: result.groups.join(", ") }),
+        result.changed && tr("import-changed", { n: result.changed }),
+        result.rules && tr("import-rules", { n: result.rules }),
+        result.other && tr("import-other", { n: result.other }),
+        result.spam && tr("import-spam", { n: result.spam }),
+        result.skipped && tr("import-skipped", { n: result.skipped }),
         !some && tr("import-same"),
       ]
         .filter(Boolean)
-        .map((t) => el("li", {}, t)),
+        .map((text) => el("li", {}, text)),
     );
-    safe.hidden = !v.safe.length;
-    safe.replaceChildren(icon("suspicious"), el("div", {}, tr("import-safe", { list: v.safe.join(", ") })));
+    safe.hidden = !result.safe.length;
+    safe.replaceChildren(icon("suspicious"), el("div", {}, tr("import-safe", { list: result.safe.join(", ") })));
   };
   try {
     await show();
-  } catch (e) {
-    return toast(srv(e.message), { bad: true });
+  } catch (error) {
+    return toast(srv(error.message), { bad: true });
   }
   const line = (key, text) =>
     el(
@@ -91,9 +91,9 @@ async function importFile(File) {
         class: "tick",
         checked: true,
         "data-part": key,
-        onchange: (e) => {
-          parts[key] = e.target.checked;
-          show().catch((x) => toast(srv(x.message), { bad: true }));
+        onchange: (event) => {
+          parts[key] = event.target.checked;
+          show().catch((error) => toast(srv(error.message), { bad: true }));
         },
       }),
       el("span", {}, text),
@@ -116,8 +116,8 @@ async function importFile(File) {
     return;
   try {
     await api("import", { File, ...parts, Do: true });
-  } catch (e) {
-    return toast(srv(e.message), { bad: true });
+  } catch (error) {
+    return toast(srv(error.message), { bad: true });
   }
   app.sorts = null;
   await page.loadState();

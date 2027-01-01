@@ -6,27 +6,27 @@ import { api } from "../core/api.js";
 import { accName, nameOf, placeName } from "../core/groups.js";
 import { unsafeMail } from "../core/links.js";
 import { pref } from "../core/look.js";
-import { isMine, q, shown } from "../core/route.js";
+import { isMine, searchBox, shown } from "../core/route.js";
 import { $, app, count, page, sum } from "../core/state.js";
 
 export function printMail() {
-  const m = app.current;
-  if (m?.body && !unsafeMail(m) && app.state.window)
-    return api(`window/print/${m.id}?lang=${locale()}${app.images ? "&images" : ""}`, {}).catch((e) =>
-      toast(srv(e.message), { bad: true }),
+  const mail = app.current;
+  if (mail?.body && !unsafeMail(mail) && app.state.window)
+    return api(`window/print/${mail.id}?lang=${locale()}${app.images ? "&images" : ""}`, {}).catch((error) =>
+      toast(srv(error.message), { bad: true }),
     );
-  if (m?.body && !unsafeMail(m))
-    window.open(`api/mail/${m.id}/print?lang=${locale()}${app.images ? "&images" : ""}`, "_blank", "noopener");
+  if (mail?.body && !unsafeMail(mail))
+    window.open(`api/mail/${mail.id}/print?lang=${locale()}${app.images ? "&images" : ""}`, "_blank", "noopener");
 }
 // The sent folder lists the people that got the mail, so its name is not the writer.
-const writer = (m) => (m.group === GROUP.OTHER && isMine(m) ? tr("me") : m.name);
-export function senderView(m, b) {
-  const all = b ? [...b.to, ...b.cc] : [];
+const writer = (mail) => (mail.group === GROUP.OTHER && isMine(mail) ? tr("me") : mail.name);
+export function senderView(mail, body) {
+  const all = body ? [...body.to, ...body.cc] : [];
   const [before, after] = tr("to-names", { names: "|" }).split("|");
   const open = app.state.prefs.details === "1";
-  const d = new Date(m.date * 1000);
+  const date = new Date(mail.date * 1000);
   const more =
-    b &&
+    body &&
     el(
       "button",
       {
@@ -36,10 +36,10 @@ export function senderView(m, b) {
         "aria-controls": "facts",
         title: tr("details"),
         onclick: () => {
-          const on = $("#facts").hidden;
-          $("#facts").hidden = !on;
-          more.setAttribute("aria-expanded", String(on));
-          pref("details", on ? "1" : ""); // no new render: the mail text keeps its place
+          const opens = $("#facts").hidden;
+          $("#facts").hidden = !opens;
+          more.setAttribute("aria-expanded", String(opens));
+          pref("details", opens ? "1" : ""); // no new render: the mail text keeps its place
         },
       },
       all.length > 3 ? `+${all.length - 3}` : all.length ? "" : tr("details"),
@@ -55,23 +55,23 @@ export function senderView(m, b) {
           "span",
           { class: "cut" },
           before,
-          all.slice(0, 3).map((x, i) => [i > 0 && ", ", page.address(x, m, nameOf(x))]),
+          all.slice(0, 3).map((person, i) => [i > 0 && ", ", page.address(person, mail, nameOf(person))]),
           after,
         ),
       more,
     );
-  const name = writer(m);
+  const name = writer(mail);
   return el(
     "div",
     { class: "sender" },
-    avatar(name, m.addr),
+    avatar(name, mail.addr),
     el(
       "div",
       {},
       page.address(
-        m.addr,
-        m,
-        [el("b", { class: "cut" }, name || shown(m)), name && el("span", { class: "cut dim" }, shown(m))],
+        mail.addr,
+        mail,
+        [el("b", { class: "cut" }, name || shown(mail)), name && el("span", { class: "cut dim" }, shown(mail))],
         "whom",
       ),
       line || el("div", { class: "dim" }, "\u00a0"),
@@ -82,26 +82,26 @@ export function senderView(m, b) {
       el(
         "div",
         {},
-        d.toLocaleString(locale(), {
+        date.toLocaleString(locale(), {
           weekday: "short",
           day: "numeric",
           month: "short",
-          ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
+          ...(date.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
           hour: "2-digit",
           minute: "2-digit",
         }),
       ),
-      el("div", { class: "dim" }, ago(m.date)),
+      el("div", { class: "dim" }, ago(mail.date)),
     ),
   );
 }
-const placeOf = (m, box) => m.folder || box?.name || tr("place-inbox");
-export function factsView(m, row, box) {
-  const n = row ? sum(row.counts) : 0;
-  const files = m.body?.files.length;
+const placeOf = (mail, box) => mail.folder || box?.name || tr("place-inbox");
+export function factsView(mail, row, box) {
+  const total = row ? sum(row.counts) : 0;
+  const files = mail.body?.files.length;
   const all = [
     row &&
-      GROUPS[m.group] &&
+      GROUPS[mail.group] &&
       el(
         "button",
         {
@@ -109,25 +109,25 @@ export function factsView(m, row, box) {
           class: "chip c-grey",
           title: tr("show-group"),
           onclick: () => {
-            location.hash = encodeURIComponent("key/" + m.key);
+            location.hash = encodeURIComponent("key/" + mail.key);
           },
         },
-        icon(row.mine ? "send" : GROUPS[m.group]),
+        icon(row.mine ? "send" : GROUPS[mail.group]),
         placeName(row),
-        n > 1 && el("span", { class: "num" }, num(n)),
+        total > 1 && el("span", { class: "num" }, num(total)),
       ),
-    (m.folder || box) && m.group !== GROUP.SPAM && chip(placeOf(m, box), "grey"),
-    app.state.accounts.length > 1 && chip(accName(m.account), "grey"),
+    (mail.folder || box) && mail.group !== GROUP.SPAM && chip(placeOf(mail, box), "grey"),
+    app.state.accounts.length > 1 && chip(accName(mail.account), "grey"),
     files > 0 && chip(tr("n-files", { n: files }), "grey"),
   ].filter(Boolean);
   return all.length > 0 && el("div", { class: "facts" }, all);
 }
 // Everything that the mail says about itself. A server wrote the checks, so its name is there.
-export function detailsView(m, b, row, box) {
-  const o = b.origin;
-  const lines = (l) => l.length > 0 && l.map((x) => el("div", {}, page.address(x, m)));
-  const from = app.state.rows.filter((r) => r.sender === m.addr);
-  const n = count(from, "counts");
+export function detailsView(mail, body, row, box) {
+  const origin = body.origin;
+  const lines = (people) => people.length > 0 && people.map((person) => el("div", {}, page.address(person, mail)));
+  const from = app.state.rows.filter((other) => other.sender === mail.addr);
+  const total = count(from, "counts");
   const fresh = count(from, "unread");
   const copy = (text, tip) =>
     iconBtn("copy", tr(tip), () =>
@@ -137,64 +137,73 @@ export function detailsView(m, b, row, box) {
       ),
     );
   const list = [
-    ["col-from", [page.address(m.addr, m, writer(m) ? `${writer(m)} <${m.addr}>` : m.addr), copy(m.addr, "ctx-copy")]],
-    ["real-sender", m.real && [m.real, copy(m.real, "ctx-copy")]],
-    ["to", lines(b.to)],
-    ["cc", lines(b.cc)],
-    ["bcc", lines(b.bcc)],
-    ["reply-to", b.replyTo.some((x) => bare(x) !== m.addr.toLowerCase()) && lines(b.replyTo)],
-    ["col-date", new Date(m.date * 1000).toLocaleString(locale(), { dateStyle: "full", timeStyle: "medium" })],
-    ["place", `${accName(m.account)}, ${placeOf(m, box)}`],
+    [
+      "col-from",
+      [
+        page.address(mail.addr, mail, writer(mail) ? `${writer(mail)} <${mail.addr}>` : mail.addr),
+        copy(mail.addr, "ctx-copy"),
+      ],
+    ],
+    ["real-sender", mail.real && [mail.real, copy(mail.real, "ctx-copy")]],
+    ["to", lines(body.to)],
+    ["cc", lines(body.cc)],
+    ["bcc", lines(body.bcc)],
+    ["reply-to", body.replyTo.some((address) => bare(address) !== mail.addr.toLowerCase()) && lines(body.replyTo)],
+    ["col-date", new Date(mail.date * 1000).toLocaleString(locale(), { dateStyle: "full", timeStyle: "medium" })],
+    ["place", `${accName(mail.account)}, ${placeOf(mail, box)}`],
     [
       "this-sender",
-      n > 0 &&
+      total > 0 &&
         el(
           "button",
           {
             type: "button",
             class: "link",
             onclick: () => {
-              q.value = m.addr;
+              searchBox.value = mail.addr;
               page.search("groups");
             },
           },
-          tr("sender-mails", { n, fresh }),
+          tr("sender-mails", { n: total, fresh }),
         ),
     ],
-    ["mail-size", b.size > 0 && size(b.size)],
-    ["mail-list", o.list],
-    ["sent-by", o.sentBy],
-    ["signed-by", o.signedBy.join(", ")],
+    ["mail-size", body.size > 0 && size(body.size)],
+    ["mail-list", origin.list],
+    ["sent-by", origin.sentBy],
+    ["signed-by", origin.signedBy.join(", ")],
     [
       "checks",
-      o.checks.length > 0 && [
-        o.checks.map((c) => chip(`${c.name} ${c.result}`, /fail/.test(c.result) ? "red" : "grey")),
-        el("span", { class: "dim" }, o.checkedBy),
+      origin.checks.length > 0 && [
+        origin.checks.map((check) => chip(`${check.name} ${check.result}`, /fail/.test(check.result) ? "red" : "grey")),
+        el("span", { class: "dim" }, origin.checkedBy),
       ],
     ],
     [
       "mail-id",
-      o.messageId && [el("span", { class: "cut", title: o.messageId }, o.messageId), copy(o.messageId, "copy-id")],
+      origin.messageId && [
+        el("span", { class: "cut", title: origin.messageId }, origin.messageId),
+        copy(origin.messageId, "copy-id"),
+      ],
     ],
   ];
   return el(
     "dl",
     { id: "facts", hidden: app.state.prefs.details !== "1", tabindex: 0, "aria-label": tr("details") },
     list
-      .filter(([, v]) => v)
-      .map(([k, v]) => [
-        el("dt", {}, tr(k)),
-        el("dd", { class: k === "to" || k === "cc" || k === "bcc" || k === "reply-to" ? "list" : "" }, v),
+      .filter(([, value]) => value)
+      .map(([key, value]) => [
+        el("dt", {}, tr(key)),
+        el("dd", { class: key === "to" || key === "cc" || key === "bcc" || key === "reply-to" ? "list" : "" }, value),
       ]),
   );
 }
-export const links = (t, m) =>
-  t
+export const links = (text, mail) =>
+  text
     .split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]|\b[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+)/)
-    .map((x, i) =>
+    .map((piece, i) =>
       i % 2
-        ? !/^https?:/.test(x)
-          ? page.address(x, m)
-          : el("a", { href: x, target: "_blank", rel: "noopener noreferrer" }, x)
-        : x,
+        ? !/^https?:/.test(piece)
+          ? page.address(piece, mail)
+          : el("a", { href: piece, target: "_blank", rel: "noopener noreferrer" }, piece)
+        : piece,
     );

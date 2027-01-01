@@ -7,26 +7,26 @@ import { showSave } from "./compose.js";
 
 const MAX_FILES = 20 * 1024 * 1024; // the same limit as on the server
 export function addFiles(list) {
-  const d = app.compose;
-  const all = [...d.files, ...[...list].map((file) => ({ file, name: file.name, size: file.size }))];
-  if (all.reduce((n, f) => n + f.size, 0) > MAX_FILES) return toast(tr("files-big"), { bad: true });
-  d.files = all;
+  const draft = app.compose;
+  const all = [...draft.files, ...[...list].map((file) => ({ file, name: file.name, size: file.size }))];
+  if (all.reduce((total, file) => total + file.size, 0) > MAX_FILES) return toast(tr("files-big"), { bad: true });
+  draft.files = all;
   renderFiles();
 }
 export function renderFiles() {
-  const d = app.compose;
+  const draft = app.compose;
   const box = $("#draft .attached");
-  box.hidden = !d.files.length;
+  box.hidden = !draft.files.length;
   box.replaceChildren(
-    ...d.files.map((f) =>
+    ...draft.files.map((file) =>
       el(
         "span",
         { class: "file" },
         icon("file"),
-        el("span", { class: "cut" }, f.name),
-        el("span", { class: "dim num" }, size(f.size)),
-        iconBtn("close", tr("remove-item", { item: f.name }), () => {
-          d.files = d.files.filter((x) => x !== f);
+        el("span", { class: "cut" }, file.name),
+        el("span", { class: "dim num" }, size(file.size)),
+        iconBtn("close", tr("remove-item", { item: file.name }), () => {
+          draft.files = draft.files.filter((other) => other !== file);
           renderFiles();
         }),
       ),
@@ -35,135 +35,146 @@ export function renderFiles() {
   showSave();
 }
 // Formatting in the editor. insertText keeps Ctrl + Z.
-function put(t, from, to, s, a = from + s.length, z = a) {
-  t.focus();
-  t.setSelectionRange(from, to);
-  if (!document.execCommand(s ? "insertText" : "delete", false, s)) {
-    t.setRangeText(s, from, to);
-    t.dispatchEvent(new Event("input"));
+function put(area, from, to, text, start = from + text.length, end = start) {
+  area.focus();
+  area.setSelectionRange(from, to);
+  if (!document.execCommand(text ? "insertText" : "delete", false, text)) {
+    area.setRangeText(text, from, to);
+    area.dispatchEvent(new Event("input"));
   }
-  t.setSelectionRange(a, z);
+  area.setSelectionRange(start, end);
 }
 // The same button also removes the mark.
-function wrap(t, sign) {
-  let a = t.selectionStart;
-  let z = t.selectionEnd;
-  const v = t.value;
-  const n = sign.length;
-  while (a < z && /\s/.test(v[a])) a++;
-  while (z > a && /\s/.test(v[z - 1])) z--;
-  const x = v.slice(a, z);
-  const before = v.slice(0, a).match(/\**$/)[0].length;
-  const after = v.slice(z).match(/^\**/)[0].length;
+function wrap(area, sign) {
+  let start = area.selectionStart;
+  let end = area.selectionEnd;
+  const text = area.value;
+  const length = sign.length;
+  while (start < end && /\s/.test(text[start])) start++;
+  while (end > start && /\s/.test(text[end - 1])) end--;
+  const chosen = text.slice(start, end);
+  const before = text.slice(0, start).match(/\**$/)[0].length;
+  const after = text.slice(end).match(/^\**/)[0].length;
   const all = Math.min(before, after);
-  if (n === 2 ? all >= 2 : all % 2) return put(t, a - n, z + n, x, a - n, z - n);
+  if (length === 2 ? all >= 2 : all % 2)
+    return put(area, start - length, end + length, chosen, start - length, end - length);
   // Each line gets its own marks, because a mark ends with the line.
-  const s = x.includes("\n")
-    ? x.replace(/^(\s*(?:[-*>] |\d+\. )?)(\S.*?)(\s*)$/gm, `$1${sign}$2${sign}$3`)
-    : sign + x + sign;
-  x.includes("\n") ? put(t, a, z, s, a, a + s.length) : put(t, a, z, s, a + n, z + n);
+  const marked = chosen.includes("\n")
+    ? chosen.replace(/^(\s*(?:[-*>] |\d+\. )?)(\S.*?)(\s*)$/gm, `$1${sign}$2${sign}$3`)
+    : sign + chosen + sign;
+  chosen.includes("\n")
+    ? put(area, start, end, marked, start, start + marked.length)
+    : put(area, start, end, marked, start + length, end + length);
 }
 const LINES = { "# ": /^#{1,3} /, "- ": /^[-*] /, "1. ": /^\d+\. /, "> ": /^> ?/ };
-function lineMark(t, sign) {
-  const v = t.value;
-  const a = v.lastIndexOf("\n", t.selectionStart - 1) + 1;
-  const end = v.indexOf(
+function lineMark(area, sign) {
+  const text = area.value;
+  const start = text.lastIndexOf("\n", area.selectionStart - 1) + 1;
+  const end = text.indexOf(
     "\n",
-    Math.max(a, t.selectionEnd - (t.selectionEnd > t.selectionStart && v[t.selectionEnd - 1] === "\n")),
+    Math.max(
+      start,
+      area.selectionEnd - (area.selectionEnd > area.selectionStart && text[area.selectionEnd - 1] === "\n"),
+    ),
   );
-  const z = end < 0 ? v.length : end;
-  const lines = v.slice(a, z).split("\n");
-  const full = lines.filter((l) => l.trim());
-  const off = full.length && full.every((l) => LINES[sign].test(l));
-  let n = 0;
-  const s = lines
-    .map((l) => {
-      if (!l.trim() && lines.length > 1) return l;
-      if (off) return l.replace(LINES[sign], "");
-      if (sign !== "> ") for (const [k, re] of Object.entries(LINES)) if (k !== "> ") l = l.replace(re, "");
-      return (sign === "1. " ? `${++n}. ` : sign) + l;
+  const stop = end < 0 ? text.length : end;
+  const lines = text.slice(start, stop).split("\n");
+  const full = lines.filter((line) => line.trim());
+  const off = full.length && full.every((line) => LINES[sign].test(line));
+  let number = 0;
+  const marked = lines
+    .map((line) => {
+      if (!line.trim() && lines.length > 1) return line;
+      if (off) return line.replace(LINES[sign], "");
+      if (sign !== "> ")
+        for (const [key, test] of Object.entries(LINES)) if (key !== "> ") line = line.replace(test, "");
+      return (sign === "1. " ? `${++number}. ` : sign) + line;
     })
     .join("\n");
-  put(t, a, z, s, lines.length > 1 ? a : a + s.length, a + s.length);
+  put(area, start, stop, marked, lines.length > 1 ? start : start + marked.length, start + marked.length);
 }
-function addLink(t) {
-  const a = t.selectionStart;
-  const x = t.value.slice(a, t.selectionEnd).trim();
-  const url = /^https?:\/\/\S+$/.test(x);
-  const s = url ? `[](${x})` : `[${x}](https://)`;
-  url || !x ? put(t, a, t.selectionEnd, s, a + 1) : put(t, a, t.selectionEnd, s, a + x.length + 3, a + s.length - 1);
+function addLink(area) {
+  const start = area.selectionStart;
+  const chosen = area.value.slice(start, area.selectionEnd).trim();
+  const url = /^https?:\/\/\S+$/.test(chosen);
+  const link = url ? `[](${chosen})` : `[${chosen}](https://)`;
+  url || !chosen
+    ? put(area, start, area.selectionEnd, link, start + 1)
+    : put(area, start, area.selectionEnd, link, start + chosen.length + 3, start + link.length - 1);
 }
 // Enter goes on with a list. Enter on an empty item ends it.
-function nextItem(e) {
-  const t = e.target;
-  const at = t.selectionStart;
-  const from = t.value.lastIndexOf("\n", at - 1) + 1;
-  const m = t.value.slice(from, at).match(/^(\s*)(?:([-*])|(\d+)\.) (.*)$/);
-  if (!m || e.isComposing || e.shiftKey || at !== t.selectionEnd) return;
+function nextItem(event) {
+  const area = event.target;
+  const cursor = area.selectionStart;
+  const from = area.value.lastIndexOf("\n", cursor - 1) + 1;
+  const match = area.value.slice(from, cursor).match(/^(\s*)(?:([-*])|(\d+)\.) (.*)$/);
+  if (!match || event.isComposing || event.shiftKey || cursor !== area.selectionEnd) return;
   if (
-    m[3] &&
-    m[4] &&
-    m[3] !== "1" &&
+    match[3] &&
+    match[4] &&
+    match[3] !== "1" &&
     !/^\s*\d+\. /.test(
-      t.value
+      area.value
         .slice(0, Math.max(0, from - 1))
         .split("\n")
         .pop(),
     )
   )
     return; // a date, such as "30. grudnia"
-  e.preventDefault();
-  m[4].trim() ? put(t, at, at, `\n${m[1]}${m[2] ?? +m[3] + 1 + "."} `) : put(t, from, at, "");
+  event.preventDefault();
+  match[4].trim()
+    ? put(area, cursor, cursor, `\n${match[1]}${match[2] ?? +match[3] + 1 + "."} `)
+    : put(area, from, cursor, "");
 }
 const FORMAT = {
-  bold: ["Ctrl + B", (t) => wrap(t, "**")],
-  italic: ["Ctrl + I", (t) => wrap(t, "*")],
+  bold: ["Ctrl + B", (area) => wrap(area, "**")],
+  italic: ["Ctrl + I", (area) => wrap(area, "*")],
   chain: ["Ctrl + K", addLink],
-  heading: ["", (t) => lineMark(t, "# ")],
-  bullets: ["", (t) => lineMark(t, "- ")],
-  numbers: ["", (t) => lineMark(t, "1. ")],
-  quote: ["", (t) => lineMark(t, "> ")],
+  heading: ["", (area) => lineMark(area, "# ")],
+  bullets: ["", (area) => lineMark(area, "- ")],
+  numbers: ["", (area) => lineMark(area, "1. ")],
+  quote: ["", (area) => lineMark(area, "> ")],
 };
-export function formatBar(d, text) {
+export function formatBar(draft, text) {
   const previewBox = el("div", { class: "preview text", hidden: true, tabindex: 0, "aria-label": tr("preview") });
-  const btn = ([k, [keys, f]]) => iconBtn(k, tr("fmt-" + k) + (keys && `, ${keys}`), () => f(text));
+  const btn = ([key, [keys, format]]) => iconBtn(key, tr("fmt-" + key) + (keys && `, ${keys}`), () => format(text));
   const btns = Object.entries(FORMAT).map(btn);
   const eye = iconBtn(
     "eye",
     tr("preview"),
     async () => {
-      const on = previewBox.hidden;
-      if (on) {
+      const opens = previewBox.hidden;
+      if (opens) {
         try {
-          previewBox.innerHTML = await api("preview", { Text: d.text });
-        } catch (e) {
-          return toast(srv(e.message), { bad: true });
+          previewBox.innerHTML = await api("preview", { Text: draft.text });
+        } catch (error) {
+          return toast(srv(error.message), { bad: true });
         }
-        for (const a of previewBox.querySelectorAll("a")) {
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
+        for (const account of previewBox.querySelectorAll("a")) {
+          account.target = "_blank";
+          account.rel = "noopener noreferrer";
         }
       }
-      previewBox.hidden = !on;
-      text.hidden = on;
-      eye.classList.toggle("lit", on);
-      eye.setAttribute("aria-pressed", String(on));
-      for (const b of btns) b.disabled = on;
-      if (!on) text.focus();
+      previewBox.hidden = !opens;
+      text.hidden = opens;
+      eye.classList.toggle("lit", opens);
+      eye.setAttribute("aria-pressed", String(opens));
+      for (const button of btns) button.disabled = opens;
+      if (!opens) text.focus();
     },
     "",
     { "aria-pressed": "false" },
   );
-  text.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) return nextItem(e);
-    const f =
-      (e.ctrlKey || e.metaKey) &&
-      !e.altKey &&
-      !e.shiftKey &&
-      { b: "bold", i: "italic", k: "chain" }[e.key.toLowerCase()];
-    if (f) {
-      e.preventDefault();
-      FORMAT[f][1](text);
+  text.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) return nextItem(event);
+    const format =
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      { b: "bold", i: "italic", k: "chain" }[event.key.toLowerCase()];
+    if (format) {
+      event.preventDefault();
+      FORMAT[format][1](text);
     }
   });
   return [

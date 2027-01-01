@@ -8,67 +8,67 @@ import { $, app, page } from "../core/state.js";
 import { renderRule } from "./newrule.js";
 
 async function preview() {
-  const m = app.maker;
+  const mail = app.maker;
   const pat = made();
   renderMaker();
   try {
-    const p = m.spam
-      ? await api("sweep/preview", draft(m))
-      : await api("pattern/preview", { Sender: m.sender, Pattern: pat || "?", Account: app.account });
-    if (app.maker === m && made() === pat) {
-      m.found = p;
+    const found = mail.spam
+      ? await api("sweep/preview", draft(mail))
+      : await api("pattern/preview", { Sender: mail.sender, Pattern: pat || "?", Account: app.account });
+    if (app.maker === mail && made() === pat) {
+      mail.found = found;
       renderMaker();
     }
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   }
 }
 export function renderMaker() {
   if (app.maker.rule) return renderRule();
   if ("box" in app.maker) return page.renderAccount();
-  const m = app.maker;
-  const at = document.activeElement?.dataset?.word;
-  const set = (f) => () => {
-    f();
+  const mail = app.maker;
+  const word = document.activeElement?.dataset?.word;
+  const set = (change) => () => {
+    change();
     preview();
   };
   const save = (action) =>
-    run("pattern/make", { Sender: m.sender, Pattern: made(), Action: action, Account: app.account }, (r) => {
+    run("pattern/make", { Sender: mail.sender, Pattern: made(), Action: action, Account: app.account }, (row) => {
       app.maker = null;
       page.renderRead();
       page.renderList();
-      return action === "archive" ? archived(r) : action === "spam" && r.spam ? spammed(r) : tr("saved");
+      return action === "archive" ? archived(row) : action === "spam" && row.spam ? spammed(row) : tr("saved");
     });
   const wipe = () =>
-    run("sweep/make", draft(m), (r) => {
+    run("sweep/make", draft(mail), (row) => {
       app.maker = null;
       page.renderRead();
       page.renderList();
-      return deleted(r);
+      return deleted(row);
     });
-  const domain = m.sender.split("@")[1];
+  const domain = mail.sender.split("@")[1];
   const fields = [
     domain && ["sender", tr("sweep-sender")],
     domain && ["domain", tr("sweep-domain")],
-    m.name && ["name", tr("sweep-name")],
-    m.words.length && ["any", tr("sweep-any")],
+    mail.name && ["name", tr("sweep-name")],
+    mail.words.length && ["any", tr("sweep-any")],
   ].filter(Boolean);
   // "Any sender" needs at least one word of the subject.
-  const who = (v) => {
-    m.field = v;
-    if (v === "any" && m.any.every(Boolean)) {
-      m.any = m.words.map(() => false);
-      m.rest = false;
+  const who = (value) => {
+    mail.field = value;
+    if (value === "any" && mail.any.every(Boolean)) {
+      mail.any = mail.words.map(() => false);
+      mail.rest = false;
     }
     preview();
-    document.querySelector(`#read [data-value="${v}"]`)?.focus();
+    document.querySelector(`#read [data-value="${value}"]`)?.focus();
   };
-  const all = m.rest && m.any.every((x, i) => x || m.words[i] === "*");
+  const all = mail.rest && mail.any.every((isAny, i) => isAny || mail.words[i] === "*");
   $("#read").replaceChildren(
     el(
       "div",
       { class: "bar" },
-      el("h1", { class: "cut" }, tr(m.spam ? "sweep" : "make-pattern")),
+      el("h1", { class: "cut" }, tr(mail.spam ? "sweep" : "make-pattern")),
       el("span", { class: "grow" }),
       iconBtn("close", tr("close"), () => {
         app.maker = null;
@@ -79,73 +79,73 @@ export function renderMaker() {
     el(
       "div",
       { class: "scroll maker" },
-      m.spam && el("div", {}, choice(tr("col-sender"), m.field, fields, who)),
-      el("div", { class: "dim cut" }, !m.spam ? m.sender : m.found.value || tr("sweep-any")),
+      mail.spam && el("div", {}, choice(tr("col-sender"), mail.field, fields, who)),
+      el("div", { class: "dim cut" }, !mail.spam ? mail.sender : mail.found.value || tr("sweep-any")),
       el(
         "div",
         { class: "words" },
-        m.words.map((w, i) =>
+        mail.words.map((text, i) =>
           el(
             "button",
             {
               type: "button",
               "data-word": i,
-              class: "word" + (m.any[i] || w === "*" ? " any" : ""),
-              disabled: w === "*",
-              "aria-pressed": String(m.any[i] || w === "*"),
+              class: "word" + (mail.any[i] || text === "*" ? " any" : ""),
+              disabled: text === "*",
+              "aria-pressed": String(mail.any[i] || text === "*"),
               onclick: set(() => {
-                m.any[i] = !m.any[i];
+                mail.any[i] = !mail.any[i];
               }),
             },
-            w === "*"
+            text === "*"
               ? hole(
-                  m.holes[m.words.slice(0, i).filter((x) => x === "*").length].kind,
-                  m.holes[m.words.slice(0, i).filter((x) => x === "*").length].examples,
+                  mail.holes[mail.words.slice(0, i).filter((before) => before === "*").length].kind,
+                  mail.holes[mail.words.slice(0, i).filter((before) => before === "*").length].examples,
                 )
-              : m.any[i]
-                ? hole("word", [w])
-                : w,
+              : mail.any[i]
+                ? hole("word", [text])
+                : text,
           ),
         ),
-        m.rest && el("span", { class: "word any" }, hole("text")),
+        mail.rest && el("span", { class: "word any" }, hole("text")),
       ),
       el("div", { class: "dim" }, tr("make-click")),
       el(
         "div",
         { class: "opt" },
         toggle(
-          m.rest,
+          mail.rest,
           tr("make-end"),
-          (v) => {
-            m.rest = v;
+          (value) => {
+            mail.rest = value;
             preview();
           },
           { "data-word": "rest" },
         ),
         tr("make-end"),
       ),
-      !(m.spam && m.field === "any") &&
+      !(mail.spam && mail.field === "any") &&
         el(
           "div",
           { class: "opt" },
           toggle(
             all,
-            tr(m.spam ? "sweep-all" : "make-all"),
-            (v) => {
-              m.rest = v;
-              m.any = m.words.map(() => v);
+            tr(mail.spam ? "sweep-all" : "make-all"),
+            (value) => {
+              mail.rest = value;
+              mail.any = mail.words.map(() => value);
               preview();
             },
             { "data-word": "all" },
           ),
-          tr(m.spam ? "sweep-all" : "make-all"),
+          tr(mail.spam ? "sweep-all" : "make-all"),
         ),
-      el("div", {}, tr("make-count", { n: m.found.count, total: m.found.total })),
-      m.found.examples.map((x) => el("div", { class: "cut dim" }, x)),
-      m.spam && el("div", { class: "dim" }, tr("sweep-note")),
-      !m.spam &&
-        m.rest &&
-        m.found.count < m.found.total &&
+      el("div", {}, tr("make-count", { n: mail.found.count, total: mail.found.total })),
+      mail.found.examples.map((example) => el("div", { class: "cut dim" }, example)),
+      mail.spam && el("div", { class: "dim" }, tr("sweep-note")),
+      !mail.spam &&
+        mail.rest &&
+        mail.found.count < mail.found.total &&
         el(
           "div",
           { class: "note" },
@@ -153,18 +153,18 @@ export function renderMaker() {
           el(
             "div",
             {},
-            tr("make-stays", { n: m.found.total - m.found.count }),
-            m.found.stay.map((x) => el("div", { class: "cut" }, x)),
-            m.found.spam > m.found.count && el("div", {}, tr("make-spam-all", { n: m.found.spam })),
+            tr("make-stays", { n: mail.found.total - mail.found.count }),
+            mail.found.stay.map((example) => el("div", { class: "cut" }, example)),
+            mail.found.spam > mail.found.count && el("div", {}, tr("make-spam-all", { n: mail.found.spam })),
           ),
         ),
-      m.spam
+      mail.spam
         ? el(
             "div",
             { class: "opt" },
             el(
               "button",
-              { type: "button", class: "btn", disabled: !m.found.count || working, onclick: wipe },
+              { type: "button", class: "btn", disabled: !mail.found.count || working, onclick: wipe },
               tr("sweep"),
             ),
           )
@@ -173,24 +173,24 @@ export function renderMaker() {
             { class: "opt" },
             el(
               "button",
-              { type: "button", class: "btn", disabled: !m.found.count || working, onclick: () => save("archive") },
+              { type: "button", class: "btn", disabled: !mail.found.count || working, onclick: () => save("archive") },
               tr("archive-always"),
             ),
             el(
               "button",
-              { type: "button", class: "btn quiet", disabled: !m.found.count, onclick: () => save("keep") },
+              { type: "button", class: "btn quiet", disabled: !mail.found.count, onclick: () => save("keep") },
               tr("keep-always"),
             ),
             el(
               "button",
-              { type: "button", class: "btn quiet", disabled: !m.found.spam, onclick: () => save("spam") },
+              { type: "button", class: "btn quiet", disabled: !mail.found.spam, onclick: () => save("spam") },
               tr("spam-always"),
-              m.found.spam > m.found.count && el("span", { class: "num" }, " ", num(m.found.spam)),
+              mail.found.spam > mail.found.count && el("span", { class: "num" }, " ", num(mail.found.spam)),
             ),
           ),
     ),
   );
-  if (at) document.querySelector(`#read [data-word="${at}"]`)?.focus();
+  if (word) document.querySelector(`#read [data-word="${word}"]`)?.focus();
 }
 export function close() {
   app.current = null;

@@ -7,7 +7,7 @@ import { dropCompose, leaveCompose, saveDraft, send, showSave, signAgain } from 
 import { addFiles, formatBar, renderFiles } from "./editor.js";
 
 export function composeView() {
-  const d = app.compose;
+  const draft = app.compose;
   const input = (label, name) =>
     el(
       "label",
@@ -15,87 +15,91 @@ export function composeView() {
       el("span", {}, label),
       el("input", {
         name,
-        value: d[name],
+        value: draft[name],
         autocomplete: "off",
         spellcheck: "false",
-        oninput: (e) => {
-          d[name] = e.target.value;
+        oninput: (event) => {
+          draft[name] = event.target.value;
         },
       }),
     );
-  const more = d.cc || d.bcc;
-  const extra = el("div", { hidden: !more }, addressInput(d, "cc", "Cc"), addressInput(d, "bcc", "Bcc"));
+  const more = draft.cc || draft.bcc;
+  const extra = el("div", { hidden: !more }, addressInput(draft, "cc", "Cc"), addressInput(draft, "bcc", "Bcc"));
   const from = select({
     label: tr("col-from"),
     cls: "flat writer",
-    value: d.account,
-    disabled: !!d.replyTo || !!d.draft,
-    onchange: (id) => signAgain(d, id),
-    options: app.state.accounts.map((a) => ({ value: a.id, text: a.fromAddr || a.name, mark: avatar(a.name, a.name) })),
+    value: draft.account,
+    disabled: !!draft.replyTo || !!draft.draft,
+    onchange: (id) => signAgain(draft, id),
+    options: app.state.accounts.map((account) => ({
+      value: account.id,
+      text: account.fromAddr || account.name,
+      mark: avatar(account.name, account.name),
+    })),
   });
   const text = el("textarea", {
     name: "text",
     "aria-label": tr("text"),
-    oninput: (e) => {
-      d.text = e.target.value;
+    oninput: (event) => {
+      draft.text = event.target.value;
     },
   });
-  text.value = d.text;
-  const [format, previewBox] = formatBar(d, text);
+  text.value = draft.text;
+  const [format, previewBox] = formatBar(draft, text);
   const pickFiles = el("input", {
     type: "file",
     multiple: true,
     hidden: true,
-    onchange: (e) => {
-      addFiles(e.target.files);
-      e.target.value = "";
+    onchange: (event) => {
+      addFiles(event.target.files);
+      event.target.value = "";
     },
   });
-  const dropped = (e) => e.dataTransfer?.types.includes("Files");
+  const dropped = (event) => event.dataTransfer?.types.includes("Files");
   const form = el(
     "form",
     {
       class: "compose",
-      onsubmit: (e) => {
-        e.preventDefault();
+      onsubmit: (event) => {
+        event.preventDefault();
       },
       oninput: showSave,
-      ondragover: (e) => {
-        if (dropped(e)) {
-          e.preventDefault();
+      ondragover: (event) => {
+        if (dropped(event)) {
+          event.preventDefault();
           form.classList.add("drop");
         }
       },
-      ondragleave: (e) => {
-        if (!form.contains(e.relatedTarget)) form.classList.remove("drop");
+      ondragleave: (event) => {
+        if (!form.contains(event.relatedTarget)) form.classList.remove("drop");
       },
-      ondrop: (e) => {
+      ondrop: (event) => {
         form.classList.remove("drop");
-        if (dropped(e)) {
-          e.preventDefault();
-          addFiles(e.dataTransfer.files);
+        if (dropped(event)) {
+          event.preventDefault();
+          addFiles(event.dataTransfer.files);
         }
       },
-      onpaste: (e) => {
-        if (e.clipboardData.files.length) {
-          e.preventDefault();
-          addFiles(e.clipboardData.files);
+      onpaste: (event) => {
+        if (event.clipboardData.files.length) {
+          event.preventDefault();
+          addFiles(event.clipboardData.files);
         }
       },
     },
     el(
       "div",
       { class: "to-row" },
-      addressInput(d, "to", tr("to")),
+      addressInput(draft, "to", tr("to")),
       !more &&
         el(
           "button",
           {
             type: "button",
             class: "dim",
-            onclick: (e) => {
+            onclick: (event) => {
               extra.hidden = false;
-              e.target.remove();
+              event.target.remove();
               extra.querySelector("input").focus();
             },
           },
@@ -135,7 +139,7 @@ export function composeView() {
         "down",
         tr("draft-shrink"),
         () => {
-          d.small = true;
+          draft.small = true;
           arrange();
           page.renderList();
         },
@@ -152,20 +156,20 @@ export function composeView() {
       "div",
       { class: "state" },
       chip(tr("draft-mark"), "amber"),
-      d.copied &&
+      draft.copied &&
         el(
           "span",
           { class: "copied" },
           tr("copy-of", {
-            date: new Date(d.copied * 1000).toLocaleDateString(locale(), {
+            date: new Date(draft.copied * 1000).toLocaleDateString(locale(), {
               day: "numeric",
               month: "long",
               year: "numeric",
             }),
           }),
         ),
-      d.lost && chip(tr("copy-lost"), "amber"),
-      d.noFiles && chip(tr("copy-files"), "amber"),
+      draft.lost && chip(tr("copy-lost"), "amber"),
+      draft.noFiles && chip(tr("copy-files"), "amber"),
       el("span", { class: "saved", role: "status" }),
     ),
     form,

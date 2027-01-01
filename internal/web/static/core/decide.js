@@ -14,10 +14,10 @@ import { archived, deleted, run, spammed } from "./run.js";
 import { $, app, count, page, sum } from "./state.js";
 
 export const toSpam = (ids) => {
-  const ms = mailsOf(ids).filter((m) => m.group !== GROUP.PROTECTED);
-  if (ms.length)
+  const mails = mailsOf(ids).filter((mail) => mail.group !== GROUP.PROTECTED);
+  if (mails.length)
     take(
-      ms.map((m) => m.id),
+      mails.map((mail) => mail.id),
       "spam",
       spammed,
     );
@@ -26,7 +26,7 @@ export const allAway = (path, ask, done) =>
   confirm(
     tr(ask, {
       n: count(
-        app.state.rows.filter((r) => r.group === GROUP.SUSPICIOUS),
+        app.state.rows.filter((row) => row.group === GROUP.SUSPICIOUS),
         "counts",
       ),
     }),
@@ -41,16 +41,19 @@ function regroup(anchor, sender, group, why = [], pat = "") {
     [GROUP.SINGLE]: "Patterns",
     [GROUP.PEOPLE]: "People",
   }[group];
-  const off = new Set(app.state.builtins.filter((b) => b.off).map((b) => b.name));
+  const off = new Set(app.state.builtins.filter((rule) => rule.off).map((rule) => rule.name));
   // Mixed and Single come from the sorting, so they show only as the group of now.
   const now = [GROUP.MIXED, GROUP.SINGLE].includes(group) ? [[groupName(group), "✓", () => {}]] : [];
-  const row = app.state.rows.find((r) => r.group === group && r.sender === sender && r.pattern === pat);
+  const row = app.state.rows.find((known) => known.group === group && known.sender === sender && known.pattern === pat);
   const kinds = targetsOf()
-    .filter((t) => (t === here && !now.length) || (t !== here && !(pat && t === "Suspicious") && !off.has(t)))
-    .map((t) => [
-      kindName(t),
-      t === here ? "✓" : guarded().includes(t) ? tr("group-protected") : "",
-      () => t !== here && moveTo(t, sender, pat, row),
+    .filter(
+      (target) =>
+        (target === here && !now.length) || (target !== here && !(pat && target === "Suspicious") && !off.has(target)),
+    )
+    .map((target) => [
+      kindName(target),
+      target === here ? "✓" : guarded().includes(target) ? tr("group-protected") : "",
+      () => target !== here && moveTo(target, sender, pat, row),
     ]);
   const own = group === GROUP.PATTERNS && row && row.pattern !== "**" && rowActions(row, ["spam"])[0];
   const spam = group !== GROUP.PROTECTED && (own || banBtn(sender, row));
@@ -65,8 +68,8 @@ function regroup(anchor, sender, group, why = [], pat = "") {
 export const sortBtns = (sender, subject, group, why, pat) =>
   sender.includes("@") && group < GROUP.SPAM
     ? [
-        iconBtn("tag", tr(group === GROUP.SUSPICIOUS ? "safe-move" : "change-group"), (e) =>
-          regroup(e.currentTarget ?? e.target.closest("button"), sender, group, why, pat),
+        iconBtn("tag", tr(group === GROUP.SUSPICIOUS ? "safe-move" : "change-group"), (event) =>
+          regroup(event.currentTarget ?? event.target.closest("button"), sender, group, why, pat),
         ),
         group > GROUP.PROTECTED &&
           (!pat || pat === OTHERS) &&
@@ -75,20 +78,20 @@ export const sortBtns = (sender, subject, group, why, pat) =>
     : [];
 // A rule for the spam folder: who and which subject always goes to trash.
 export const sweepBtn = (sender, name, subject) => iconBtn("shape", tr("sweep"), () => sweep(sender, name, subject));
-export const draft = (m) => ({
-  Field: m.field,
-  Sender: m.sender,
-  Name: m.name,
-  Subject: m.subject,
+export const draft = (mail) => ({
+  Field: mail.field,
+  Sender: mail.sender,
+  Name: mail.name,
+  Subject: mail.subject,
   Pattern: made(),
   Account: app.account,
 });
 async function sweep(sender, name, subject) {
   beside();
   try {
-    const at = { spam: true, field: sender.includes("@") ? "sender" : "name", sender, name, subject };
-    const p = await api("sweep/preview", {
-      Field: at.field,
+    const place = { spam: true, field: sender.includes("@") ? "sender" : "name", sender, name, subject };
+    const found = await api("sweep/preview", {
+      Field: place.field,
       Sender: sender,
       Name: name,
       Subject: subject,
@@ -96,27 +99,34 @@ async function sweep(sender, name, subject) {
       Account: app.account,
     });
     app.current = null;
-    app.maker = { ...at, words: p.words, any: p.words.map(() => true), rest: true, holes: p.holes, found: p };
+    app.maker = {
+      ...place,
+      words: found.words,
+      any: found.words.map(() => true),
+      rest: true,
+      holes: found.holes,
+      found: found,
+    };
     $("#read").dataset.stamp = "";
     page.renderRead();
     page.renderList();
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   }
 }
 // Words that vary at the end become "any text".
 export function made() {
-  const w = app.maker.words.map((x, i) => (app.maker.any[i] && x !== "*" ? "?" : x));
+  const words = app.maker.words.map((word, i) => (app.maker.any[i] && word !== "*" ? "?" : word));
   if (app.maker.rest) {
-    while (w.length && (w.at(-1) === "?" || w.at(-1) === "*")) w.pop();
-    w.push("**");
+    while (words.length && (words.at(-1) === "?" || words.at(-1) === "*")) words.pop();
+    words.push("**");
   }
-  return w.join(" ");
+  return words.join(" ");
 }
 const mailsOf = (ids) => {
   const set = new Set(ids);
-  const found = app.mails.items.filter((m) => set.has(m.id));
-  return app.current && set.has(app.current.id) && !found.some((m) => m.id === app.current.id)
+  const found = app.mails.items.filter((mail) => set.has(mail.id));
+  return app.current && set.has(app.current.id) && !found.some((mail) => mail.id === app.current.id)
     ? [...found, app.current]
     : found;
 };
@@ -124,7 +134,7 @@ export const archive = (ids) => take(ids, "archive", archived);
 export const trash = (ids) => take(ids, "delete", deleted);
 function take(ids, path, done) {
   if (app.current && ids.includes(app.current.id)) {
-    const i = app.mails.items.findIndex((m) => m.id === app.current.id);
+    const i = app.mails.items.findIndex((mail) => mail.id === app.current.id);
     const next = app.mails.items[i + 1];
     next && wide() ? page.open(next) : page.close();
   }
@@ -133,17 +143,17 @@ function take(ids, path, done) {
 // With several accounts, a menu asks where the decision applies.
 // These wait in the queue. The other decisions change only the lists of the app.
 const MOVES = ["once", "always", "trash", "spam", "inbox"];
-const decided = (action) => (r) =>
-  r.held && !r.archived
-    ? tr("none-held", { n: r.held })
+const decided = (action) => (result) =>
+  result.held && !result.archived
+    ? tr("none-held", { n: result.held })
     : ["always", "once"].includes(action)
-      ? archived(r) + (r.held ? ". " + tr("done-held", { n: r.held }) : "")
+      ? archived(result) + (result.held ? ". " + tr("done-held", { n: result.held }) : "")
       : action === "trash"
-        ? deleted(r)
+        ? deleted(result)
         : action === "spam"
-          ? spammed(r)
+          ? spammed(result)
           : action === "inbox"
-            ? tr("done-inbox", { n: r.restored })
+            ? tr("done-inbox", { n: result.restored })
             : tr("saved");
 export const decision = (row, action, acc) => [
   { do: "decide", key: row.key, account: acc, action, seen: acc ? (row.counts[acc] ?? 0) : sum(row.counts) },
@@ -174,10 +184,10 @@ export function decide(row, action, anchor) {
 }
 async function ban(sender, row) {
   const rows = app.state.rows.filter(
-    (r) => r.sender === sender && r.group !== GROUP.SPAM && r.group !== GROUP.PROTECTED && sum(r.counts),
+    (one) => one.sender === sender && one.group !== GROUP.SPAM && one.group !== GROUP.PROTECTED && sum(one.counts),
   );
-  const n = count(rows, "counts");
-  const groups = [...new Set(rows.map((r) => groupName(r.group)))].join(", ");
+  const total = count(rows, "counts");
+  const groups = [...new Set(rows.map((one) => groupName(one.group)))].join(", ");
   if (look().ask && (!row || rows.length > 1 || row.group === GROUP.PEOPLE))
     if (
       !(await ask(
@@ -185,7 +195,7 @@ async function ban(sender, row) {
         el(
           "div",
           {},
-          tr("ban-text", { n, sender: rows[0]?.real || sender, groups }),
+          tr("ban-text", { n: total, sender: rows[0]?.real || sender, groups }),
           el("div", { class: "dim" }, tr("ban-note")),
         ),
         tr("spam-always"),
@@ -193,16 +203,16 @@ async function ban(sender, row) {
       ))
     )
       return;
-  enqueue(...spamRule(sender, ALL, n, row ?? rows[0]));
+  enqueue(...spamRule(sender, ALL, total, row ?? rows[0]));
 }
-export const spamRule = (sender, pat, n, row) => [
+export const spamRule = (sender, pat, total, row) => [
   {
     do: "rule",
     account: app.account,
-    seen: n,
+    seen: total,
     rule: { Sender: sender, Pattern: pat, Spam: true, Account: app.account },
   },
-  { row, done: (x) => (x.spam ? spammed(x) : tr("saved")) },
+  { row, done: (result) => (result.spam ? spammed(result) : tr("saved")) },
 ];
 export const banBtn = (sender, row) =>
   sender.includes("@") &&
@@ -210,51 +220,55 @@ export const banBtn = (sender, row) =>
   !row?.pattern?.startsWith(ALL) &&
   iconBtn("spam", tr("ban"), () => ban(sender, row));
 // A lit button is a rule. A second click removes the rule.
-export const rowActions = (r, only) =>
-  ACTIONS[r.group]
-    .filter(([a]) => !only || only.includes(a))
+export const rowActions = (row, only) =>
+  ACTIONS[row.group]
+    .filter(([action]) => !only || only.includes(action))
     .map(([action, name, tip]) => {
-      const ids = Object.keys(r.counts)
+      const ids = Object.keys(row.counts)
         .map(Number)
         .filter((id) => !app.account || id === app.account);
       const want = { always: "archive", keep: "keep" }[action];
-      const set = want ? ids.filter((id) => r.decisions[id]?.action === want) : [];
+      const set = want ? ids.filter((id) => row.decisions[id]?.action === want) : [];
       const lit = set.length > 0 && set.length === ids.length;
-      if (action === "automated" && r.mine) return null;
-      if (action === "ban") return banBtn(r.sender, r) || null;
+      if (action === "automated" && row.mine) return null;
+      if (action === "ban") return banBtn(row.sender, row) || null;
       // One click makes the rule and moves the mail. A second click removes the rule.
-      if (action === "spam" && r.group === GROUP.PATTERNS) {
-        const rs = ids.filter((id) => r.decisions[id]?.action === "spam");
-        const on = rs.length > 0 && rs.length === ids.length;
+      if (action === "spam" && row.group === GROUP.PATTERNS) {
+        const spamRules = ids.filter((id) => row.decisions[id]?.action === "spam");
+        const isOn = spamRules.length > 0 && spamRules.length === ids.length;
         return iconBtn(
           name,
-          on ? tr("spam-always-off") : tr(tip),
+          isOn ? tr("spam-always-off") : tr(tip),
           () =>
-            on
-              ? run("rule/remove", { IDs: [...new Set(rs.map((id) => r.decisions[id].ruleId))] }, () =>
+            isOn
+              ? run("rule/remove", { IDs: [...new Set(spamRules.map((id) => row.decisions[id].ruleId))] }, () =>
                   tr("rule-cleared"),
                 )
-              : enqueue(...spamRule(r.sender, r.pattern, sum(r.counts), r)),
-          on ? "lit" : "",
-          { "aria-pressed": String(on) },
+              : enqueue(...spamRule(row.sender, row.pattern, sum(row.counts), row)),
+          isOn ? "lit" : "",
+          { "aria-pressed": String(isOn) },
         );
       }
       if (action === "later") {
-        const rs = ids.filter((id) => daysOf(r.decisions[id]?.action));
-        const now = rs.length ? daysOf(r.decisions[rs[0]].action) : 0;
+        const laterRules = ids.filter((id) => daysOf(row.decisions[id]?.action));
+        const now = laterRules.length ? daysOf(row.decisions[laterRules[0]].action) : 0;
         const drop = () =>
-          run("rule/remove", { IDs: [...new Set(rs.map((id) => r.decisions[id].ruleId))] }, () => tr("rule-cleared"));
+          run("rule/remove", { IDs: [...new Set(laterRules.map((id) => row.decisions[id].ruleId))] }, () =>
+            tr("rule-cleared"),
+          );
         return iconBtn(
           name,
           now ? tr("after-days", { n: now }) : tr(tip),
-          (e) =>
-            menu(e.currentTarget ?? e.target.closest("button"), [
-              ...DAYS.map((n) => [
-                tr("after-days", { n }),
-                n === now ? "✓" : "",
+          (event) =>
+            menu(event.currentTarget ?? event.target.closest("button"), [
+              ...DAYS.map((days) => [
+                tr("after-days", { n: days }),
+                days === now ? "✓" : "",
                 () =>
-                  run("rule/make", { Sender: r.sender, Pattern: r.pattern, Days: n, Account: app.account }, (x) =>
-                    x.archived ? archived(x) : tr("saved"),
+                  run(
+                    "rule/make",
+                    { Sender: row.sender, Pattern: row.pattern, Days: days, Account: app.account },
+                    (result) => (result.archived ? archived(result) : tr("saved")),
                   ),
               ]),
               ...(now ? [[tr("rule-drop"), "", drop]] : []),
@@ -266,36 +280,37 @@ export const rowActions = (r, only) =>
       // "Change group" protects better, so "keep" shows only where such a rule exists.
       if (action === "keep" && !set.length) return null;
       const off = () =>
-        run("rule/remove", { IDs: [...new Set(set.map((id) => r.decisions[id].ruleId))] }, () => tr("rule-cleared"));
+        run("rule/remove", { IDs: [...new Set(set.map((id) => row.decisions[id].ruleId))] }, () => tr("rule-cleared"));
       return iconBtn(
         name,
         tr(lit ? tip + "-off" : tip),
-        (e) => (lit ? off() : decide(r, action, e.currentTarget ?? e.target.closest("button"))),
+        (event) => (lit ? off() : decide(row, action, event.currentTarget ?? event.target.closest("button"))),
         lit ? "lit" : "",
         { "aria-pressed": want ? String(lit) : null },
       );
     })
     .filter(Boolean);
 // All tools of one row. In Suspicious, the safe choices come first and trash is last. It has no archive.
-export const holesOf = (sender, pat) => app.state.rows.find((r) => r.sender === sender && r.pattern === pat)?.holes;
+export const holesOf = (sender, pat) =>
+  app.state.rows.find((row) => row.sender === sender && row.pattern === pat)?.holes;
 // A row shows only the usual actions. An open group shows all.
-export const rowTools = (r, open) => {
-  if (r.moving) return []; // it has a new key soon
+export const rowTools = (row, open) => {
+  if (row.moving) return []; // it has a new key soon
   const own = rowActions(
-    r,
-    open || ![GROUP.PATTERNS, GROUP.PEOPLE].includes(r.group) ? null : ["spam", "ban", "always", "keep", "once"],
+    row,
+    open || ![GROUP.PATTERNS, GROUP.PEOPLE].includes(row.group) ? null : ["spam", "ban", "always", "keep", "once"],
   );
-  const sort = sortBtns(r.sender, r.examples[0] ?? "", r.group, r.reasons, r.pattern)
+  const sort = sortBtns(row.sender, row.examples[0] ?? "", row.group, row.reasons, row.pattern)
     .filter(Boolean)
-    .slice(0, (r.pattern || r.group === GROUP.PEOPLE) && !open ? 1 : 2);
-  const seen = open && r.group !== GROUP.SPAM && sum(r.unread) > 0 && readBtn({ Key: r.key });
-  const quick = open ? [] : quickBtns(r);
+    .slice(0, (row.pattern || row.group === GROUP.PEOPLE) && !open ? 1 : 2);
+  const seen = open && row.group !== GROUP.SPAM && sum(row.unread) > 0 && readBtn({ Key: row.key });
+  const quick = open ? [] : quickBtns(row);
   if (quick.length) sort.splice(0, 1, ...quick);
-  return r.group === GROUP.SPAM
-    ? [own[0], sweepBtn(r.sender, r.name, r.examples[0] ?? ""), own[1]]
-    : r.group === GROUP.SUSPICIOUS
+  return row.group === GROUP.SPAM
+    ? [own[0], sweepBtn(row.sender, row.name, row.examples[0] ?? ""), own[1]]
+    : row.group === GROUP.SUSPICIOUS
       ? [seen, own[0], ...sort, ...own.slice(1)].filter(Boolean)
       : [seen, ...sort, ...own].filter(Boolean);
 };
 export const toInbox = (ids) =>
-  enqueue({ do: "toinbox", ids }, { mails: mailsOf(ids), done: (r) => tr("done-inbox", { n: r.restored }) });
+  enqueue({ do: "toinbox", ids }, { mails: mailsOf(ids), done: (result) => tr("done-inbox", { n: result.restored }) });

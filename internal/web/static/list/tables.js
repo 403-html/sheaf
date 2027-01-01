@@ -41,39 +41,39 @@ const oursSwitch = () =>
     toggle(
       look().ours,
       tr("spam-ours", { n: ourSpam() }),
-      (on) => {
+      (isOn) => {
         chosen.clear();
-        pref("look", JSON.stringify({ ...look(), ours: on }));
+        pref("look", JSON.stringify({ ...look(), ours: isOn }));
         page.render();
         document.querySelector('#list [data-word="ours"]')?.focus();
       },
       { "data-word": "ours", title: tr("spam-ours-about") },
     ),
   );
-export function groupList(g) {
+export function groupList(group) {
   const { sub } = parse();
-  const rows = sub ? ofKind(sub) : app.state.rows.filter((r) => inGroup(g)(r) && sum(r.counts));
+  const rows = sub ? ofKind(sub) : app.state.rows.filter((row) => inGroup(group)(row) && sum(row.counts));
   return [
     picked(rows) ??
       bar(
-        sub ? kindName(sub) : groupName(g),
-        g !== GROUP.SPAM && !sub && count(rows, "unread") > 0 && readBtn({ Group: g }),
-        g === GROUP.SUSPICIOUS &&
+        sub ? kindName(sub) : groupName(group),
+        group !== GROUP.SPAM && !sub && count(rows, "unread") > 0 && readBtn({ Group: group }),
+        group === GROUP.SUSPICIOUS &&
           rows.length > 0 && [
             wait(iconBtn("spam", tr("all-to-spam"), () => allAway("spam", "all-to-spam-ask", spammed))),
             iconBtn("remove", tr("all-to-trash"), () => allAway("delete", "all-to-trash-ask", deleted)),
           ],
-        g === GROUP.SPAM && (ourSpam() > 0 || look().ours) && oursSwitch(),
+        group === GROUP.SPAM && (ourSpam() > 0 || look().ours) && oursSwitch(),
         el("span", { class: "dim num" }, num(count(rows, "counts")), " "),
       ),
-    scroll(groupTable(g, rows)),
+    scroll(groupTable(group, rows)),
   ];
 }
 // The bar over a group list while rows are selected.
 export function picked(rows) {
-  const now = rows.filter((r) => chosen.has(r.key) && !r.moving);
-  const keys = new Set(now.map((r) => r.key));
-  for (const k of chosen) if (!keys.has(k)) chosen.delete(k);
+  const now = rows.filter((row) => chosen.has(row.key) && !row.moving);
+  const keys = new Set(now.map((row) => row.key));
+  for (const key of chosen) if (!keys.has(key)) chosen.delete(key);
   return now.length
     ? el(
         "div",
@@ -86,33 +86,37 @@ export function picked(rows) {
 }
 // The actions for several rows. An action shows only if it fits the rows.
 export function bulk(rows) {
-  const all = (...g) => rows.every((r) => g.includes(r.group));
+  const all = (...group) => rows.every((row) => group.includes(row.group));
   const send = (list) => {
     chosen.clear();
     enqueueAll(list);
   };
-  const one = (r, action) => {
-    const ids = accsOf(r);
-    return decision(r, action, ids.length < 2 ? ids[0] : 0);
+  const one = (row, action) => {
+    const ids = accsOf(row);
+    return decision(row, action, ids.length < 2 ? ids[0] : 0);
   };
-  const each = (action) => () => send(rows.map((r) => one(r, action)));
-  const off = new Set(app.state.builtins.filter((b) => b.off).map((b) => b.name));
-  const can = (t) =>
-    rows.filter((r) => r.group < GROUP.SPAM && r.sender.includes("@") && !(t === "Suspicious" && r.pattern));
+  const each = (action) => () => send(rows.map((row) => one(row, action)));
+  const off = new Set(app.state.builtins.filter((rule) => rule.off).map((rule) => rule.name));
+  const can = (target) =>
+    rows.filter(
+      (row) => row.group < GROUP.SPAM && row.sender.includes("@") && !(target === "Suspicious" && row.pattern),
+    );
   const targets = targetsOf().filter(
-    (t) =>
-      !off.has(t) &&
-      !(t === "Patterns" && all(GROUP.PATTERNS)) &&
-      !(t === "People" && all(GROUP.PEOPLE)) &&
-      !(t === "Suspicious" && all(GROUP.SUSPICIOUS)) &&
-      can(t).length,
+    (target) =>
+      !off.has(target) &&
+      !(target === "Patterns" && all(GROUP.PATTERNS)) &&
+      !(target === "People" && all(GROUP.PEOPLE)) &&
+      !(target === "Suspicious" && all(GROUP.SUSPICIOUS)) &&
+      can(target).length,
   );
   const spam = rows.filter(
-    (r) =>
-      [GROUP.SUSPICIOUS, GROUP.PATTERNS].includes(r.group) ||
-      ([GROUP.MIXED, GROUP.SINGLE, GROUP.PEOPLE].includes(r.group) && r.sender.includes("@") && !ownAddr(r.sender)),
+    (row) =>
+      [GROUP.SUSPICIOUS, GROUP.PATTERNS].includes(row.group) ||
+      ([GROUP.MIXED, GROUP.SINGLE, GROUP.PEOPLE].includes(row.group) &&
+        row.sender.includes("@") &&
+        !ownAddr(row.sender)),
   );
-  const whole = spam.filter((r) => r.group > GROUP.PATTERNS);
+  const whole = spam.filter((row) => row.group > GROUP.PATTERNS);
   const toSpam = async () => {
     if (
       whole.length &&
@@ -122,7 +126,7 @@ export function bulk(rows) {
         el(
           "div",
           {},
-          tr("ban-many", { n: new Set(whole.map((r) => r.sender)).size }),
+          tr("ban-many", { n: new Set(whole.map((row) => row.sender)).size }),
           el("div", { class: "dim" }, tr("ban-note")),
         ),
         tr("spam-always"),
@@ -131,27 +135,27 @@ export function bulk(rows) {
     )
       return;
     send(
-      spam.map((r) =>
-        r.group === GROUP.SUSPICIOUS
-          ? one(r, "spam")
-          : spamRule(r.sender, r.group === GROUP.PATTERNS ? r.pattern : ALL, sum(r.counts), r),
+      spam.map((row) =>
+        row.group === GROUP.SUSPICIOUS
+          ? one(row, "spam")
+          : spamRule(row.sender, row.group === GROUP.PATTERNS ? row.pattern : ALL, sum(row.counts), row),
       ),
     );
   };
   return [
     [
       targets.length > 0 &&
-        iconBtn("tag", tr("change-group"), (e) =>
+        iconBtn("tag", tr("change-group"), (event) =>
           menu(
-            e.currentTarget ?? e.target.closest("button"),
-            targets.map((t) => [
-              kindName(t),
-              guarded().includes(t) ? tr("group-protected") : "",
-              () => send(can(t).map((r) => grouping(t, r.sender, r.pattern, r))),
+            event.currentTarget ?? event.target.closest("button"),
+            targets.map((target) => [
+              kindName(target),
+              guarded().includes(target) ? tr("group-protected") : "",
+              () => send(can(target).map((row) => grouping(target, row.sender, row.pattern, row))),
             ]),
           ),
         ),
-      all(GROUP.SUSPICIOUS) && iconBtn("ok", tr("sender-ok"), () => send(rows.map((r) => settle(r, "checked")))),
+      all(GROUP.SUSPICIOUS) && iconBtn("ok", tr("sender-ok"), () => send(rows.map((row) => settle(row, "checked")))),
     ],
     [
       spam.length > 0 &&
@@ -165,38 +169,38 @@ export function bulk(rows) {
   ];
 }
 // Group 0 is a search, with rows of all groups.
-export function groupTable(g, rows) {
-  const to = (r) => {
-    location.hash = encodeURIComponent("key/" + r.key);
+export function groupTable(group, rows) {
+  const to = (row) => {
+    location.hash = encodeURIComponent("key/" + row.key);
   };
-  const fresh = (r) => g === GROUP.PEOPLE && sum(r.unread);
-  const latest = g === GROUP.PROTECTED || g === GROUP.PEOPLE;
-  const what = (r) =>
-    r.pattern
-      ? [r.group === GROUP.PROTECTED && [why(r), ": "], pattern(r.pattern, r.holes)]
-      : why(r) || here(r).examples[0] || "";
-  const free = rows.filter((r) => !r.moving);
+  const fresh = (row) => group === GROUP.PEOPLE && sum(row.unread);
+  const latest = group === GROUP.PROTECTED || group === GROUP.PEOPLE;
+  const what = (row) =>
+    row.pattern
+      ? [row.group === GROUP.PROTECTED && [why(row), ": "], pattern(row.pattern, row.holes)]
+      : why(row) || here(row).examples[0] || "";
+  const free = rows.filter((row) => !row.moving);
   const full = free.length > 0 && chosen.size === free.length;
   const every = tick(full, tr("select-all"), () => {
     const some = chosen.size > 0;
     chosen.clear();
-    if (!some) free.forEach((r) => chosen.add(r.key));
+    if (!some) free.forEach((row) => chosen.add(row.key));
     page.renderList();
   });
   every.indeterminate = chosen.size > 0 && !full;
-  const wide = Math.max(TOOL, ...rows.slice(0, 50).map((r) => widthOf(rowTools(r))));
+  const wide = Math.max(TOOL, ...rows.slice(0, 50).map((row) => widthOf(rowTools(row))));
   return rows.length
-    ? dataTable({ [GROUP.PROTECTED]: "protected", [GROUP.PEOPLE]: "people", [GROUP.SPAM]: "spam" }[g] ?? "group", {
-        label: g ? groupName(g) : tr("groups"),
+    ? dataTable({ [GROUP.PROTECTED]: "protected", [GROUP.PEOPLE]: "people", [GROUP.SPAM]: "spam" }[group] ?? "group", {
+        label: group ? groupName(group) : tr("groups"),
         long: true,
         rows,
-        above: g && arrived.size ? (r) => newIn(r) > 0 : null,
+        above: group && arrived.size ? (row) => newIn(row) > 0 : null,
         pin: true,
-        cls: (r) =>
+        cls: (row) =>
           "group" +
-          (chosen.has(r.key) ? " sel" : "") +
-          (fresh(r) ? " fresh" : "") +
-          (app.backAt?.key === r.key ? " was-open" : ""),
+          (chosen.has(row.key) ? " sel" : "") +
+          (fresh(row) ? " fresh" : "") +
+          (app.backAt?.key === row.key ? " was-open" : ""),
         onrow: to,
         onmenu: page.rowMenu,
         cols: [
@@ -204,23 +208,23 @@ export function groupTable(g, rows) {
             at: "lead",
             w: "18px",
             text: every,
-            cell: (r) => {
-              const t = tick(chosen.has(r.key), tr("select"), (e) => {
-                e.target.checked ? chosen.add(r.key) : chosen.delete(r.key);
+            cell: (row) => {
+              const box = tick(chosen.has(row.key), tr("select"), (event) => {
+                event.target.checked ? chosen.add(row.key) : chosen.delete(row.key);
                 page.renderList();
               });
-              t.disabled = !!r.moving;
-              return t;
+              box.disabled = !!row.moving;
+              return box;
             },
           },
-          { at: "lead", w: "34px", cell: (r) => avatar(r.name, r.sender) },
+          { at: "lead", w: "34px", cell: (row) => avatar(row.name, row.sender) },
           {
             at: "main",
             key: "sender",
             text: tr("col-sender"),
             up: true,
-            by: (r) => r.name || r.sender,
-            cell: (r) =>
+            by: (row) => row.name || row.sender,
+            cell: (row) =>
               el(
                 "div",
                 { class: "with-new" },
@@ -229,17 +233,17 @@ export function groupTable(g, rows) {
                   {
                     type: "button",
                     class: "cut",
-                    onclick: (e) => {
-                      e.stopPropagation();
-                      to(r);
+                    onclick: (event) => {
+                      event.stopPropagation();
+                      to(row);
                     },
                   },
                   twoLines(
-                    g ? r.name || shown(r) || tr("no-sender") : glow(r.name || shown(r)) || tr("no-sender"),
-                    r.name && (g ? shown(r) : glow(shown(r))),
+                    group ? row.name || shown(row) || tr("no-sender") : glow(row.name || shown(row)) || tr("no-sender"),
+                    row.name && (group ? shown(row) : glow(shown(row))),
                   ),
                 ),
-                arrow(newIn(r)),
+                arrow(newIn(row)),
               ),
           },
           {
@@ -247,64 +251,65 @@ export function groupTable(g, rows) {
             w: "minmax(0, 1.9fr)",
             key: "what",
             text: tr(
-              { 0: "col-pattern", 2: "col-last", 3: "col-pattern", 4: "col-example", 6: "col-last" }[g] ?? "col-reason",
+              { 0: "col-pattern", 2: "col-last", 3: "col-pattern", 4: "col-example", 6: "col-last" }[group] ??
+                "col-reason",
             ),
             up: true,
-            by: (r) => (latest ? here(r).last : r.pattern || why(r) || here(r).examples[0] || ""),
-            cell: (r) =>
-              here(r).folder && g !== GROUP.SPAM
+            by: (row) => (latest ? here(row).last : row.pattern || why(row) || here(row).examples[0] || ""),
+            cell: (row) =>
+              here(row).folder && group !== GROUP.SPAM
                 ? el(
                     "div",
                     { class: "folder" },
                     el(
                       "div",
-                      { class: "cut dim pat", title: g === GROUP.PROTECTED ? why(r) : null },
-                      latest ? here(r).last || tr("no-subject") : what(r),
+                      { class: "cut dim pat", title: group === GROUP.PROTECTED ? why(row) : null },
+                      latest ? here(row).last || tr("no-subject") : what(row),
                     ),
                     el(
                       "span",
-                      { title: tr("all-in-folder", { name: here(r).folder }) },
-                      chip(here(r).folder.split(/[/.]/).pop(), "grey"),
+                      { title: tr("all-in-folder", { name: here(row).folder }) },
+                      chip(here(row).folder.split(/[/.]/).pop(), "grey"),
                     ),
                   )
                 : el(
                     "div",
-                    { class: "cut dim pat", title: g === GROUP.PROTECTED ? why(r) : null },
-                    latest ? here(r).last || tr("no-subject") : what(r),
+                    { class: "cut dim pat", title: group === GROUP.PROTECTED ? why(row) : null },
+                    latest ? here(row).last || tr("no-subject") : what(row),
                   ),
           },
-          !g && {
+          !group && {
             w: "104px",
             key: "in",
             text: tr("group"),
             up: true,
             by: placeName,
-            cell: (r) => chip(placeName(r), r.group === GROUP.SUSPICIOUS ? "red" : "grey"),
+            cell: (row) => chip(placeName(row), row.group === GROUP.SUSPICIOUS ? "red" : "grey"),
           },
-          g === GROUP.PEOPLE && {
+          group === GROUP.PEOPLE && {
             w: "84px",
             right: true,
             key: "unread",
             text: tr("unread"),
-            by: (r) => sum(r.unread),
-            cell: (r) => fresh(r) > 0 && el("span", { class: "num fresh-n" }, num(fresh(r))),
+            by: (row) => sum(row.unread),
+            cell: (row) => fresh(row) > 0 && el("span", { class: "num fresh-n" }, num(fresh(row))),
           },
-          g === GROUP.PATTERNS &&
-            rows.some((r) => here(r).locked) && { w: "34px", key: "locked", text: "", cell: lockOf },
-          g === GROUP.SPAM && {
+          group === GROUP.PATTERNS &&
+            rows.some((row) => here(row).locked) && { w: "34px", key: "locked", text: "", cell: lockOf },
+          group === GROUP.SPAM && {
             w: "92px",
             key: "good",
             text: tr("col-check"),
-            by: (r) => Number(r.good),
-            cell: (r) => (r.good ? chip(tr("maybe-good"), "green") : r.ours && chip(tr("spam-our"), "grey")),
+            by: (row) => Number(row.good),
+            cell: (row) => (row.good ? chip(tr("maybe-good"), "green") : row.ours && chip(tr("spam-our"), "grey")),
           },
           {
             w: "60px",
             right: true,
             key: "latest",
             text: tr("col-latest"),
-            by: (r) => here(r).latest,
-            cell: (r) => el("span", { class: "when num" }, when(here(r).latest)),
+            by: (row) => here(row).latest,
+            cell: (row) => el("span", { class: "when num" }, when(here(row).latest)),
           },
           {
             at: "side",
@@ -312,10 +317,10 @@ export function groupTable(g, rows) {
             right: true,
             key: "count",
             text: tr("col-mails"),
-            by: (r) => sum(r.counts),
-            cell: (r) => count1(sum(r.counts)),
+            by: (row) => sum(row.counts),
+            cell: (row) => count1(sum(row.counts)),
           },
-          { at: "acts", w: wide + "px", cell: (r) => el("div", { class: "acts" }, rowTools(r)) },
+          { at: "acts", w: wide + "px", cell: (row) => el("div", { class: "acts" }, rowTools(row)) },
         ].filter(Boolean),
       })
     : firstScan()

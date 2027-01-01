@@ -3,9 +3,9 @@ import { app } from "../core/state.js";
 import { showSave } from "./compose.js";
 import { named } from "./contacts.js";
 
-export function addressInput(d, name, label) {
+export function addressInput(draft, name, label) {
   let list = [];
-  let at = -1;
+  let index = -1;
   let asked = 0;
   const box = el("div", {
     class: "people-list",
@@ -18,33 +18,33 @@ export function addressInput(d, name, label) {
     asked++;
     box.hidden = true;
     list = [];
-    at = -1;
+    index = -1;
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
   };
-  const mark = (n) => {
-    at = n;
-    [...box.children].forEach((o, i) => {
-      o.setAttribute("aria-selected", String(i === n));
-      if (i === n) {
-        input.setAttribute("aria-activedescendant", o.id);
-        o.scrollIntoView({ block: "nearest" });
+  const mark = (next) => {
+    index = next;
+    [...box.children].forEach((option, i) => {
+      option.setAttribute("aria-selected", String(i === next));
+      if (i === next) {
+        input.setAttribute("aria-activedescendant", option.id);
+        option.scrollIntoView({ block: "nearest" });
       }
     });
   };
   // A comma in quotes is a part of a name.
-  const cut = (v) => {
-    let q = false;
+  const cut = (text) => {
+    let quoted = false;
     let i = 0;
-    for (let k = 0; k < v.length; k++) {
-      if (v[k] === '"') q = !q;
-      else if (!q && (v[k] === "," || v[k] === ";")) i = k + 1;
+    for (let key = 0; key < text.length; key++) {
+      if (text[key] === '"') quoted = !quoted;
+      else if (!quoted && (text[key] === "," || text[key] === ";")) i = key + 1;
     }
     return i;
   };
-  const pick = (c) => {
+  const pick = (person) => {
     const i = cut(input.value);
-    input.value = d[name] = input.value.slice(0, i).trimEnd() + (i ? " " : "") + named(c) + ", ";
+    input.value = draft[name] = input.value.slice(0, i).trimEnd() + (i ? " " : "") + named(person) + ", ";
     hide();
     showSave();
     input.focus();
@@ -58,38 +58,38 @@ export function addressInput(d, name, label) {
     const all = (await app.contacts) ?? [];
     if (mine !== asked || document.activeElement !== input) return;
     const used = input.value.slice(0, i).toLowerCase();
-    const score = (c) => {
-      const n = wordsOf(c.name || "");
-      const a = c.addr.toLowerCase();
-      if (!words.every((w) => a.includes(w) || n.some((x) => x.includes(w)))) return 0;
-      return words.every((w) => a.startsWith(w) || n.some((x) => x.startsWith(w))) ? 2 : 1;
+    const score = (mail) => {
+      const names = wordsOf(mail.name || "");
+      const address = mail.addr.toLowerCase();
+      if (!words.every((word) => address.includes(word) || names.some((part) => part.includes(word)))) return 0;
+      return words.every((word) => address.startsWith(word) || names.some((part) => part.startsWith(word))) ? 2 : 1;
     };
     list = all
-      .map((c) => [score(c), c])
-      .filter(([s, c]) => s && !used.includes(c.addr.toLowerCase()))
-      .sort((x, y) => y[0] - x[0])
+      .map((person) => [score(person), person])
+      .filter(([points, person]) => points && !used.includes(person.addr.toLowerCase()))
+      .sort((first, second) => second[0] - first[0])
       .slice(0, 6)
-      .map(([, c]) => c);
+      .map(([, person]) => person);
     if (!list.length || (list.length === 1 && input.value.slice(i).trim().toLowerCase() === list[0].addr.toLowerCase()))
       return hide();
     box.replaceChildren(
-      ...list.map((c, k) =>
+      ...list.map((mail, key) =>
         el(
           "div",
           {
             class: "opt",
             role: "option",
-            id: `people-${name}-${k}`,
+            id: `people-${name}-${key}`,
             "aria-selected": "false",
-            onpointerdown: (e) => {
-              e.preventDefault();
-              pick(c);
+            onpointerdown: (event) => {
+              event.preventDefault();
+              pick(mail);
             },
-            onpointermove: () => at !== k && mark(k),
+            onpointermove: () => index !== key && mark(key),
           },
-          avatar(c.name || c.addr, c.addr),
-          el("div", { class: "cut" }, lit(c.name || c.addr, words)),
-          c.name && c.name !== c.addr && el("div", { class: "cut dim" }, lit(c.addr, words)),
+          avatar(mail.name || mail.addr, mail.addr),
+          el("div", { class: "cut" }, lit(mail.name || mail.addr, words)),
+          mail.name && mail.name !== mail.addr && el("div", { class: "cut dim" }, lit(mail.addr, words)),
         ),
       ),
     );
@@ -99,29 +99,29 @@ export function addressInput(d, name, label) {
   };
   const input = el("input", {
     name,
-    value: d[name],
+    value: draft[name],
     autocomplete: "off",
     spellcheck: "false",
     role: "combobox",
     "aria-expanded": "false",
     "aria-autocomplete": "list",
     "aria-controls": box.id,
-    oninput: (e) => {
-      d[name] = e.target.value;
+    oninput: (event) => {
+      draft[name] = event.target.value;
       show();
     },
     onblur: hide,
-    onkeydown: (e) => {
-      if (box.hidden || e.isComposing || e.ctrlKey || e.metaKey) return;
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        mark((at + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
-      } else if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
-        e.preventDefault();
-        pick(list[at]);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
+    onkeydown: (event) => {
+      if (box.hidden || event.isComposing || event.ctrlKey || event.metaKey) return;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        mark((index + (event.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
+      } else if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {
+        event.preventDefault();
+        pick(list[index]);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         hide();
       }
     },

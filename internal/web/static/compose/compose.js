@@ -9,15 +9,23 @@ import { $, app, page } from "../core/state.js";
 import { loadContacts } from "./contacts.js";
 
 // The mail as text. If it is not the same as at the start, there is something to save.
-const stampOf = (d) => JSON.stringify([d.to, d.cc, d.bcc, d.subject, d.text, d.files.map((f) => f.name + f.size)]);
-export const has = (d) => stampOf(d) !== d.start;
-const written = (d) => {
-  const { start, files, copied, lost, noFiles, sign, quoted, sending, saving, savedAt, alone, small, ...mail } = d;
-  const f = new FormData();
-  const old = (k) => files.map((x) => x[k]).filter((n) => n !== undefined);
-  f.append("mail", JSON.stringify({ ...mail, keep: old("keep"), take: old("take") }));
-  for (const x of files) if (x.file) f.append("file", x.file, x.name);
-  return f;
+const stampOf = (mail) =>
+  JSON.stringify([
+    mail.to,
+    mail.cc,
+    mail.bcc,
+    mail.subject,
+    mail.text,
+    mail.files.map((file) => file.name + file.size),
+  ]);
+export const has = (draft) => stampOf(draft) !== draft.start;
+const written = (draft) => {
+  const { start, files, copied, lost, noFiles, sign, quoted, sending, saving, savedAt, alone, small, ...mail } = draft;
+  const form = new FormData();
+  const old = (key) => files.map((file) => file[key]).filter((value) => value !== undefined);
+  form.append("mail", JSON.stringify({ ...mail, keep: old("keep"), take: old("take") }));
+  for (const file of files) if (file.file) form.append("file", file.file, file.name);
+  return form;
 };
 const endCompose = () => {
   app.compose = null;
@@ -25,62 +33,62 @@ const endCompose = () => {
 };
 // Saves and goes on writing. The next save replaces this draft.
 export async function saveDraft() {
-  const d = app.compose;
-  if (!d || d.sending || d.saving || leaving || !has(d) || blank(d)) return;
-  const files = d.files;
-  const stamp = stampOf(d);
-  d.saving = api("draft/save", written(d));
+  const draft = app.compose;
+  if (!draft || draft.sending || draft.saving || leaving || !has(draft) || blank(draft)) return;
+  const files = draft.files;
+  const stamp = stampOf(draft);
+  draft.saving = api("draft/save", written(draft));
   showSave();
   try {
-    const r = await d.saving;
-    if (r.note) toast(srv(r.note), { bad: true });
-    if (app.compose !== d) return;
+    const row = await draft.saving;
+    if (row.note) toast(srv(row.note), { bad: true });
+    if (app.compose !== draft) return;
     // Without the new draft, a second save would make a copy.
-    if (!r.draft) {
+    if (!row.draft) {
       toast(tr("draft-saved"));
       endCompose();
       page.renderList();
       return page.renderRead();
     }
-    d.draft = r.draft;
-    d.start = stamp;
-    d.savedAt = Date.now();
-    files.forEach((f, keep) => {
-      delete f.file;
-      delete f.take;
-      f.keep = keep;
+    draft.draft = row.draft;
+    draft.start = stamp;
+    draft.savedAt = Date.now();
+    files.forEach((file, keep) => {
+      delete file.file;
+      delete file.take;
+      file.keep = keep;
     });
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   } finally {
-    d.saving = null;
+    draft.saving = null;
     showSave();
   }
   if (inDrafts()) await page.refresh();
 }
 export function showSave() {
-  const d = app.compose;
+  const draft = app.compose;
   const form = $("#draft form.compose");
-  if (!d || !form) return;
-  $("#draft .keep").disabled = !!d.saving || !has(d) || blank(d);
-  $("#draft .writer").disabled = !!(d.replyTo || d.draft || d.saving);
-  $("#draft .saved").textContent = d.saving
+  if (!draft || !form) return;
+  $("#draft .keep").disabled = !!draft.saving || !has(draft) || blank(draft);
+  $("#draft .writer").disabled = !!(draft.replyTo || draft.draft || draft.saving);
+  $("#draft .saved").textContent = draft.saving
     ? tr("draft-saving")
-    : d.savedAt
+    : draft.savedAt
       ? tr("draft-saved-at", {
-          time: new Date(d.savedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }),
+          time: new Date(draft.savedAt).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }),
         })
       : "";
 }
 let leaving = null;
 // The answer is "save", "drop", or "" to go on writing. The account of the mail gets the draft.
-function askSave(d, error) {
+function askSave(draft, error) {
   return new Promise((done) => {
     let answer = "";
-    const a = app.state.accounts.find((x) => x.id === d.account);
-    const title = tr(d.draft ? "leave-changes" : "leave-draft");
-    const pick = (v) => () => {
-      answer = v;
+    const account = app.state.accounts.find((one) => one.id === draft.account);
+    const title = tr(draft.draft ? "leave-changes" : "leave-draft");
+    const pick = (choice) => () => {
+      answer = choice;
       box.close();
     };
     const save = el("button", { type: "button", class: "btn", onclick: pick("save") }, tr("leave-save"));
@@ -105,8 +113,8 @@ function askSave(d, error) {
         "div",
         { class: "busybox" },
         error && el("div", { class: "alarm" }, icon("suspicious"), el("div", {}, error)),
-        el("div", {}, tr("leave-where", { account: a?.fromAddr || a?.name || "" })),
-        el("div", { class: "dim" }, tr(d.draft ? "leave-old" : "leave-gone")),
+        el("div", {}, tr("leave-where", { account: account?.fromAddr || account?.name || "" })),
+        el("div", { class: "dim" }, tr(draft.draft ? "leave-old" : "leave-gone")),
         el(
           "div",
           { class: "opt" },
@@ -121,27 +129,30 @@ function askSave(d, error) {
     save.focus();
   });
 }
-const blank = (d) => !d.draft && !d.files.length && ![d.to, d.cc, d.bcc, d.subject, d.text].some((x) => x?.trim());
+const blank = (draft) =>
+  !draft.draft &&
+  !draft.files.length &&
+  ![draft.to, draft.cc, draft.bcc, draft.subject, draft.text].some((text) => text?.trim());
 // Leaving asks before it saves. If saving fails, it asks again and shows why.
 export function leaveCompose() {
   return (leaving ??= (async () => {
-    const d = app.compose;
-    if (!d) return true;
-    if (d.sending) return false;
-    await d.saving?.catch(() => {});
+    const draft = app.compose;
+    if (!draft) return true;
+    if (draft.sending) return false;
+    await draft.saving?.catch(() => {});
     await null; // the save above ends first
-    if (app.compose !== d) return !app.compose;
-    for (let error = ""; has(d) && !blank(d);) {
-      const answer = await askSave(d, error);
+    if (app.compose !== draft) return !app.compose;
+    for (let error = ""; has(draft) && !blank(draft);) {
+      const answer = await askSave(draft, error);
       if (!answer) return false;
       if (answer === "drop") break;
       $("#draft form").inert = true;
       try {
-        const r = await api("draft/save", written(d));
-        toast(srv(r.note) || tr("draft-saved"), { bad: !!r.note });
+        const row = await api("draft/save", written(draft));
+        toast(srv(row.note) || tr("draft-saved"), { bad: !!row.note });
         break;
-      } catch (e) {
-        error = srv(e.message);
+      } catch (problem) {
+        error = srv(problem.message);
         $("#draft form").inert = false;
       }
     }
@@ -153,13 +164,13 @@ export function leaveCompose() {
   }));
 }
 export async function dropCompose() {
-  const d = app.compose;
-  if (d.saving) return;
+  const draft = app.compose;
+  if (draft.saving) return;
   if (
-    ((has(d) && !blank(d)) || d.draft) &&
+    ((has(draft) && !blank(draft)) || draft.draft) &&
     !(await ask(
       tr("discard-ask"),
-      [el("div", {}, tr(d.draft ? "discard-trash" : "leave-gone"))],
+      [el("div", {}, tr(draft.draft ? "discard-trash" : "leave-gone"))],
       tr("discard"),
       () => true,
       true,
@@ -168,19 +179,19 @@ export async function dropCompose() {
     return;
   if (toastBox.className === "bad") toast("");
   try {
-    if (d.draft) {
-      await api("draft/drop", { ID: d.draft });
+    if (draft.draft) {
+      await api("draft/drop", { ID: draft.draft });
       toast(tr("done-deleted", { n: 1 }));
     }
-  } catch (e) {
-    return toast(srv(e.message), { bad: true });
+  } catch (error) {
+    return toast(srv(error.message), { bad: true });
   }
   endCompose();
   inDrafts() ? await page.refresh() : page.render();
 }
-export async function write(d = {}) {
+export async function write(draft = {}) {
   if (!app.state.accounts.length || !(await leaveCompose())) return false;
-  const again = d.start !== undefined;
+  const again = draft.start !== undefined;
   // The editor takes all the space at first. A mail that opens later goes next to it.
   app.compose = {
     account: app.account || app.state.accounts[0].id,
@@ -194,11 +205,11 @@ export async function write(d = {}) {
     forward: 0,
     files: [],
     sign: "",
-    ...d,
+    ...draft,
     alone: true,
     small: false,
   };
-  if (!again && !d.draft && !d.copied) {
+  if (!again && !draft.draft && !draft.copied) {
     app.compose.sign = signOf(app.compose.account);
     app.compose.text = app.compose.sign + app.compose.text;
   }
@@ -207,46 +218,52 @@ export async function write(d = {}) {
   $("#draft").dataset.stamp = "";
   page.renderList();
   page.renderRead();
-  const f = $("#draft form");
-  if (!d.draft && !d.copied) {
-    f.text.setSelectionRange(0, 0);
-    f.text.scrollTop = 0;
+  const form = $("#draft form");
+  if (!draft.draft && !draft.copied) {
+    form.text.setSelectionRange(0, 0);
+    form.text.scrollTop = 0;
   }
-  (d.replyTo || app.compose.to ? f.text : f.to).focus();
+  (draft.replyTo || app.compose.to ? form.text : form.to).focus();
   return true;
 }
 // The signature is a normal part of the text, so the user can change it in each mail.
 const signOf = (id) => {
-  const s = (app.state.prefs["sign:" + id] ?? "").trim();
-  return s && "\n\n-- \n" + s;
+  const sign = (app.state.prefs["sign:" + id] ?? "").trim();
+  return sign && "\n\n-- \n" + sign;
 };
 // Another account brings its own signature, if the old one is still as it was.
-export function signAgain(d, id) {
+export function signAgain(draft, id) {
   const next = signOf(id);
-  const old = d.sign;
-  const clean = !has(d);
-  const at = old ? d.text.lastIndexOf(old) : d.quoted ? d.text.lastIndexOf(d.quoted) : d.text.length;
-  d.account = id;
-  if (at < 0 || next === old || d.copied) return;
-  d.text = d.text.slice(0, at) + next + d.text.slice(at + old.length);
-  d.sign = next;
-  if (clean) d.start = stampOf(d);
-  const t = $("#draft form").text;
-  t.value = d.text;
-  t.setSelectionRange(0, 0);
+  const old = draft.sign;
+  const clean = !has(draft);
+  const place = old
+    ? draft.text.lastIndexOf(old)
+    : draft.quoted
+      ? draft.text.lastIndexOf(draft.quoted)
+      : draft.text.length;
+  draft.account = id;
+  if (place < 0 || next === old || draft.copied) return;
+  draft.text = draft.text.slice(0, place) + next + draft.text.slice(place + old.length);
+  draft.sign = next;
+  if (clean) draft.start = stampOf(draft);
+  const field = $("#draft form").text;
+  field.value = draft.text;
+  field.setSelectionRange(0, 0);
   showSave();
 }
 export function reply(all) {
-  const m = app.current;
-  const b = m?.body;
-  if (!b || unsafeMail(m)) return;
-  const me = app.state.accounts.find((a) => a.id === m.account);
-  const mine = [me.fromAddr, me.username].map((x) => x.toLowerCase());
-  const own = mine.includes(m.addr.toLowerCase());
-  const to = own ? b.to : b.replyTo;
+  const mail = app.current;
+  const body = mail?.body;
+  if (!body || unsafeMail(mail)) return;
+  const ownAccount = app.state.accounts.find((account) => account.id === mail.account);
+  const mine = [ownAccount.fromAddr, ownAccount.username].map((address) => address.toLowerCase());
+  const own = mine.includes(mail.addr.toLowerCase());
+  const to = own ? body.to : body.replyTo;
   const seen = new Set([...mine, ...to.map(bare)]);
-  const cc = all ? [...(own ? [] : b.to), ...b.cc].filter((x) => !seen.has(bare(x)) && seen.add(bare(x))) : [];
-  const day = new Date(m.date * 1000).toLocaleString(locale(), {
+  const copies = all
+    ? [...(own ? [] : body.to), ...body.cc].filter((address) => !seen.has(bare(address)) && seen.add(bare(address)))
+    : [];
+  const day = new Date(mail.date * 1000).toLocaleString(locale(), {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -254,81 +271,84 @@ export function reply(all) {
     minute: "2-digit",
   });
   write({
-    account: m.account,
+    account: mail.account,
     to: to.join(", "),
-    cc: cc.join(", "),
-    subject: /^(re|aw|odp)\s*:/i.test(m.subject) ? m.subject : "Re: " + m.subject,
-    replyTo: m.id,
+    cc: copies.join(", "),
+    subject: /^(re|aw|odp)\s*:/i.test(mail.subject) ? mail.subject : "Re: " + mail.subject,
+    replyTo: mail.id,
     text:
-      `\n\n${day}, ${own ? me.fromAddr : m.name || m.addr}:\n` +
-      b.text
+      `\n\n${day}, ${own ? ownAccount.fromAddr : mail.name || mail.addr}:\n` +
+      body.text
         .trim()
         .split(/\r?\n/)
-        .map((l) => ">" + (l.startsWith(">") ? "" : " ") + l)
+        .map((line) => ">" + (line.startsWith(">") ? "" : " ") + line)
         .join("\n"),
   });
 }
 export async function forward() {
-  const m = app.current;
-  const b = m?.body;
-  if (!b || copying || unsafeMail(m)) return;
+  const mail = app.current;
+  const body = mail?.body;
+  if (!body || copying || unsafeMail(mail)) return;
   copying = true;
   try {
-    const { text, lost } = await sourceOf(m);
-    const line = (k, v) => v && `${k === "Cc" ? k : tr(k)}: ${v}`;
-    const from = m.name && m.name !== m.addr && !isMine(m) ? `${m.name} <${m.addr}>` : m.addr;
+    const { text, lost } = await sourceOf(mail);
+    const line = (key, value) => value && `${key === "Cc" ? key : tr(key)}: ${value}`;
+    const from = mail.name && mail.name !== mail.addr && !isMine(mail) ? `${mail.name} <${mail.addr}>` : mail.addr;
     const quoted =
       [
         "",
         "",
         `---------- ${tr("forwarded")} ----------`,
         line("col-from", from),
-        line("col-date", new Date(m.date * 1000).toLocaleString(locale(), { dateStyle: "long", timeStyle: "short" })),
-        line("col-subject", m.subject),
-        line("to", b.to.join(", ")),
-        line("Cc", b.cc.join(", ")),
+        line(
+          "col-date",
+          new Date(mail.date * 1000).toLocaleString(locale(), { dateStyle: "long", timeStyle: "short" }),
+        ),
+        line("col-subject", mail.subject),
+        line("to", body.to.join(", ")),
+        line("Cc", body.cc.join(", ")),
       ]
-        .filter((x, i) => i < 2 || x)
+        .filter((entry, i) => i < 2 || entry)
         .join("\n") +
       "\n\n" +
       text;
-    if (app.current === m)
+    if (app.current === mail)
       await write({
-        account: m.account,
-        subject: /^(fwd?|wg|pd)\s*:/i.test(m.subject) ? m.subject : "Fwd: " + m.subject,
+        account: mail.account,
+        subject: /^(fwd?|wg|pd)\s*:/i.test(mail.subject) ? mail.subject : "Fwd: " + mail.subject,
         text: quoted,
         quoted,
         lost,
-        forward: m.id,
-        files: b.files.map((f, take) => ({ take, name: f.name, size: f.size })),
+        forward: mail.id,
+        files: body.files.map((file, take) => ({ take, name: file.name, size: file.size })),
       });
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   } finally {
     copying = false;
   }
 }
 let copying = false;
 export async function similar() {
-  const m = app.current;
-  const b = m?.body;
-  const line = (l) => l.join(", ");
-  if (!b || copying || !isMine(m)) return;
+  const mail = app.current;
+  const body = mail?.body;
+  const line = (people) => people.join(", ");
+  if (!body || copying || !isMine(mail)) return;
   copying = true;
   const slow = setTimeout(() => toast(tr("copy-wait")), 400);
   try {
     await write({
-      account: m.account,
-      copied: m.date,
-      to: line(b.to),
-      cc: line(b.cc),
-      bcc: line(b.bcc),
-      subject: m.subject,
-      ...(await sourceOf(m)),
-      noFiles: b.files.length > 0,
+      account: mail.account,
+      copied: mail.date,
+      to: line(body.to),
+      cc: line(body.cc),
+      bcc: line(body.bcc),
+      subject: mail.subject,
+      ...(await sourceOf(mail)),
+      noFiles: body.files.length > 0,
     });
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   } finally {
     clearTimeout(slow);
     copying = false;
@@ -336,47 +356,47 @@ export async function similar() {
 }
 // The server keeps the mail for some seconds, so the user can still stop it. It also goes out if the page is closed.
 export async function send() {
-  const d = app.compose;
+  const draft = app.compose;
   const btn = $("#draft .send");
-  if (!d || d.sending || d.saving || leaving) return;
-  btn.disabled = d.sending = true;
-  let r;
+  if (!draft || draft.sending || draft.saving || leaving) return;
+  btn.disabled = draft.sending = true;
+  let row;
   try {
-    r = await api("send", written(d));
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
-    btn.disabled = d.sending = false;
+    row = await api("send", written(draft));
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
+    btn.disabled = draft.sending = false;
     return;
   }
-  d.sending = false;
+  draft.sending = false;
   endCompose();
   page.renderList();
   page.renderRead();
   let stopped = false;
   toast(tr("sending-now"), {
     stay: true,
-    time: r.ms,
+    time: row.ms,
     undo: async () => {
       try {
-        stopped = await api("send/stop", { ID: r.id });
-      } catch (e) {
-        return toast(srv(e.message), { bad: true });
+        stopped = await api("send/stop", { ID: row.id });
+      } catch (error) {
+        return toast(srv(error.message), { bad: true });
       }
-      stopped ? reopen(d, tr("send-stopped")) : toast(tr("send-late"), { bad: true });
+      stopped ? reopen(draft, tr("send-stopped")) : toast(tr("send-late"), { bad: true });
     },
   });
   try {
-    const done = await api("send/wait?id=" + r.id);
+    const done = await api("send/wait?id=" + row.id);
     if (stopped) return;
     app.contacts = null;
     toast(srv(done.note) || tr("sent"), { bad: !!done.note });
-    if ((d.draft && inDrafts()) || roleIn(folder()) === "sent") await page.refresh();
-  } catch (e) {
-    if (!stopped) reopen(d, srv(e.message), true);
+    if ((draft.draft && inDrafts()) || roleIn(folder()) === "sent") await page.refresh();
+  } catch (error) {
+    if (!stopped) reopen(draft, srv(error.message), true);
   }
 }
 // Brings a mail back to the editor. If another mail is open there, the message keeps a way back.
-async function reopen(d, text, bad) {
-  if (await write(d)) toast(text, { bad });
-  else toast(text, { bad: true, act: [tr("write-on"), () => reopen(d, text, bad)] });
+async function reopen(draft, text, bad) {
+  if (await write(draft)) toast(text, { bad });
+  else toast(text, { bad: true, act: [tr("write-on"), () => reopen(draft, text, bad)] });
 }

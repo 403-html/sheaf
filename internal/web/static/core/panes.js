@@ -19,42 +19,42 @@ light.addEventListener("change", applyLook);
 // The width of the list in percent. Empty means the default.
 export const split = $("#split");
 const panes = $("#panes");
-function setSplit(v) {
-  v ? panes.style.setProperty("--split", v + "%") : panes.style.removeProperty("--split");
+function setSplit(percent) {
+  percent ? panes.style.setProperty("--split", percent + "%") : panes.style.removeProperty("--split");
   const now = Math.round(($("#list").offsetWidth / panes.offsetWidth) * 100);
   if (now) split.setAttribute("aria-valuenow", now);
 }
-const keepSplit = (px) => {
+const keepSplit = (pixels) => {
   // the same limits as in the CSS
-  const w = panes.offsetWidth;
-  const v = ((Math.max(300, Math.min(w - 400, px)) / w) * 100).toFixed(1);
-  setSplit(v);
-  return v;
+  const width = panes.offsetWidth;
+  const percent = ((Math.max(300, Math.min(width - 400, pixels)) / width) * 100).toFixed(1);
+  setSplit(percent);
+  return percent;
 };
-split.addEventListener("pointerdown", (e) => {
-  if (e.button) return;
-  e.preventDefault();
-  split.setPointerCapture(e.pointerId);
+split.addEventListener("pointerdown", (event) => {
+  if (event.button) return;
+  event.preventDefault();
+  split.setPointerCapture(event.pointerId);
   split.classList.add("on");
-  const off = e.clientX - split.offsetLeft;
-  let v;
-  split.onpointermove = (e) => {
-    v = keepSplit(e.clientX - off);
+  const off = event.clientX - split.offsetLeft;
+  let percent;
+  split.onpointermove = (move) => {
+    percent = keepSplit(move.clientX - off);
   };
   split.onpointerup = split.onpointercancel = () => {
     split.onpointermove = split.onpointerup = split.onpointercancel = null;
     split.classList.remove("on");
-    if (v) pref("split", v);
+    if (percent) pref("split", percent);
   };
 });
 split.addEventListener("dblclick", () => {
   setSplit("");
   pref("split", "");
 });
-split.addEventListener("keydown", (e) => {
-  const step = { ArrowLeft: -24, ArrowRight: 24 }[e.key];
+split.addEventListener("keydown", (event) => {
+  const step = { ArrowLeft: -24, ArrowRight: 24 }[event.key];
   if (step) {
-    e.preventDefault();
+    event.preventDefault();
     pref("split", keepSplit($("#list").offsetWidth + step));
   }
 });
@@ -67,11 +67,11 @@ const fits = () => ({ beside: desk.offsetWidth >= 720, stacked: desk.offsetHeigh
 // Where the mail goes. Without a choice of the user, the space decides.
 function sideOf() {
   const { beside, stacked } = fits();
-  const p = app.state?.prefs.place || (desk.offsetWidth >= 900 ? "left" : "above");
-  const side = p === "left" || p === "right";
-  if (side && !beside) return p === "left" ? "above" : "below";
-  if (!side && !stacked && beside) return p === "above" ? "left" : "right";
-  return p;
+  const wanted = app.state?.prefs.place || (desk.offsetWidth >= 900 ? "left" : "above");
+  const side = wanted === "left" || wanted === "right";
+  if (side && !beside) return wanted === "left" ? "above" : "below";
+  if (!side && !stacked && beside) return wanted === "above" ? "left" : "right";
+  return wanted;
 }
 export const beside = () => {
   if (app.compose) app.compose.alone = false;
@@ -80,8 +80,8 @@ export const beside = () => {
 export function arrange() {
   const mail = !!(app.current || app.maker) && !app.compose?.alone;
   const small = !!app.compose?.small;
-  const is = { open: mail || app.compose, mail, small, narrow: !wide() };
-  for (const [k, on] of Object.entries(is)) panes.classList.toggle(k, !!on);
+  const states = { open: mail || app.compose, mail, small, narrow: !wide() };
+  for (const [name, isOn] of Object.entries(states)) panes.classList.toggle(name, !!isOn);
   $("#read").hidden = !mail;
   $("#draft").hidden = !app.compose;
   dock.hidden = !small;
@@ -95,37 +95,37 @@ export function arrange() {
       el("span", { class: "dim" }, tr("draft-back")),
     );
 }
-function setCut(v) {
-  v ? desk.style.setProperty("--mail", v + "%") : desk.style.removeProperty("--mail");
-  cut.setAttribute("aria-valuenow", Math.round(v || 50));
+function setCut(percent) {
+  percent ? desk.style.setProperty("--mail", percent + "%") : desk.style.removeProperty("--mail");
+  cut.setAttribute("aria-valuenow", Math.round(percent || 50));
 }
 const upright = () => ["left", "right"].includes(desk.dataset.place);
 const mailSize = () => $("#read")[upright() ? "offsetWidth" : "offsetHeight"];
-const keepCut = (px) => {
+const keepCut = (pixels) => {
   // the same limits as in the CSS
   const all = desk[upright() ? "offsetWidth" : "offsetHeight"];
   const [least, rest] = upright() ? [340, 340] : [150, 200];
-  const v = ((Math.max(least, Math.min(all - rest, px)) / all) * 100).toFixed(1);
-  setCut(v);
-  return v;
+  const percent = ((Math.max(least, Math.min(all - rest, pixels)) / all) * 100).toFixed(1);
+  setCut(percent);
+  return percent;
 };
-cut.addEventListener("pointerdown", (e) => {
-  if (e.button) return;
-  e.preventDefault();
-  cut.setPointerCapture(e.pointerId);
+cut.addEventListener("pointerdown", (event) => {
+  if (event.button) return;
+  event.preventDefault();
+  cut.setPointerCapture(event.pointerId);
   cut.classList.add("on");
-  const at = (e) => (upright() ? e.clientX : e.clientY);
-  const from = at(e);
+  const pointAt = (pointer) => (upright() ? pointer.clientX : pointer.clientY);
+  const from = pointAt(event);
   const size = mailSize();
   const way = ["left", "above"].includes(desk.dataset.place) ? 1 : -1;
-  let v;
-  cut.onpointermove = (e) => {
-    v = keepCut(size + (at(e) - from) * way);
+  let percent;
+  cut.onpointermove = (move) => {
+    percent = keepCut(size + (pointAt(move) - from) * way);
   };
   cut.onpointerup = cut.onpointercancel = () => {
     cut.onpointermove = cut.onpointerup = cut.onpointercancel = null;
     cut.classList.remove("on");
-    if (v) pref("cut", v);
+    if (percent) pref("cut", percent);
   };
 });
 cut.addEventListener("dblclick", () => {
@@ -133,10 +133,10 @@ cut.addEventListener("dblclick", () => {
   pref("place", "");
   arrange();
 });
-cut.addEventListener("keydown", (e) => {
-  const step = (upright() ? { ArrowLeft: -24, ArrowRight: 24 } : { ArrowUp: -24, ArrowDown: 24 })[e.key];
+cut.addEventListener("keydown", (event) => {
+  const step = (upright() ? { ArrowLeft: -24, ArrowRight: 24 } : { ArrowUp: -24, ArrowDown: 24 })[event.key];
   if (step) {
-    e.preventDefault();
+    event.preventDefault();
     pref("cut", keepCut(mailSize() + step * (["left", "above"].includes(desk.dataset.place) ? 1 : -1)));
   }
 });
@@ -149,13 +149,13 @@ const sideNow = (pane) => (pane === "read" ? desk.dataset.place : SIDES[desk.dat
 function mover(pane) {
   const can = () => {
     const { beside, stacked } = fits();
-    return Object.keys(SIDES).filter((s) => (s === "left" || s === "right" ? beside : stacked || !beside));
+    return Object.keys(SIDES).filter((side) => (side === "left" || side === "right" ? beside : stacked || !beside));
   };
-  const down = (e) => {
-    if (e.button) return;
-    e.preventDefault();
+  const down = (event) => {
+    if (event.button) return;
+    event.preventDefault();
     btn.focus();
-    btn.setPointerCapture(e.pointerId);
+    btn.setPointerCapture(event.pointerId);
     let side = "";
     let moved = false;
     const end = (save) => {
@@ -165,14 +165,14 @@ function mover(pane) {
       delete desk.dataset.drop;
       if (save) putAt(pane, moved ? side : SIDES[sideNow(pane)]); // a click swaps the two
     };
-    btn.onpointermove = (m) => {
-      if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6) return;
+    btn.onpointermove = (move) => {
+      if (!moved && Math.hypot(move.clientX - event.clientX, move.clientY - event.clientY) < 6) return;
       moved = true;
-      const r = desk.getBoundingClientRect();
-      const x = (m.clientX - r.left) / r.width;
-      const y = (m.clientY - r.top) / r.height;
-      const near = { left: x, right: 1 - x, above: y, below: 1 - y };
-      side = can().sort((a, b) => near[a] - near[b])[0];
+      const rect = desk.getBoundingClientRect();
+      const across = (move.clientX - rect.left) / rect.width;
+      const height = (move.clientY - rect.top) / rect.height;
+      const near = { left: across, right: 1 - across, above: height, below: 1 - height };
+      side = can().sort((one, two) => near[one] - near[two])[0];
       document.body.classList.add("dragging");
       $("#" + pane).classList.add("lifted");
       desk.dataset.drop = side;
@@ -185,18 +185,18 @@ function mover(pane) {
       return true;
     };
   };
-  const key = (e) => {
-    if (e.key === "Escape" && btn.stop?.()) {
-      e.preventDefault();
-      return e.stopPropagation();
+  const key = (event) => {
+    if (event.key === "Escape" && btn.stop?.()) {
+      event.preventDefault();
+      return event.stopPropagation();
     }
     const side =
-      e.key === "Enter" || e.key === " "
+      event.key === "Enter" || event.key === " "
         ? SIDES[sideNow(pane)]
-        : { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "above", ArrowDown: "below" }[e.key];
+        : { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "above", ArrowDown: "below" }[event.key];
     if (!side) return;
-    e.preventDefault();
-    e.stopPropagation();
+    event.preventDefault();
+    event.stopPropagation();
     if (can().includes(side)) putAt(pane, side);
   };
   const btn = el(

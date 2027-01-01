@@ -7,29 +7,29 @@ export function ask(title, body, ok, read, danger) {
   return new Promise((done) => {
     let answer = null;
     const accept = () => {
-      const v = read();
-      if (v === undefined) return;
-      answer = v;
-      d.close();
+      const value = read();
+      if (value === undefined) return;
+      answer = value;
+      dialog.close();
     };
     // In a warning, Cancel is the main button, and Enter cancels too.
     const stop = el(
       "button",
-      { type: danger ? "submit" : "button", class: danger ? "btn" : "btn quiet", onclick: () => d.close() },
+      { type: danger ? "submit" : "button", class: danger ? "btn" : "btn quiet", onclick: () => dialog.close() },
       tr("cancel"),
     );
-    const go = el(
+    const confirmBtn = el(
       "button",
       { type: danger ? "button" : "submit", class: danger ? "textbtn" : "btn", onclick: danger ? accept : null },
       ok,
     );
-    const d = el(
+    const dialog = el(
       "dialog",
       {
         class: "box",
         "aria-label": title,
         onclose: () => {
-          d.remove();
+          dialog.remove();
           done(answer);
         },
       },
@@ -38,23 +38,23 @@ export function ask(title, body, ok, read, danger) {
         { class: "bar" },
         el("h1", { class: "cut" }, title),
         el("span", { class: "grow" }),
-        iconBtn("close", tr("close"), () => d.close()),
+        iconBtn("close", tr("close"), () => dialog.close()),
       ),
       el(
         "form",
         {
-          onsubmit: (e) => {
-            e.preventDefault();
-            danger ? d.close() : accept();
+          onsubmit: (event) => {
+            event.preventDefault();
+            danger ? dialog.close() : accept();
           },
         },
         body,
-        el("div", { class: "opt" }, danger ? [go, stop] : [stop, go]),
+        el("div", { class: "opt" }, danger ? [confirmBtn, stop] : [stop, confirmBtn]),
       ),
     );
-    document.body.append(d);
-    d.showModal();
-    (danger ? stop : (d.querySelector("input.field") ?? go)).focus();
+    document.body.append(dialog);
+    dialog.showModal();
+    (danger ? stop : (dialog.querySelector("input.field") ?? confirmBtn)).focus();
   });
 }
 export const nameField = (value = "") => {

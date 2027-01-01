@@ -16,9 +16,9 @@ import {
   rowOf,
   ruleOf,
 } from "../core/groups.js";
-import { go } from "../core/load.js";
+import { showPage } from "../core/load.js";
 import { pref } from "../core/look.js";
-import { hasPlace, inSpam, parse, q, shown } from "../core/route.js";
+import { hasPlace, inSpam, parse, searchBox, shown } from "../core/route.js";
 import { $, app, page, selected, sum } from "../core/state.js";
 
 const found = $("#found");
@@ -32,12 +32,12 @@ const hideFound = () => {
   found.hidden = true;
   picks = [];
   pick = -1;
-  q.setAttribute("aria-expanded", "false");
-  q.removeAttribute("aria-activedescendant");
+  searchBox.setAttribute("aria-expanded", "false");
+  searchBox.removeAttribute("aria-activedescendant");
 };
 export function search(mode) {
   const { kind } = parse();
-  app.query = q.value.trim();
+  app.query = searchBox.value.trim();
   app.seek = mode ?? "";
   app.seekSorts = {};
   remember(app.query);
@@ -46,18 +46,18 @@ export function search(mode) {
   // "All" means all: a folder, a label or a settings page is not the place for it.
   if (app.query && (mode ? !["g", "inbox"].includes(kind) : ["rules", "log", "settings"].includes(kind)))
     location.hash = "inbox";
-  else go();
+  else showPage();
 }
 function markPick(i, still) {
   pick = i;
-  [...found.querySelectorAll(".opt")].forEach((o, n) => {
-    o.setAttribute("aria-selected", String(n === i));
-    if (n === i) {
-      if (!still) o.scrollIntoView({ block: "nearest" });
-      q.setAttribute("aria-activedescendant", o.id);
+  [...found.querySelectorAll(".opt")].forEach((option, index) => {
+    option.setAttribute("aria-selected", String(index === i));
+    if (index === i) {
+      if (!still) option.scrollIntoView({ block: "nearest" });
+      searchBox.setAttribute("aria-activedescendant", option.id);
     }
   });
-  if (i < 0) q.removeAttribute("aria-activedescendant");
+  if (i < 0) searchBox.removeAttribute("aria-activedescendant");
 }
 // The last searches. They stay on this computer.
 const RECENT = 6;
@@ -72,25 +72,27 @@ const remember = (text) => {
   if (text.length > 1 && text.length < 100)
     pref(
       "recent",
-      JSON.stringify([text, ...recent().filter((x) => x.toLowerCase() !== text.toLowerCase())].slice(0, RECENT)),
+      JSON.stringify(
+        [text, ...recent().filter((other) => other.toLowerCase() !== text.toLowerCase())].slice(0, RECENT),
+      ),
     );
 };
 // The pages and groups that a search can go to.
 const pages = () => [
-  ...groupOrder().map((g) => [pageOf(g), GROUPS[g], groupName(g)]),
+  ...groupOrder().map((group) => [pageOf(group), GROUPS[group], groupName(group)]),
   ...guarded()
-    .filter((k) => !ruleOf(k).off)
-    .map((k) => [pageOf(GROUP.PROTECTED, k), kindIcon(k), kindName(k)]),
+    .filter((key) => !ruleOf(key).off)
+    .map((key) => [pageOf(GROUP.PROTECTED, key), kindIcon(key), kindName(key)]),
   ["inbox", "inbox", tr("whole-inbox")],
   ["unread", "unread", tr("unread")],
   ["starred", "star", tr("starred")],
-  ...PLACES.filter(hasPlace).map((p) => [p, ROLES[p], roleName(p)]),
+  ...PLACES.filter(hasPlace).map((place) => [place, ROLES[place], roleName(place)]),
   ["rules", "rules", tr("rules")],
   ["log", "log", tr("undo-log")],
   ["settings/accounts", "accounts", tr("settings")],
 ];
 async function offer() {
-  const text = q.value.trim();
+  const text = searchBox.value.trim();
   const id = ++asked;
   if (!app.state?.accounts.length) return hideFound();
   picks = [];
@@ -120,13 +122,13 @@ async function offer() {
           ["↑↓", "find-choose"],
           ["Enter", "find-open"],
           ["Esc", "close"],
-        ].map(([k, t]) => el("span", {}, el("kbd", {}, k), tr(t))),
+        ].map(([key, label]) => el("span", {}, el("kbd", {}, key), tr(label))),
       ),
     );
     found.hidden = false;
     pick = -1;
-    q.setAttribute("aria-expanded", "true");
-    q.removeAttribute("aria-activedescendant");
+    searchBox.setAttribute("aria-expanded", "true");
+    searchBox.removeAttribute("aria-activedescendant");
   };
   if (!text) {
     const old = recent();
@@ -147,27 +149,27 @@ async function offer() {
           tr("find-forget"),
         ),
       ),
-      ...old.map((x) =>
+      ...old.map((query) =>
         opt(
           "one",
           () => {
-            q.value = x;
+            searchBox.value = query;
             search();
           },
           icon("log"),
-          el("span", { class: "cut" }, x),
-          iconBtn("close", tr("find-remove", { q: x }), (e) => {
-            e.stopPropagation();
-            pref("recent", JSON.stringify(recent().filter((y) => y !== x)));
+          el("span", { class: "cut" }, query),
+          iconBtn("close", tr("find-remove", { q: query }), (event) => {
+            event.stopPropagation();
+            pref("recent", JSON.stringify(recent().filter((other) => other !== query)));
             offer();
           }),
         ),
       ),
     );
   }
-  let p;
+  let people;
   try {
-    p = await api(
+    people = await api(
       "mails?" +
         new URLSearchParams({
           q: text,
@@ -177,64 +179,64 @@ async function offer() {
           ...(inSpam() && { group: GROUP.SPAM }),
         }),
     );
-  } catch (e) {
-    return toast(srv(e.message), { bad: true });
+  } catch (error) {
+    return toast(srv(error.message), { bad: true });
   }
   if (id !== asked) return;
   picks = [];
-  const words = [...wordsOf(text), ...(p.lit ?? [])];
-  const mark = (x) => lit(x, words);
+  const words = [...wordsOf(text), ...(people.lit ?? [])];
+  const mark = (shownText) => lit(shownText, words);
   const typed = wordsOf(text).join(" ");
   const rows = app.state.rows
-    .filter((r) => p.keys?.[r.key] && sum(r.counts))
-    .sort((a, b) => p.keys[a.key] - p.keys[b.key]);
-  const all = (mode, text, n) =>
+    .filter((row) => people.keys?.[row.key] && sum(row.counts))
+    .sort((first, second) => people.keys[first.key] - people.keys[second.key]);
+  const all = (mode, text, total) =>
     opt(
       "more-of",
       () => search(mode),
       icon("search"),
       el("span", { class: "cut" }, text),
-      el("span", { class: "num" }, num(n)),
+      el("span", { class: "num" }, num(total)),
     );
-  const openGroup = (r) => {
+  const openGroup = (row) => {
     remember(text);
-    q.value = app.query = app.seek = "";
+    searchBox.value = app.query = app.seek = "";
     hideFound();
-    const to = encodeURIComponent("key/" + r.key);
-    if (location.hash === "#" + to) go();
+    const to = encodeURIComponent("key/" + row.key);
+    if (location.hash === "#" + to) showPage();
     else location.hash = to;
   };
-  const mail = (m) =>
+  const mail = (hit) =>
     opt(
       "",
       () => {
         remember(text);
         hideFound();
-        q.blur();
-        page.open(m);
+        searchBox.blur();
+        page.open(hit);
       },
-      avatar(m.name, m.addr),
-      twoLines(mark(m.subject) || tr("no-subject"), mark(m.name || m.addr)),
+      avatar(hit.name, hit.addr),
+      twoLines(mark(hit.subject) || tr("no-subject"), mark(hit.name || hit.addr)),
       el(
         "span",
         { class: "end" },
-        m.group < GROUP.OTHER &&
+        hit.group < GROUP.OTHER &&
           chip(
-            placeName(rowOf(m.key) ?? { group: m.group, reasons: [] }),
-            m.group === GROUP.SUSPICIOUS ? "red" : "grey",
+            placeName(rowOf(hit.key) ?? { group: hit.group, reasons: [] }),
+            hit.group === GROUP.SUSPICIOUS ? "red" : "grey",
           ),
-        el("span", { class: "when num" }, when(m.date)),
+        el("span", { class: "when num" }, when(hit.date)),
       ),
     );
   const to = pages()
     .filter(
       ([, , name]) =>
         wordsOf(name).join(" ").startsWith(typed) ||
-        (typed.length > 2 && wordsOf(name).some((w) => w.startsWith(typed))),
+        (typed.length > 2 && wordsOf(name).some((word) => word.startsWith(typed))),
     )
     .slice(0, 3);
-  const some = p.total > 0;
-  const similar = p.near ? p.items : (p.similar ?? []);
+  const some = people.total > 0;
+  const similar = people.near ? people.items : (people.similar ?? []);
   show(
     ...[
       to.length && [
@@ -243,12 +245,12 @@ async function offer() {
           opt(
             "one",
             () => {
-              q.value = app.query = app.seek = "";
+              searchBox.value = app.query = app.seek = "";
               hideFound();
-              q.blur();
-              const h = encodeURIComponent(hash);
-              if (location.hash === "#" + h) go();
-              else location.hash = h;
+              searchBox.blur();
+              const address = encodeURIComponent(hash);
+              if (location.hash === "#" + address) showPage();
+              else location.hash = address;
             },
             icon(mark1),
             el("span", { class: "cut" }, mark(name)),
@@ -257,36 +259,39 @@ async function offer() {
       ],
       some &&
         rows.length &&
-        !p.near && [
+        !people.near && [
           part(tr("groups")),
           ...rows
             .slice(0, 3)
-            .map((r) =>
+            .map((row) =>
               opt(
                 "",
-                () => openGroup(r),
-                avatar(r.name, r.sender),
-                twoLines(mark(r.name || shown(r)), r.pattern ? pattern(r.pattern, r.holes) : mark(shown(r))),
+                () => openGroup(row),
+                avatar(row.name, row.sender),
+                twoLines(
+                  mark(row.name || shown(row)),
+                  row.pattern ? pattern(row.pattern, row.holes) : mark(shown(row)),
+                ),
                 el(
                   "span",
                   { class: "end" },
-                  chip(placeName(r), r.group === GROUP.SUSPICIOUS ? "red" : "grey"),
-                  el("span", { class: "num" }, num(sum(r.counts))),
+                  chip(placeName(row), row.group === GROUP.SUSPICIOUS ? "red" : "grey"),
+                  el("span", { class: "num" }, num(sum(row.counts))),
                 ),
               ),
             ),
           rows.length > 3 && all("groups", tr("all-groups"), rows.length),
         ],
       some &&
-        !p.near && [
+        !people.near && [
           part(tr("mails")),
-          ...p.items.map(mail),
-          p.total > p.items.length && all("mails", tr("all-mails"), p.total),
+          ...people.items.map(mail),
+          people.total > people.items.length && all("mails", tr("all-mails"), people.total),
         ],
       similar.length && [
         part(tr("find-similar")),
         ...similar.map(mail),
-        p.near && p.total > p.items.length && all("mails", tr("find-all-similar"), p.total),
+        people.near && people.total > people.items.length && all("mails", tr("find-all-similar"), people.total),
       ],
       !to.length &&
         !some &&
@@ -300,35 +305,35 @@ async function offer() {
       .filter(Boolean),
   );
 }
-q.addEventListener("input", () => {
+searchBox.addEventListener("input", () => {
   clearTimeout(typing);
-  if (!q.value.trim()) {
+  if (!searchBox.value.trim()) {
     if (app.query) search();
     return offer();
   }
   typing = setTimeout(offer, 120);
 });
-q.addEventListener("focus", () => {
-  if (!q.value.trim() || q.value.trim() !== app.query) offer();
+searchBox.addEventListener("focus", () => {
+  if (!searchBox.value.trim() || searchBox.value.trim() !== app.query) offer();
 });
-q.addEventListener("click", () => {
+searchBox.addEventListener("click", () => {
   if (found.hidden) offer();
 });
-q.addEventListener("blur", hideFound);
-found.addEventListener("pointerdown", (e) => e.preventDefault()); // the box keeps the focus
-q.addEventListener("keydown", (e) => {
-  if (e.isComposing) return;
-  if (e.key === "Enter") {
-    e.preventDefault();
+searchBox.addEventListener("blur", hideFound);
+found.addEventListener("pointerdown", (event) => event.preventDefault()); // the box keeps the focus
+searchBox.addEventListener("keydown", (event) => {
+  if (event.isComposing) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
     return pick >= 0 ? picks[pick]() : search();
   }
-  if (e.key === "Escape" && !found.hidden) {
-    e.preventDefault();
-    e.stopPropagation();
+  if (event.key === "Escape" && !found.hidden) {
+    event.preventDefault();
+    event.stopPropagation();
     return hideFound();
   }
-  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && picks.length) {
-    e.preventDefault();
-    markPick(e.key === "ArrowDown" ? (pick + 1) % picks.length : pick <= 0 ? picks.length - 1 : pick - 1);
-  } else if (e.key === "ArrowDown") offer();
+  if ((event.key === "ArrowDown" || event.key === "ArrowUp") && picks.length) {
+    event.preventDefault();
+    markPick(event.key === "ArrowDown" ? (pick + 1) % picks.length : pick <= 0 ? picks.length - 1 : pick - 1);
+  } else if (event.key === "ArrowDown") offer();
 });

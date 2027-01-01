@@ -11,14 +11,14 @@ import { health, option, section } from "./parts.js";
 
 // A part of the option above: it needs the folders first, so it is dim until "Set up" ran one time.
 const fileOption = () => {
-  const ready = Object.keys(app.state.prefs).some((k) => k.startsWith("shelf:"));
+  const ready = Object.keys(app.state.prefs).some((key) => key.startsWith("shelf:"));
   const line = option(
     tr("same-file"),
     toggle(
       ready && app.state.prefs.file === "1",
       tr("same-file"),
-      (v) => {
-        pref("file", v ? "1" : "");
+      (value) => {
+        pref("file", value ? "1" : "");
         page.renderList();
       },
       { disabled: !ready },
@@ -48,40 +48,40 @@ export const accounts = () =>
         ),
       ]
     : [el("div", { class: "cap" }, tr("add-account")), newAccount()];
-const accountRow = (a) =>
+const accountRow = (account) =>
   el(
     "button",
     {
       type: "button",
       class: "line account",
-      "aria-current": app.maker?.box === a.id ? "true" : null,
-      onclick: () => openAccount(a.id),
+      "aria-current": app.maker?.box === account.id ? "true" : null,
+      onclick: () => openAccount(account.id),
     },
-    avatar(a.name, a.name),
+    avatar(account.name, account.name),
     el(
       "div",
       { class: "cut" },
-      el("div", { class: "cut" }, a.name),
-      el("div", { class: "cut dim" }, a.username),
-      health(a),
+      el("div", { class: "cut" }, account.name),
+      el("div", { class: "cut dim" }, account.username),
+      health(account),
     ),
-    el("div", { class: "end" }, el("span", { class: "dim num" }, num(mailCount(a.id))), icon("go")),
+    el("div", { class: "end" }, el("span", { class: "dim num" }, num(mailCount(account.id))), icon("go")),
   );
 // One account in the right panel. 0 is a new account.
 export async function openAccount(id, quiet) {
   if (app.compose && quiet) return;
   beside();
   app.current = null;
-  const m = (app.maker = { box: id, folders: null, bad: "" });
+  const mail = (app.maker = { box: id, folders: null, bad: "" });
   $("#read").dataset.stamp = "";
   page.renderRead();
   page.renderList();
   if (!id) return $("#read [name=fromAddr]")?.focus();
   // The folder list comes from the mail server, so it can take a moment.
   try {
-    m.folders = await api(`account/${id}/folders`);
-  } catch (e) {
-    m.bad = srv(e.message);
+    mail.folders = await api(`account/${id}/folders`);
+  } catch (error) {
+    mail.bad = srv(error.message);
   }
-  if (app.maker === m) renderFolders(m);
+  if (app.maker === mail) renderFolders(mail);
 }

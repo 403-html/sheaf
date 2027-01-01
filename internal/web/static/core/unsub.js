@@ -4,12 +4,12 @@ import { openOut } from "./links.js";
 import { run } from "./run.js";
 import { page } from "./state.js";
 
-function unsubscribe(id, u, who, last) {
-  if (u.risky && !confirm(tr("unsub-ask", { who }))) return;
+function unsubscribe(id, link, who, last) {
+  if (link.risky && !confirm(tr("unsub-ask", { who }))) return;
   // Open the page inside the click, or the browser blocks it.
   // The page can fail, so the sender stays in the list and its last mail opens too.
-  if (u.method === "link") {
-    openOut(u.url);
+  if (link.method === "link") {
+    openOut(link.url);
     toast(tr("unsub-finish"));
     return last && page.open(last);
   }
@@ -17,10 +17,10 @@ function unsubscribe(id, u, who, last) {
 }
 export const left = (id) => run("unsub", { ID: id, Risk: true }, () => tr("unsub-done"));
 const METHOD = { post: ["leave", "unsubscribe"], mail: ["leave", "unsub-mail"], link: ["link", "unsub-page"] };
-export const unsubBtn = (id, u, who, last) =>
+export const unsubBtn = (id, link, who, last) =>
   iconBtn(
-    METHOD[u.method][0],
-    `${tr(METHOD[u.method][1])}, ${u.host}`,
-    () => unsubscribe(id, u, who, last),
-    u.risky ? "risk" : "",
+    METHOD[link.method][0],
+    `${tr(METHOD[link.method][1])}, ${link.host}`,
+    () => unsubscribe(id, link, who, last),
+    link.risky ? "risk" : "",
   );

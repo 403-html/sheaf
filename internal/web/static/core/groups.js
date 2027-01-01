@@ -5,19 +5,19 @@ import { GROUP } from "../base/values.js";
 import { look } from "./look.js";
 import { app, count, sum } from "./state.js";
 
-export const groupName = (g) => GROUPS[g] && tr("group-" + GROUPS[g]);
-export const inGroup = (g) => (r) => r.group === g && !r.mine && (!r.ours || look().ours); // own sent mail in a folder is no person
-export const placeName = (r) =>
-  r.mine
+export const groupName = (group) => GROUPS[group] && tr("group-" + GROUPS[group]);
+export const inGroup = (group) => (row) => row.group === group && !row.mine && (!row.ours || look().ours); // own sent mail in a folder is no person
+export const placeName = (row) =>
+  row.mine
     ? tr("role-sent")
-    : r.group === GROUP.PROTECTED && r.reasons.length === 1
-      ? kindName(r.reasons[0])
-      : groupName(r.group);
+    : row.group === GROUP.PROTECTED && row.reasons.length === 1
+      ? kindName(row.reasons[0])
+      : groupName(row.group);
 // The protected groups: built in, or made by the user. The user can change their names and icons.
 export const guarded = () =>
   orderOf(
     "kinds",
-    app.state.builtins.map((b) => b.name).filter((n) => !["People", "Suspicious", "Starred"].includes(n)),
+    app.state.builtins.map((rule) => rule.name).filter((name) => !["People", "Suspicious", "Starred"].includes(name)),
   );
 export const groupOrder = () => [
   GROUP.PATTERNS,
@@ -31,15 +31,15 @@ function orderOf(list, all) {
   } catch {
     /* the usual order */
   }
-  return [...own.filter((x) => all.includes(x)), ...all.filter((x) => !own.includes(x))];
+  return [...own.filter((id) => all.includes(id)), ...all.filter((id) => !own.includes(id))];
 }
-export const isOwn = (k) => /^own\d+$/.test(k);
-export const groupRules = () => app.state.builtins.filter((b) => b.name !== "Starred"); // that one is a switch in Settings
-export const ruleOf = (k) => app.state.builtins.find((b) => b.name === k);
-export const kindName = (k) => ruleOf(k)?.title || (isOwn(k) ? tr("group-protected") : tr("kind-" + k));
-export const kindIcon = (k) => ruleOf(k)?.icon || BUILTIN[k] || "tag";
-export const ofKind = (k) =>
-  app.state.rows.filter((r) => r.group === GROUP.PROTECTED && r.reasons.includes(k) && sum(r.counts));
+export const isOwn = (key) => /^own\d+$/.test(key);
+export const groupRules = () => app.state.builtins.filter((rule) => rule.name !== "Starred"); // that one is a switch in Settings
+export const ruleOf = (key) => app.state.builtins.find((rule) => rule.name === key);
+export const kindName = (key) => ruleOf(key)?.title || (isOwn(key) ? tr("group-protected") : tr("kind-" + key));
+export const kindIcon = (key) => ruleOf(key)?.icon || BUILTIN[key] || "tag";
+export const ofKind = (key) =>
+  app.state.rows.filter((row) => row.group === GROUP.PROTECTED && row.reasons.includes(key) && sum(row.counts));
 export const GROUPED = [GROUP.SUSPICIOUS, GROUP.PROTECTED, GROUP.PATTERNS, GROUP.MIXED, GROUP.PEOPLE, GROUP.SPAM]; // shown as rows of groups, the rest as mails
 export const ACTIONS = {
   [GROUP.SUSPICIOUS]: [
@@ -82,29 +82,33 @@ export const ROLES = {
   "": "folder",
 };
 // An account can have more than one spam folder, so each keeps its own name.
-export const roleName = (r) => (r && r !== "spam" && r in ROLES ? tr("role-" + r) : "");
+export const roleName = (role) => (role && role !== "spam" && role in ROLES ? tr("role-" + role) : "");
 // The latest mail, its title and more: of the chosen account, or of all.
-export const here = (r) => (app.account && r.parts?.[app.account]) || r;
+export const here = (row) => (app.account && row.parts?.[app.account]) || row;
 export const accName = (id) =>
-  id ? (app.state.accounts.find((a) => a.id === id)?.name ?? tr("removed")) : tr("all-accounts");
-export const rowOf = (key) => app.state.rows.find((r) => r.key === key);
+  id ? (app.state.accounts.find((account) => account.id === id)?.name ?? tr("removed")) : tr("all-accounts");
+export const rowOf = (key) => app.state.rows.find((row) => row.key === key);
 // These folders are one list for all accounts. They have an own line in the menu.
 export const PLACES = ["sent", "drafts", "archive", "trash"];
 // Protected mail is never spam. To send it there, move it out of the group first.
-export const canSpam = (ms) => ms.some((m) => m.group !== GROUP.PROTECTED);
+export const canSpam = (mails) => mails.some((mail) => mail.group !== GROUP.PROTECTED);
 export const targetsOf = () => ["Patterns", "People", "Suspicious", ...guarded()];
 // The provider does not let these folders go.
-export const stuck = (a, name) =>
-  (app.state.prefs["kept:" + a.id] ?? "").split("\n").some((k) => k === name || k.startsWith(name + "/"));
+export const stuck = (account, name) =>
+  (app.state.prefs["kept:" + account.id] ?? "")
+    .split("\n")
+    .some((folder) => folder === name || folder.startsWith(name + "/"));
 export const ownFolders = (id) =>
-  (app.state.accounts.find((a) => a.id === id)?.folders ?? [])
-    .filter((f) => !f.role)
-    .sort((x, y) => x.name.localeCompare(y.name));
+  (app.state.accounts.find((account) => account.id === id)?.folders ?? [])
+    .filter((folder) => !folder.role)
+    .sort((first, second) => first.name.localeCompare(second.name));
 export const ownAddr = (addr) =>
-  app.state.accounts.some((a) => [a.username, a.fromAddr].some((x) => x?.toLowerCase() === addr.toLowerCase()));
+  app.state.accounts.some((account) =>
+    [account.username, account.fromAddr].some((address) => address?.toLowerCase() === addr.toLowerCase()),
+  );
 // Mail servers can read these signs as "a folder in a folder".
-export const splits = (v) => /[/\\]/.test(v);
-export const isGmail = (a) => a.host === "imap.gmail.com";
+export const splits = (name) => /[/\\]/.test(name);
+export const isGmail = (account) => account.host === "imap.gmail.com";
 export const accsOf = (row) =>
   Object.keys(row.counts)
     .map(Number)
@@ -115,8 +119,8 @@ export const ALL = "**";
 export function firstName() {
   const names = new Set(
     app.state.accounts
-      .filter((a) => !app.account || a.id === app.account)
-      .map((a) => (a.fromName ?? "").trim().split(/\s+/)[0])
+      .filter((account) => !app.account || account.id === app.account)
+      .map((account) => (account.fromName ?? "").trim().split(/\s+/)[0])
       .filter(Boolean),
   );
   return names.size === 1 ? [...names][0] : "";
@@ -126,26 +130,26 @@ export const MENU = () => [
   ["inbox", "inbox", tr("whole-inbox")],
   ["unread", "unread", tr("unread")],
   ["starred", "star", tr("starred")],
-  ...PLACES.map((p) => [p, ROLES[p], roleName(p)]),
+  ...PLACES.map((place) => [place, ROLES[place], roleName(place)]),
   ["unsub", "leave", tr("unsubscribe")],
   ["folders", "folder", tr("folders")],
 ];
 export const off = (line) => look().off.includes(line);
 // Why a rule does not move this mail.
-const lockText = (r) =>
-  tr("locked", { n: here(r).locked, kinds: r.locks.map(kindName).join(", ") }) +
-  (r.lockedBy?.length ? ` (${r.lockedBy.map(srv).join(", ")})` : "");
-export const lockOf = (r) =>
-  here(r).locked > 0 &&
-  el("span", { class: "lock", role: "img", "aria-label": lockText(r), "data-tip": lockText(r) }, icon("protected"));
+const lockText = (row) =>
+  tr("locked", { n: here(row).locked, kinds: row.locks.map(kindName).join(", ") }) +
+  (row.lockedBy?.length ? ` (${row.lockedBy.map(srv).join(", ")})` : "");
+export const lockOf = (row) =>
+  here(row).locked > 0 &&
+  el("span", { class: "lock", role: "img", "aria-label": lockText(row), "data-tip": lockText(row) }, icon("protected"));
 // Spam that a rule or the user put there stays out of sight until the switch is on.
 export const ourSpam = () =>
   count(
-    app.state.rows.filter((r) => r.group === GROUP.SPAM && r.ours),
+    app.state.rows.filter((row) => row.group === GROUP.SPAM && row.ours),
     "counts",
   );
-export const nameOf = (a) =>
-  ownAddr(bare(a)) ? tr("me") : a.replace(/\s*<[^>]*>$/, "").replace(/^"|"$/g, "") || bare(a);
+export const nameOf = (address) =>
+  ownAddr(bare(address)) ? tr("me") : address.replace(/\s*<[^>]*>$/, "").replace(/^"|"$/g, "") || bare(address);
 export const BUILTIN = {
   People: "people",
   Security: "key",
@@ -157,4 +161,4 @@ export const BUILTIN = {
   Suspicious: "suspicious",
 };
 export const mailCount = (id, what = "counts") =>
-  app.state.rows.reduce((n, r) => n + (r.group === GROUP.SPAM ? 0 : (r[what][id] ?? 0)), 0);
+  app.state.rows.reduce((total, row) => total + (row.group === GROUP.SPAM ? 0 : (row[what][id] ?? 0)), 0);

@@ -5,15 +5,20 @@ import { guarded, kindName } from "./groups.js";
 import { page } from "./state.js";
 
 // Scam signs of several mails make one sentence. Protected mail tells the word that decided.
-export function why(r) {
-  if (r.group === GROUP.PROTECTED)
+export function why(row) {
+  if (row.group === GROUP.PROTECTED)
     return (
-      r.reasons.map((x) => (guarded().includes(x) ? kindName(x) : srv(x))).join(", ") +
-      (r.because?.length ? ": " + r.because.map(srv).join(", ") : "")
+      row.reasons.map((reason) => (guarded().includes(reason) ? kindName(reason) : srv(reason))).join(", ") +
+      (row.because?.length ? ": " + row.because.map(srv).join(", ") : "")
     );
   const scam = "Looks like a scam: ";
-  const signs = new Set(r.reasons.filter((x) => x.startsWith(scam)).flatMap((x) => x.slice(scam.length).split(", ")));
-  return [...r.reasons.filter((x) => !x.startsWith(scam)), ...(signs.size ? [scam + [...signs].join(", ")] : [])]
+  const signs = new Set(
+    row.reasons.filter((reason) => reason.startsWith(scam)).flatMap((reason) => reason.slice(scam.length).split(", ")),
+  );
+  return [
+    ...row.reasons.filter((reason) => !reason.startsWith(scam)),
+    ...(signs.size ? [scam + [...signs].join(", ")] : []),
+  ]
     .map(srv)
     .join(". ");
 }
@@ -29,7 +34,7 @@ export function terms(label, items, key) {
     el(
       "div",
       { class: "terms" },
-      shown.map((t) => el("span", { class: "term" }, t)),
+      shown.map((term) => el("span", { class: "term" }, term)),
       !open &&
         el(
           "button",
@@ -48,6 +53,6 @@ export function terms(label, items, key) {
 }
 export const CHECKS = { People: 2, Suspicious: 8 };
 export const listed = (hits) => ({
-  list: hits.map((h) => h.host).join(", "),
-  by: [...new Set(hits.map((h) => h.list))].join(", "),
+  list: hits.map((hit) => hit.host).join(", "),
+  by: [...new Set(hits.map((hit) => hit.list))].join(", "),
 });

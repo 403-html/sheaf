@@ -27,30 +27,30 @@ export async function scan(quiet) {
   // After a reload, the server joins this call to the running scan.
   let pull = null;
   let said = "";
-  let at = 0;
+  let shownAt = 0;
   const step = async () => {
     try {
-      const t = await api("progress");
+      const progress = await api("progress");
       if (!app.scanning) return;
-      if (t) tell(t);
+      if (progress) tell(progress);
       // Shows the mails that are here, while the rest downloads. A form or an editor stays untouched.
       if (
         pull ||
-        t === said ||
-        !t.includes(": reading ") ||
-        Date.now() - at < 1500 ||
+        progress === said ||
+        !progress.includes(": reading ") ||
+        Date.now() - shownAt < 1500 ||
         app.compose ||
         app.maker ||
         ["settings", "rules"].includes(parse().kind)
       )
         return;
-      said = t;
+      said = progress;
       pull = page.refresh();
       try {
         await pull;
       } finally {
         pull = null;
-        at = Date.now();
+        shownAt = Date.now();
       }
     } catch {}
   };
@@ -59,23 +59,23 @@ export async function scan(quiet) {
   let text = "";
   let bad = false;
   try {
-    const r = await api("scan", {});
+    const result = await api("scan", {});
     text =
       [
-        r.new && tr("done-new", { n: r.new }),
-        r.archived && tr("done-archived", { n: r.archived }),
-        r.spam && tr("done-spam", { n: r.spam }),
-        r.deleted && tr("done-deleted", { n: r.deleted }),
+        result.new && tr("done-new", { n: result.new }),
+        result.archived && tr("done-archived", { n: result.archived }),
+        result.spam && tr("done-spam", { n: result.spam }),
+        result.deleted && tr("done-deleted", { n: result.deleted }),
       ]
         .filter(Boolean)
         .join(", ") || (quiet ? "" : tr("no-new"));
-    if (r.errors.length && !quiet) {
-      text = r.errors.map(srv).join(" ");
+    if (result.errors.length && !quiet) {
+      text = result.errors.map(srv).join(" ");
       bad = true;
     } // else the note next to the arrows is enough
-  } catch (e) {
+  } catch (error) {
     if (!quiet) {
-      text = srv(e.message);
+      text = srv(error.message);
       bad = true;
     }
   }
@@ -86,8 +86,8 @@ export async function scan(quiet) {
   } catch {}
   try {
     await page.refresh();
-  } catch (e) {
-    text = srv(e.message);
+  } catch (error) {
+    text = srv(error.message);
     bad = true;
   }
   page.renderTop();

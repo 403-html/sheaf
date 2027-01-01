@@ -3,8 +3,8 @@ import { srv, tr } from "../base/l10n.js";
 import { empty } from "../base/ui.js";
 import { GROUP } from "../base/values.js";
 import { PLACES, ROLES, firstName, kindIcon, kindName } from "../core/groups.js";
-import { go } from "../core/load.js";
-import { folder, goTo, insideAt, parse, q, roleIn } from "../core/route.js";
+import { showPage } from "../core/load.js";
+import { folder, goTo, insideAt, parse, searchBox, roleIn } from "../core/route.js";
 import { app, page } from "../core/state.js";
 
 export function nothing() {
@@ -12,8 +12,8 @@ export function nothing() {
   const box = folder();
   const role = roleIn(box);
   const say = (id, name, args, ...acts) => empty(name, tr("blank-" + id, args), tr(`blank-${id}-about`, args), ...acts);
-  const mine = app.state.accounts.filter((a) => !app.account || a.id === app.account);
-  const dead = mine.filter((a) => !a.lastScan && a.lastError);
+  const mine = app.state.accounts.filter((account) => !app.account || account.id === app.account);
+  const dead = mine.filter((account) => !account.lastScan && account.lastError);
   if (mine.length && dead.length === mine.length)
     return empty("suspicious", tr("no-answer", { n: dead.length, name: dead[0].name }), srv(dead[0].lastError), [
       tr("try-again"),
@@ -29,7 +29,7 @@ export function nothing() {
       [
         tr("search-clear"),
         () => {
-          q.value = "";
+          searchBox.value = "";
           page.search();
         },
       ],
@@ -41,7 +41,7 @@ export function nothing() {
       tr("blank-all"),
       () => {
         app.account = 0;
-        go();
+        showPage();
       },
     ];
   const name = firstName();

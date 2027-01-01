@@ -60,11 +60,11 @@ export function renderList() {
       scroll(app.mails.wait ? skeleton() : groupTable(0, hits())),
     );
   else list.replaceChildren(...mailList(kind, arg));
-  const s = $("#list .scroll");
-  const t = $("#list .table");
-  t?.fit?.();
-  if (t?.goto && place !== undefined) t.goto(place);
-  else if (s) s.scrollTop = top;
+  const view = $("#list .scroll");
+  const grid = $("#list .table");
+  grid?.fit?.();
+  if (grid?.goto && place !== undefined) grid.goto(place);
+  else if (view) view.scrollTop = top;
   if (focus !== document.activeElement && list.contains(focus)) focus.focus({ preventScroll: true });
   if (held) page.focusGrip(held.unit, held.id);
 }
@@ -83,11 +83,11 @@ function mailList(kind, arg) {
           kind
         ] || tr("whole-inbox");
   const ids = [...selected];
-  const picked = app.mails.items.filter((m) => selected.has(m.id));
-  const all = tick(app.mails.items.length > 0 && ids.length === app.mails.items.length, tr("select-all"), (e) => {
+  const picked = app.mails.items.filter((mail) => selected.has(mail.id));
+  const all = tick(app.mails.items.length > 0 && ids.length === app.mails.items.length, tr("select-all"), (event) => {
     const some = selected.size > 0;
     selected.clear();
-    if (e.target.checked && !some) app.mails.items.forEach((m) => selected.add(m.id));
+    if (event.target.checked && !some) app.mails.items.forEach((mail) => selected.add(mail.id));
     renderList();
   });
   all.indeterminate = ids.length > 0 && ids.length < app.mails.items.length;
@@ -113,14 +113,14 @@ function mailList(kind, arg) {
             parts(
               [
                 starBtn(picked),
-                picked.some((m) => !m.seen)
+                picked.some((mail) => !mail.seen)
                   ? iconBtn("read", tr("mark-read"), () => flag(ids, true, true))
                   : iconBtn("unread", tr("mark-unread"), () => flag(ids, true, false)),
               ],
               live
                 ? away && iconBtn("toinbox", tr("move-to-inbox"), () => toInbox(ids))
                 : [
-                    !picked.every((m) => m.group === GROUP.SUSPICIOUS) &&
+                    !picked.every((mail) => mail.group === GROUP.SUSPICIOUS) &&
                       iconBtn("archive", tr("archive"), () => archive(ids)),
                     canSpam(picked) && iconBtn("spam", tr("group-spam"), () => toSpam(ids)),
                     iconBtn("remove", tr("delete"), () => trash(ids)),
@@ -135,7 +135,7 @@ function mailList(kind, arg) {
               !spam &&
               !app.mails.near &&
               seeking() !== "groups" &&
-              app.mails.items.some((m) => !m.seen) &&
+              app.mails.items.some((mail) => !mail.seen) &&
               readBtn(viewOf(box)),
         ],
   ); // tools act on the whole group, not on the found part
@@ -164,7 +164,7 @@ function moreMails(body, grown) {
       requestAnimationFrame(() => {
         if (!box.isConnected) return;
         app.pager?.disconnect();
-        app.pager = new IntersectionObserver((e) => e.at(-1).isIntersecting && next(), {
+        app.pager = new IntersectionObserver((entries) => entries.at(-1).isIntersecting && next(), {
           root: body,
           rootMargin: "1500px",
         });
@@ -177,9 +177,9 @@ function moreMails(body, grown) {
     box.replaceChildren(skeleton(3));
     try {
       await page.loadMails(true);
-    } catch (e) {
+    } catch (error) {
       ok = false;
-      toast(srv(e.message), { bad: true });
+      toast(srv(error.message), { bad: true });
     }
     if (!box.isConnected) return;
     body.querySelector(".table").grow(app.mails.items);
@@ -196,80 +196,81 @@ function moreMails(body, grown) {
 function mailTable(label, spam, live, all) {
   const single = parse().kind === "g" && parse().arg === "5" && !app.query;
   // Single shows the same actions as the lists of groups. Each row is one mail.
-  const tools = (m) => {
-    const r = rowOf(m.key);
+  const tools = (mail) => {
+    const row = rowOf(mail.key);
     return [
-      ...(r ? rowTools(r).filter((b) => b.item.icon !== "archive") : []),
-      iconBtn("archive", tr("archive"), () => archive([m.id])),
-      iconBtn("remove", tr("delete"), () => trash([m.id])),
+      ...(row ? rowTools(row).filter((button) => button.item.icon !== "archive") : []),
+      iconBtn("archive", tr("archive"), () => archive([mail.id])),
+      iconBtn("remove", tr("delete"), () => trash([mail.id])),
     ];
   };
-  const mark = (m) =>
-    m.group === GROUP.SUSPICIOUS || m.warn
+  const mark = (mail) =>
+    mail.group === GROUP.SUSPICIOUS || mail.warn
       ? icon("suspicious")
-      : m.group === GROUP.PROTECTED
+      : mail.group === GROUP.PROTECTED
         ? icon("protected")
         : null;
   const props = {
     label,
     long: true,
     rows: app.mails.items,
-    onrow: (m) => page.open(m),
+    onrow: (mail) => page.open(mail),
     onmenu: page.mailMenu,
-    cls: (m, i) => `mail${m.seen ? "" : " new"}${selected.has(m.id) ? " sel" : ""}${i === app.cursor ? " at" : ""}`,
+    cls: (mail, i) =>
+      `mail${mail.seen ? "" : " new"}${selected.has(mail.id) ? " sel" : ""}${i === app.cursor ? " at" : ""}`,
     cols: [
       {
         at: "lead",
         w: "18px",
         text: all,
-        cell: (m) =>
-          tick(selected.has(m.id), tr("select"), (e) => {
-            e.target.checked ? selected.add(m.id) : selected.delete(m.id);
+        cell: (mail) =>
+          tick(selected.has(mail.id), tr("select"), (event) => {
+            event.target.checked ? selected.add(mail.id) : selected.delete(mail.id);
             renderList();
           }),
       },
-      { at: "lead", w: "34px", cell: (m) => avatar(m.name, m.addr) },
+      { at: "lead", w: "34px", cell: (mail) => avatar(mail.name, mail.addr) },
       {
         at: "main",
         w: "minmax(90px, 180px)",
         key: "from",
         text: tr("col-from"),
         up: true,
-        cell: (m) => el("span", { class: "from cut" }, glow(m.name || shown(m)) || tr("no-sender")),
+        cell: (mail) => el("span", { class: "from cut" }, glow(mail.name || shown(mail)) || tr("no-sender")),
       },
       {
         at: "sub",
         key: "subject",
         text: tr("col-subject"),
         up: true,
-        cell: (m) =>
+        cell: (mail) =>
           el(
             "button",
             {
               type: "button",
               class: "subj cut",
-              onclick: (e) => {
-                e.stopPropagation();
-                page.open(m);
+              onclick: (event) => {
+                event.stopPropagation();
+                page.open(mail);
               },
             },
-            glow(m.subject) || tr("no-subject"),
+            glow(mail.subject) || tr("no-subject"),
           ),
       },
       {
         w: "auto",
-        cell: (m) =>
+        cell: (mail) =>
           el(
             "span",
             { class: "end" },
-            m.hit && chip(tr("hit-" + m.hit), "grey"),
-            m.flagged && icon("star", "starred"),
-            mark(m),
-            m.folder && m.group !== GROUP.SPAM && chip(m.folder.split(/[/.]/).pop(), "grey"),
+            mail.hit && chip(tr("hit-" + mail.hit), "grey"),
+            mail.flagged && icon("star", "starred"),
+            mark(mail),
+            mail.folder && mail.group !== GROUP.SPAM && chip(mail.folder.split(/[/.]/).pop(), "grey"),
             !app.account &&
-              (m.group !== GROUP.OTHER || folder()?.role) &&
+              (mail.group !== GROUP.OTHER || folder()?.role) &&
               app.state.accounts.length > 1 &&
-              chip(accName(m.account), "grey"),
+              chip(accName(mail.account), "grey"),
           ),
       },
       {
@@ -278,33 +279,33 @@ function mailTable(label, spam, live, all) {
         right: true,
         key: "date",
         text: tr("col-date"),
-        cell: (m) => [
-          el("span", { class: "when num" }, when(m.date)),
+        cell: (mail) => [
+          el("span", { class: "when num" }, when(mail.date)),
           !single &&
             el(
               "span",
               { class: "acts over" },
               !spam && [
-                starBtn([m], true),
-                m.group !== GROUP.SUSPICIOUS &&
-                  m.group !== GROUP.OTHER &&
-                  iconBtn("archive", tr("archive"), () => archive([m.id])),
-                m.group !== GROUP.OTHER && iconBtn("remove", tr("delete"), () => trash([m.id])),
+                starBtn([mail], true),
+                mail.group !== GROUP.SUSPICIOUS &&
+                  mail.group !== GROUP.OTHER &&
+                  iconBtn("archive", tr("archive"), () => archive([mail.id])),
+                mail.group !== GROUP.OTHER && iconBtn("remove", tr("delete"), () => trash([mail.id])),
               ],
             ),
         ],
       },
       single && {
         at: "acts",
-        w: Math.max(TOOL, ...app.mails.items.slice(0, 50).map((m) => widthOf(tools(m)))) + "px",
-        cell: (m) => el("div", { class: "acts" }, tools(m)),
+        w: Math.max(TOOL, ...app.mails.items.slice(0, 50).map((mail) => widthOf(tools(mail)))) + "px",
+        cell: (mail) => el("div", { class: "acts" }, tools(mail)),
       },
     ].filter(Boolean),
   };
-  const by = sortOf("mail");
-  if (parse().kind === "key" && by.key === "date" && !by.asc && !app.query) {
+  const order = sortOf("mail");
+  if (parse().kind === "key" && order.key === "date" && !order.asc && !app.query) {
     props.above = cameNow;
-    props.done = (m) => m.seen;
+    props.done = (mail) => mail.seen;
   }
   return live ? table(props) : dataTable("mail", props);
 }

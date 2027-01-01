@@ -36,8 +36,8 @@ function accountForm() {
           ["tls", "TLS"],
           ["starttls", "STARTTLS"],
         ],
-        (v) => {
-          form[port].value = v === "tls" ? tls : start;
+        (value) => {
+          form[port].value = value === "tls" ? tls : start;
         },
       ),
       field(tr("port"), port, { value: tls, type: "number", min: 1, max: 65535 }),
@@ -50,25 +50,25 @@ function accountForm() {
     const address = form.fromAddr.value.trim();
     if (!address.includes("@") || address === asked) return;
     asked = address;
-    for (const k of ["host", "smtpHost"]) form[k].value = "";
+    for (const key of ["host", "smtpHost"]) form[key].value = "";
     form.username.value = address;
     if (closed(address)) return hint.replaceChildren(closed(address));
     hint.replaceChildren(tr("looking"));
     try {
-      const c = await api("discover?" + new URLSearchParams({ address }));
+      const config = await api("discover?" + new URLSearchParams({ address }));
       if (asked !== address) return;
-      for (const k of ["username", "host", "port", "smtpHost", "smtpPort"]) form[k].value = c[k];
-      form.security.pick(c.security);
-      form.smtpSecurity.pick(c.smtpSecurity);
-      servers.open = c.source === "guess";
+      for (const key of ["username", "host", "port", "smtpHost", "smtpPort"]) form[key].value = config[key];
+      form.security.pick(config.security);
+      form.smtpSecurity.pick(config.smtpSecurity);
+      servers.open = config.source === "guess";
       hint.replaceChildren(
-        ...(/(outlook|office365|hotmail)\./.test(c.host)
+        ...(/(outlook|office365|hotmail)\./.test(config.host)
           ? [tr("no-microsoft")]
-          : [tr("from-" + c.source) + " ", ...help(c.host, c.noPassword)]),
+          : [tr("from-" + config.source) + " ", ...help(config.host, config.noPassword)]),
       );
-    } catch (e) {
+    } catch (error) {
       if (asked === address) {
-        hint.replaceChildren(srv(e.message) + ".");
+        hint.replaceChildren(srv(error.message) + ".");
         servers.open = true;
       }
     }
@@ -82,26 +82,30 @@ function accountForm() {
     "form",
     {
       class: "sheet",
-      onsubmit: async (e) => {
-        e.preventDefault();
-        const d = Object.fromEntries(new FormData(form));
-        const b = form.querySelector(".btn");
-        b.disabled = true;
-        b.textContent = tr("checking");
+      onsubmit: async (event) => {
+        event.preventDefault();
+        const values = Object.fromEntries(new FormData(form));
+        const button = form.querySelector(".btn");
+        button.disabled = true;
+        button.textContent = tr("checking");
         try {
-          const r = await api("account/add", { ...d, port: Number(d.port), smtpPort: Number(d.smtpPort) });
+          const row = await api("account/add", {
+            ...values,
+            port: Number(values.port),
+            smtpPort: Number(values.smtpPort),
+          });
           app.addForm = null;
           await page.refresh();
           location.hash = encodeURIComponent(home());
           toast(tr("account-added"));
           await page.scan("again");
-          if (r.note) toast(srv(r.note), { bad: true });
-        } catch (x) {
-          toast(srv(x.message), { bad: true });
-          b.disabled = false;
-          if (/^login failed/i.test(x.message))
-            hint.replaceChildren(note("suspicious", el("span", {}, help(d.host)), "warn"));
-          b.textContent = tr("add-account");
+          if (row.note) toast(srv(row.note), { bad: true });
+        } catch (error) {
+          toast(srv(error.message), { bad: true });
+          button.disabled = false;
+          if (/^login failed/i.test(error.message))
+            hint.replaceChildren(note("suspicious", el("span", {}, help(values.host)), "warn"));
+          button.textContent = tr("add-account");
         }
       },
     },
@@ -146,16 +150,16 @@ function accountForm() {
   // A field that needs an answer must be in sight.
   form.addEventListener(
     "invalid",
-    (e) => {
-      if (servers.contains(e.target)) servers.open = true;
+    (event) => {
+      if (servers.contains(event.target)) servers.open = true;
     },
     true,
   );
   return form;
 }
 export function renderAccount() {
-  const m = app.maker;
-  const a = app.state.accounts.find((x) => x.id === m.box);
+  const mail = app.maker;
+  const account = app.state.accounts.find((one) => one.id === mail.box);
   const shut = () => {
     app.maker = null;
     page.renderRead();
@@ -164,12 +168,12 @@ export function renderAccount() {
   const head = el(
     "div",
     { class: "bar" },
-    el("h1", { class: "cut" }, tr(m.box ? "account" : "add-account")),
+    el("h1", { class: "cut" }, tr(mail.box ? "account" : "add-account")),
     el("span", { class: "grow" }),
     iconBtn("close", tr("close"), shut),
   );
-  if (!m.box) return $("#read").replaceChildren(head, scroll(newAccount()));
-  if (!a) return shut();
+  if (!mail.box) return $("#read").replaceChildren(head, scroll(newAccount()));
+  if (!account) return shut();
   const top = $("#read .scroll")?.scrollTop ?? 0;
   const save = async (path, body) => {
     let ok = false;
@@ -177,37 +181,39 @@ export function renderAccount() {
       ok = true;
       return tr("saved");
     });
-    if (app.maker === m && (ok || path === "account/name")) renderAccount();
+    if (app.maker === mail && (ok || path === "account/name")) renderAccount();
   };
   const name = el("input", {
     class: "field",
-    value: a.name,
+    value: account.name,
     maxlength: 30,
     "aria-label": tr("name"),
     autocomplete: "off",
-    onkeydown: (e) => {
-      if (e.key === "Enter") e.target.blur();
+    onkeydown: (event) => {
+      if (event.key === "Enter") event.target.blur();
     },
-    onchange: (e) => {
-      const v = e.target.value.trim();
-      v && v !== a.name ? save("account/name", { ID: a.id, Name: v }) : (e.target.value = a.name);
+    onchange: (event) => {
+      const typed = event.target.value.trim();
+      typed && typed !== account.name
+        ? save("account/name", { ID: account.id, Name: typed })
+        : (event.target.value = account.name);
     },
   });
-  const fact = (k, v) => [el("dt", {}, tr(k)), el("dd", {}, v)];
-  const safe = (x) => ({ tls: "TLS", starttls: "STARTTLS" })[x] ?? x;
+  const fact = (key, value) => [el("dt", {}, tr(key)), el("dd", {}, value)];
+  const safe = (security) => ({ tls: "TLS", starttls: "STARTTLS" })[security] ?? security;
   const remove = async () => {
     const last = app.state.accounts.length === 1;
     if (
       await ask(
         tr("account-remove"),
-        [el("div", {}, tr(last ? "account-remove-last-ask" : "account-remove-ask", { name: a.name }))],
+        [el("div", {}, tr(last ? "account-remove-last-ask" : "account-remove-ask", { name: account.name }))],
         tr("account-remove"),
         () => true,
         true,
       )
     ) {
       shut();
-      run("account/remove", { ID: a.id }, () => tr("removed"));
+      run("account/remove", { ID: account.id }, () => tr("removed"));
     }
   };
   $("#read").replaceChildren(
@@ -221,39 +227,39 @@ export function renderAccount() {
         el(
           "div",
           { class: "face" },
-          avatar(a.name, a.name),
+          avatar(account.name, account.name),
           el(
             "div",
             { class: "cut" },
-            el("h2", { class: "cut" }, a.name),
-            el("div", { class: "cut dim" }, a.username),
-            !a.lastError && health(a),
+            el("h2", { class: "cut" }, account.name),
+            el("div", { class: "cut dim" }, account.username),
+            !account.lastError && health(account),
           ),
           el(
             "div",
             { class: "count2" },
-            el("b", { class: "num" }, num(mailCount(a.id))),
-            el("span", { class: "dim" }, tr("account-unread", { n: mailCount(a.id, "unread") })),
+            el("b", { class: "num" }, num(mailCount(account.id))),
+            el("span", { class: "dim" }, tr("account-unread", { n: mailCount(account.id, "unread") })),
           ),
         ),
-        a.lastError && el("div", { class: "alarm" }, icon("suspicious"), el("div", {}, srv(a.lastError))),
+        account.lastError && el("div", { class: "alarm" }, icon("suspicious"), el("div", {}, srv(account.lastError))),
         section(
           tr("general"),
           option(tr("name"), name, tr("name-about")),
-          option(tr("type"), el("span", { class: "dim" }, tr(a.kind === "work" ? "work" : "private"))),
+          option(tr("type"), el("span", { class: "dim" }, tr(account.kind === "work" ? "work" : "private"))),
         ),
-        section(tr("sending"), sendForm(a, save)),
-        section(tr("signature"), signForm(a)),
+        section(tr("sending"), sendForm(account, save)),
+        section(tr("signature"), signForm(account)),
         section(tr("folders"), el("div", { id: "boxes" })),
         section(
           tr("incoming"),
           el(
             "dl",
             { class: "facts2" },
-            fact("server", a.host),
-            fact("port", String(a.port)),
-            fact("security", safe(a.security)),
-            fact("user", a.username),
+            fact("server", account.host),
+            fact("port", String(account.port)),
+            fact("security", safe(account.security)),
+            fact("user", account.username),
           ),
         ),
         section(
@@ -267,6 +273,6 @@ export function renderAccount() {
       ),
     ),
   );
-  renderFolders(m);
+  renderFolders(mail);
   $("#read .scroll").scrollTop = top;
 }

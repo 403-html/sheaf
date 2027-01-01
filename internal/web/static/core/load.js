@@ -28,8 +28,8 @@ function pour(more) {
     app.mails.items.length < app.mails.total
   )
     return;
-  const have = new Set(app.mails.items.map((m) => m.id));
-  const extra = app.inside.items.filter((m) => !have.has(m.id) && !gone(m));
+  const have = new Set(app.mails.items.map((mail) => mail.id));
+  const extra = app.inside.items.filter((mail) => !have.has(mail.id) && !gone(mail));
   app.mails = {
     ...app.mails,
     poured: true,
@@ -37,23 +37,23 @@ function pour(more) {
     items: app.mails.near && !more ? [...extra, ...app.mails.items] : [...app.mails.items, ...extra],
     keys: { ...app.mails.keys },
   };
-  for (const m of extra) app.mails.keys[m.key] ??= (app.mails.near ? 0 : 1e6) + app.mails.items.indexOf(m);
+  for (const mail of extra) app.mails.keys[mail.key] ??= (app.mails.near ? 0 : 1e6) + app.mails.items.indexOf(mail);
 }
-async function look4text(f) {
-  const at = insideAt();
-  if (app.inside.at === at || app.query.length < 3 || parse().arg === String(GROUP.SPAM)) return;
+async function look4text(query) {
+  const key = insideAt();
+  if (app.inside.at === key || app.query.length < 3 || parse().arg === String(GROUP.SPAM)) return;
   app.inside.stop?.abort();
   const stop = new AbortController();
-  const mine = (app.inside = { at, stop, wait: true });
+  const mine = (app.inside = { at: key, stop, wait: true });
   try {
-    const p = await api("inside?" + f, undefined, stop.signal);
-    mine.items = p.items;
-    if (p.errors) toast(p.errors.map(srv).join("\n"), { bad: true });
-  } catch (e) {
-    if (!stop.signal.aborted) toast(srv(e.message), { bad: true });
+    const found = await api("inside?" + query, undefined, stop.signal);
+    mine.items = found.items;
+    if (found.errors) toast(found.errors.map(srv).join("\n"), { bad: true });
+  } catch (error) {
+    if (!stop.signal.aborted) toast(srv(error.message), { bad: true });
   }
   mine.wait = false;
-  if (app.inside !== mine || insideAt() !== at || !showsMails()) return;
+  if (app.inside !== mine || insideAt() !== key || !showsMails()) return;
   marked(mine.items ?? []);
   pour();
   page.renderList();
@@ -65,68 +65,75 @@ async function fetchMails(more) {
     return;
   }
   const id = ++app.request;
-  const f = filter();
+  const query = filter();
   const box = folder();
   if (box?.local) {
-    f.set("account", box.account);
-    f.set("folder", box.name);
+    query.set("account", box.account);
+    query.set("folder", box.name);
   }
   if (box && !box.local) {
     // Other folders come straight from the server.
     if (!more && app.mails.items.length > REMOTE) return;
     if (box.role) {
       const from = {};
-      if (more) for (const m of app.mails.items) from[m.account] = (from[m.account] ?? 0) + 1;
-      const p = await api("place", { Role: box.role, Query: app.query, Account: app.account, From: from });
+      if (more) for (const mail of app.mails.items) from[mail.account] = (from[mail.account] ?? 0) + 1;
+      const answer = await api("place", { Role: box.role, Query: app.query, Account: app.account, From: from });
       if (id !== app.request) return;
-      if (p.errors) toast(p.errors.map(srv).join("\n"), { bad: true });
+      if (answer.errors) toast(answer.errors.map(srv).join("\n"), { bad: true });
       app.mails = drop(
         more
-          ? { total: p.items.length ? p.total : app.mails.items.length, items: [...app.mails.items, ...p.items] }
-          : p,
+          ? {
+              total: answer.items.length ? answer.total : app.mails.items.length,
+              items: [...app.mails.items, ...answer.items],
+            }
+          : answer,
       );
       return;
     }
-    const q = new URLSearchParams({
+    const params = new URLSearchParams({
       account: box.account,
       name: box.name,
       q: app.query,
       offset: more ? app.mails.items.length : 0,
     });
-    const p = await api("folder?" + q);
-    if (id === app.request) app.mails = drop(more ? { total: p.total, items: [...app.mails.items, ...p.items] } : p);
+    const listing = await api("folder?" + params);
+    if (id === app.request)
+      app.mails = drop(more ? { total: listing.total, items: [...app.mails.items, ...listing.items] } : listing);
     return;
   }
   const skipped = app.mails.skip ?? 0; // mails in the queue are still on the server
-  f.set("offset", more ? app.mails.items.length + skipped : 0);
-  const by = orderOfList("mail");
-  f.set("sort", by.key);
-  if (app.query) f.set("near", "");
-  if (by.asc) f.set("asc", "");
-  f.set("limit", more ? PAGE : Math.max(PAGE, app.mails.items.length + skipped));
-  const p = await api("mails?" + f);
+  query.set("offset", more ? app.mails.items.length + skipped : 0);
+  const order = orderOfList("mail");
+  query.set("sort", order.key);
+  if (app.query) query.set("near", "");
+  if (order.asc) query.set("asc", "");
+  query.set("limit", more ? PAGE : Math.max(PAGE, app.mails.items.length + skipped));
+  const found = await api("mails?" + query);
   if (id !== app.request) return;
   // New mail moves the pages, so a mail can come twice.
-  const have = new Set(app.mails.items.map((m) => m.id));
-  const extra = p.items.filter((m) => !have.has(m.id));
+  const have = new Set(app.mails.items.map((mail) => mail.id));
+  const extra = found.items.filter((mail) => !have.has(mail.id));
   app.mails = drop(
     !more
-      ? p
+      ? found
       : {
-          keys: p.keys,
-          near: p.near,
-          lit: p.lit,
-          total: extra.length ? p.total - skipped : app.mails.items.length,
+          keys: found.keys,
+          near: found.near,
+          lit: found.lit,
+          total: extra.length ? found.total - skipped : app.mails.items.length,
           items: [...app.mails.items, ...extra],
           skip: skipped,
         },
   );
   pour(more);
-  if (app.query && !more) look4text(f);
+  if (app.query && !more) look4text(query);
 }
 // The first scan of an account can take minutes. "Empty" would be wrong then.
 export const firstScan = () =>
-  app.scanning && app.state.accounts.some((a) => !a.lastScan && !a.lastError && (!app.account || a.id === app.account));
+  app.scanning &&
+  app.state.accounts.some(
+    (account) => !account.lastScan && !account.lastError && (!app.account || account.id === app.account),
+  );
 export async function refresh() {
   const first = !app.state;
   await page.loadState();
@@ -134,13 +141,13 @@ export async function refresh() {
     applyLook();
     await page.applyLang();
   }
-  if (!app.state.accounts.some((a) => a.id === app.account)) app.account = 0;
+  if (!app.state.accounts.some((account) => account.id === app.account)) app.account = 0;
   await loadMails();
-  const here = new Set(app.mails.items.map((m) => m.id));
+  const here = new Set(app.mails.items.map((mail) => mail.id));
   for (const id of selected) if (!here.has(id)) selected.delete(id);
   page.render();
 }
-export async function go() {
+export async function showPage() {
   selected.clear();
   chosen.clear();
   app.cursor = -1;
@@ -149,31 +156,31 @@ export async function go() {
   if (!app.compose?.alone) page.close();
   app.mails = { items: [], total: 0, wait: showsMails() };
   // The page shows an account at once if there is space for it.
-  const at = parse();
+  const target = parse();
   if (
-    at.kind === "settings" &&
-    !["layout", "language"].includes(at.arg) &&
+    target.kind === "settings" &&
+    !["layout", "language"].includes(target.arg) &&
     wide() &&
     app.state.accounts.length &&
     !app.compose
   )
     page.openAccount(app.account || app.state.accounts[0].id, true);
   // Local data is fast. A skeleton for a few milliseconds would only flicker.
-  const f = folder();
-  const slow = setTimeout(page.render, f && !f.local ? 0 : 120);
+  const box = folder();
+  const slow = setTimeout(page.render, box && !box.local ? 0 : 120);
   try {
     await loadMails();
-  } catch (e) {
-    toast(srv(e.message), { bad: true });
+  } catch (error) {
+    toast(srv(error.message), { bad: true });
   }
   clearTimeout(slow);
   page.render();
   $("#list .scroll")?.scrollTo(0, 0);
   if (app.backAt) toPlace(app.backAt);
 }
-function toPlace({ key, at }) {
-  const t = $("#list .table");
-  const i = t?.find?.((r) => r.key === key) ?? -1;
-  t?.goto?.(at);
-  if (i >= 0) t.show(i);
+function toPlace({ key, at: position }) {
+  const grid = $("#list .table");
+  const i = grid?.find?.((row) => row.key === key) ?? -1;
+  grid?.goto?.(position);
+  if (i >= 0) grid.show(i);
 }

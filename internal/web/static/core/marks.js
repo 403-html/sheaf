@@ -9,28 +9,28 @@ import { app, page } from "./state.js";
 
 // New stars are off at the start: a star is a decision for later. Removing always works.
 const unstarred = new Set(); // these can get their star back, because a click can be a mistake
-export const nextStar = (ms) =>
-  ms.every((m) => m.flagged)
+export const nextStar = (mails) =>
+  mails.every((mail) => mail.flagged)
     ? false
-    : look().stars || ms.every((m) => m.flagged || unstarred.has(m.id))
+    : look().stars || mails.every((mail) => mail.flagged || unstarred.has(mail.id))
       ? true
-      : ms.some((m) => m.flagged)
+      : mails.some((mail) => mail.flagged)
         ? false
         : null;
-export const starBtn = (ms, lit) => {
-  const on = ms.length ? nextStar(ms) : null;
+export const starBtn = (mails, lit) => {
+  const next = mails.length ? nextStar(mails) : null;
   return (
-    on !== null &&
+    next !== null &&
     iconBtn(
       "star",
-      tr(on ? "star" : "star-off"),
+      tr(next ? "star" : "star-off"),
       () =>
         flag(
-          ms.map((m) => m.id),
+          mails.map((mail) => mail.id),
           false,
-          on,
+          next,
         ),
-      lit && !on ? "on" : "",
+      lit && !next ? "on" : "",
     )
   );
 };
@@ -40,31 +40,33 @@ let markRound = null;
 export function flagsOf(map) {
   const out = [];
   for (const Seen of [true, false])
-    for (const On of [true, false]) {
-      const IDs = [...map].filter(([, m]) => m[Seen ? "seen" : "flagged"] === On).map(([id]) => id);
-      if (IDs.length) out.push({ IDs, Seen, On });
+    for (const value of [true, false]) {
+      const IDs = [...map].filter(([, mail]) => mail[Seen ? "seen" : "flagged"] === value).map(([id]) => id);
+      if (IDs.length) out.push({ IDs, Seen, On: value });
     }
   return out;
 }
 export const marked = (items) => {
-  for (const m of items)
+  for (const mail of items)
     for (const map of [marking, app.marks])
-      for (const k of ["seen", "flagged"]) if (map.get(m.id)?.[k] !== undefined) m[k] = map.get(m.id)[k];
+      for (const what of ["seen", "flagged"])
+        if (map.get(mail.id)?.[what] !== undefined) mail[what] = map.get(mail.id)[what];
 };
 // The numbers of the row follow at once. "was" is what the server still counts.
-function tally(m, k, was, now) {
-  const r = rowOf(m.key);
-  const box = r?.[k === "seen" ? "unread" : "starred"];
-  const by = (k === "seen" ? -1 : 1) * (Number(!!now) - Number(!!was));
-  if (box && by) {
-    box[m.account] = (box[m.account] ?? 0) + by;
-    if (box[m.account] <= 0) delete box[m.account];
+function tally(mail, what, was, now) {
+  const row = rowOf(mail.key);
+  const box = row?.[what === "seen" ? "unread" : "starred"];
+  const change = (what === "seen" ? -1 : 1) * (Number(!!now) - Number(!!was));
+  if (box && change) {
+    box[mail.account] = (box[mail.account] ?? 0) + change;
+    if (box[mail.account] <= 0) delete box[mail.account];
   }
 }
 export const tallyAll = () => {
   for (const map of [marking, app.marks])
-    for (const x of map.values())
-      for (const k of ["seen", "flagged"]) if (x[k] !== undefined && x.m) tally(x.m, k, x.was[k], x[k]);
+    for (const mark of map.values())
+      for (const what of ["seen", "flagged"])
+        if (mark[what] !== undefined && mark.m) tally(mark.m, what, mark.was[what], mark[what]);
 };
 export async function sendMarks() {
   clearTimeout(markTimer);
@@ -75,9 +77,9 @@ export async function sendMarks() {
     app.marks = new Map();
     let err;
     try {
-      for (const q of flagsOf(marking)) await api("flag", q);
-    } catch (e) {
-      err = e;
+      for (const change of flagsOf(marking)) await api("flag", change);
+    } catch (error) {
+      err = error;
     }
     marking = new Map();
     try {
@@ -87,8 +89,8 @@ export async function sendMarks() {
         page.renderSide();
         if (parse().kind === "g" && !showsMails()) page.renderList();
       }
-    } catch (e) {
-      err ??= e;
+    } catch (error) {
+      err ??= error;
     }
     if (err) toast(srv(err.message), { bad: true });
   })().finally(() => {
@@ -96,32 +98,32 @@ export async function sendMarks() {
   });
   return markRound;
 }
-export function flag(ids, seen, on) {
-  if (!seen && !on) for (const id of ids) unstarred.add(id);
+export function flag(ids, seen, star) {
+  if (!seen && !star) for (const id of ids) unstarred.add(id);
   const set = new Set(ids);
   const known = new Map(); // the mails on the page, as they were
-  const apply = (v) => {
+  const apply = (value) => {
     const counted = new Set();
-    const k = seen ? "seen" : "flagged";
-    for (const m of [...app.mails.items, app.current].filter(Boolean))
-      if (set.has(m.id)) {
-        if (seen && !!m.seen !== v && cameNow(m) && !counted.has(m.id)) {
-          counted.add(m.id);
-          arrived.set(m.key, Math.max(0, (arrived.get(m.key) ?? 0) + (v ? -1 : 1)));
+    const what = seen ? "seen" : "flagged";
+    for (const mail of [...app.mails.items, app.current].filter(Boolean))
+      if (set.has(mail.id)) {
+        if (seen && !!mail.seen !== value && cameNow(mail) && !counted.has(mail.id)) {
+          counted.add(mail.id);
+          arrived.set(mail.key, Math.max(0, (arrived.get(mail.key) ?? 0) + (value ? -1 : 1)));
         }
-        if (!known.has(m.id)) {
-          known.set(m.id, { seen: !!m.seen, flagged: !!m.flagged, m });
-          tally(m, k, m[k], v);
+        if (!known.has(mail.id)) {
+          known.set(mail.id, { seen: !!mail.seen, flagged: !!mail.flagged, m: mail });
+          tally(mail, what, mail[what], value);
         }
-        m[k] = v;
+        mail[what] = value;
       }
     page.render();
   };
-  apply(on);
+  apply(star);
   for (const id of ids) {
     const old = app.marks.get(id);
-    const { m, ...was } = known.get(id) ?? {};
-    app.marks.set(id, { m, was, ...old, [seen ? "seen" : "flagged"]: on });
+    const { m: mail, ...was } = known.get(id) ?? {};
+    app.marks.set(id, { m: mail, was, ...old, [seen ? "seen" : "flagged"]: star });
   }
   clearTimeout(markTimer);
   markTimer = setTimeout(sendMarks, 400);

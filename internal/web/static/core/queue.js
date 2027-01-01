@@ -19,53 +19,54 @@ let firstAt = 0;
 let carry = [];
 export const waiting = () => [...sending, ...app.queue];
 export const queuing = () => working || app.queue.length > 0;
-export const gone = (m) =>
-  waiting().some((q) =>
-    q.move
-      ? q.move === m.key && parse().kind === "g"
-      : q.ids
-        ? q.ids.has(m.id)
-        : q.row && q.row === m.key && (!q.account || q.account === m.account),
+export const gone = (mail) =>
+  waiting().some((step) =>
+    step.move
+      ? step.move === mail.key && parse().kind === "g"
+      : step.ids
+        ? step.ids.has(mail.id)
+        : step.row && step.row === mail.key && (!step.account || step.account === mail.account),
   );
 // Mails in the queue leave the page at once, also from the numbers.
-export function drop(p) {
-  marked(p.items);
-  const items = waiting().length ? p.items.filter((m) => !gone(m)) : p.items;
-  const n = p.items.length - items.length;
-  return { ...p, items, total: p.total - n, skip: (p.skip ?? 0) + n };
+export function drop(found) {
+  marked(found.items);
+  const items = waiting().length ? found.items.filter((mail) => !gone(mail)) : found.items;
+  const hidden = found.items.length - items.length;
+  return { ...found, items, total: found.total - hidden, skip: (found.skip ?? 0) + hidden };
 }
 function conceal(items) {
-  const less = (r, id, n) => {
-    for (const k of ["counts", "unread", "starred"]) if (r[k][id] && (r[k][id] -= n[k]) <= 0) delete r[k][id];
+  const less = (row, id, minus) => {
+    for (const what of ["counts", "unread", "starred"])
+      if (row[what][id] && (row[what][id] -= minus[what]) <= 0) delete row[what][id];
   };
-  for (const q of items) {
-    if (q.move) {
-      const r = rowOf(q.move);
-      r && regrouped(r, q.to);
-    } else if (q.ids)
-      for (const m of q.mails) {
-        const r = rowOf(m.key);
-        r && less(r, m.account, { counts: 1, unread: m.seen ? 0 : 1, starred: m.flagged ? 1 : 0 });
+  for (const step of items) {
+    if (step.move) {
+      const row = rowOf(step.move);
+      row && regrouped(row, step.to);
+    } else if (step.ids)
+      for (const mail of step.mails) {
+        const row = rowOf(mail.key);
+        row && less(row, mail.account, { counts: 1, unread: mail.seen ? 0 : 1, starred: mail.flagged ? 1 : 0 });
       }
     else
-      for (const r of app.state.rows)
-        if (r.key === q.row)
-          for (const id of Object.keys(r.counts))
-            if (!q.account || Number(id) === q.account)
-              less(r, id, { counts: Infinity, unread: Infinity, starred: Infinity });
+      for (const row of app.state.rows)
+        if (row.key === step.row)
+          for (const id of Object.keys(row.counts))
+            if (!step.account || Number(id) === step.account)
+              less(row, id, { counts: Infinity, unread: Infinity, starred: Infinity });
   }
 }
 // A row that waits for its new group shows there at once. For "Patterns", the server decides later if it is Mixed or Single.
-function regrouped(r, to) {
-  r.group =
+function regrouped(row, to) {
+  row.group =
     {
       People: GROUP.PEOPLE,
       Suspicious: GROUP.SUSPICIOUS,
-      Patterns: r.pattern ? GROUP.PATTERNS : sum(r.counts) > 1 ? GROUP.MIXED : GROUP.SINGLE,
+      Patterns: row.pattern ? GROUP.PATTERNS : sum(row.counts) > 1 ? GROUP.MIXED : GROUP.SINGLE,
     }[to] ?? GROUP.PROTECTED;
-  r.reasons = r.group === GROUP.PROTECTED ? [to] : [];
-  r.because = [];
-  r.moving = true;
+  row.reasons = row.group === GROUP.PROTECTED ? [to] : [];
+  row.because = [];
+  row.moving = true;
 }
 export async function loadState() {
   app.state = await api("state");
@@ -77,22 +78,23 @@ export async function loadState() {
 export const enqueue = (step, what) => enqueueAll([[step, what]]);
 export function enqueueAll(list) {
   if (!list.length) return;
-  const qs = list.map(([step, { mails: ms, row, done, n, move, to, rule }]) =>
+  const steps = list.map(([step, { mails: mails, row, done, n: count, move, to, rule }]) =>
     move || rule
-      ? { step, done, move, to, rule, n: n ?? 1 }
-      : ms
-        ? { step, done, mails: ms, ids: new Set(ms.map((m) => m.id)), n: ms.length }
-        : { step, done, row: row?.key, account: step.account, n: n ?? step.seen },
+      ? { step, done, move, to, rule, n: count ?? 1 }
+      : mails
+        ? { step, done, mails: mails, ids: new Set(mails.map((mail) => mail.id)), n: mails.length }
+        : { step, done, row: row?.key, account: step.account, n: count ?? step.seen },
   );
   if (!app.queue.length) firstAt = Date.now();
-  if (app.inside.items) app.inside.items = app.inside.items.filter((m) => !qs.some((q) => q.ids?.has(m.id)));
-  app.queue.push(...qs);
-  conceal(qs);
+  if (app.inside.items)
+    app.inside.items = app.inside.items.filter((mail) => !steps.some((step) => step.ids?.has(mail.id)));
+  app.queue.push(...steps);
+  conceal(steps);
   app.mails = drop(app.mails);
   if (app.current && gone(app.current)) page.close();
-  for (const id of selected) if (qs.some((q) => q.ids?.has(id))) selected.delete(id);
+  for (const id of selected) if (steps.some((step) => step.ids?.has(id))) selected.delete(id);
   app.cursor = app.current
-    ? app.mails.items.findIndex((m) => m.id === app.current.id)
+    ? app.mails.items.findIndex((mail) => mail.id === app.current.id)
     : Math.min(app.cursor, app.mails.items.length - 1);
   clearTimeout(timer);
   timer = setTimeout(flush, Math.max(0, Math.min(GAP, firstAt + LONGEST - Date.now())));
@@ -101,9 +103,9 @@ export function enqueueAll(list) {
 }
 // Removed rules are no mails, so they have their own number.
 const waits = () => {
-  const mail = app.queue.filter((q) => !q.rule);
+  const mail = app.queue.filter((step) => !step.rule);
   return mail.length
-    ? tr("queue-wait", { n: mail.reduce((t, q) => t + q.n, 0) })
+    ? tr("queue-wait", { n: mail.reduce((total, step) => total + step.n, 0) })
     : tr("queue-rules", { n: app.queue.length });
 };
 const announce = () =>
@@ -115,8 +117,8 @@ const announce = () =>
       app.queue = [];
       try {
         await page.refresh();
-      } catch (e) {
-        return toast(srv(e.message), { bad: true });
+      } catch (error) {
+        return toast(srv(error.message), { bad: true });
       }
       toast(tr("queue-off"));
     },
@@ -132,12 +134,12 @@ export function wait(btn) {
   }
   return btn;
 }
-function setWorking(on) {
-  working = on;
-  app.busy += on ? 1 : -1;
-  for (const b of document.querySelectorAll(on ? "[data-wait]:not(:disabled)" : "[data-held]")) {
-    b.disabled = on;
-    on ? (b.dataset.held = "") : delete b.dataset.held;
+function setWorking(isOn) {
+  working = isOn;
+  app.busy += isOn ? 1 : -1;
+  for (const button of document.querySelectorAll(isOn ? "[data-wait]:not(:disabled)" : "[data-held]")) {
+    button.disabled = isOn;
+    isOn ? (button.dataset.held = "") : delete button.dataset.held;
   }
   page.renderTop();
 }
@@ -160,7 +162,10 @@ export function stepsOf(list) {
   const out = [];
   for (const { step } of list) {
     const same =
-      step.ids && out.find((s) => s.ids && s.do === step.do && s.account === step.account && s.folder === step.folder);
+      step.ids &&
+      out.find(
+        (other) => other.ids && other.do === step.do && other.account === step.account && other.folder === step.folder,
+      );
     same ? same.ids.push(...step.ids) : out.push(step.ids ? { ...step, ids: [...step.ids] } : step);
   }
   return out;
@@ -171,30 +176,34 @@ async function sendQueue() {
   app.queue = [];
   const list = sending;
   const last = app.state.batches[0]?.id ?? 0;
-  const at = parse();
-  const was = at.kind === "key" ? rowOf(at.arg) : null;
-  app.doing = tr("queue-busy", { n: list.reduce((t, q) => t + q.n, 0) });
+  const target = parse();
+  const was = target.kind === "key" ? rowOf(target.arg) : null;
+  app.doing = tr("queue-busy", { n: list.reduce((steps, step) => steps + step.n, 0) });
   setWorking(true);
   toast("");
-  const rs = [];
+  const results = [];
   let err;
   await sendMarks();
   try {
     for (let all = stepsOf(list); all.length; all = all.slice(MOST))
-      rs.push(...(await api("batch", { steps: all.slice(0, MOST) })));
-  } catch (e) {
-    err = e;
+      results.push(...(await api("batch", { steps: all.slice(0, MOST) })));
+  } catch (error) {
+    err = error;
   }
   sending = [];
   try {
     await page.refresh();
-    if (was?.moving) await follow(was, at.arg);
-  } catch (e) {
-    err ??= e;
+    if (was?.moving) await follow(was, target.arg);
+  } catch (error) {
+    err ??= error;
   }
   setWorking(false);
-  const bad = err ? srv(err.message) : [...new Set(rs.flatMap((r) => r.errors).map(srv))].join(" ");
-  carry.push({ list, rs, made: app.state.batches.filter((b) => b.id > last && !b.automatic).map((b) => b.id) });
+  const bad = err ? srv(err.message) : [...new Set(results.flatMap((result) => result.errors).map(srv))].join(" ");
+  carry.push({
+    list,
+    rs: results,
+    made: app.state.batches.filter((batch) => batch.id > last && !batch.automatic).map((batch) => batch.id),
+  });
   if (bad) {
     carry = [];
     return toast(bad, { bad: true });
@@ -202,20 +211,23 @@ async function sendQueue() {
   if (app.queue.length) return announce(); // the next result also tells about this one
   const all = carry;
   carry = [];
-  const made = all.flatMap((c) => c.made);
-  const clicks = all.flatMap((c) => c.list);
-  const r = {};
-  for (const x of all.flatMap((c) => c.rs)) for (const k in x) if (typeof x[k] === "number") r[k] = (r[k] ?? 0) + x[k];
-  const parts = ["archived", "deleted", "spam"].filter((k) => r[k]).map((k) => tr("done-" + k, { n: r[k] }));
-  const regroups = clicks.filter((q) => q.move).length;
-  const rules = clicks.filter((q) => q.rule).length;
+  const made = all.flatMap((part) => part.made);
+  const clicks = all.flatMap((part) => part.list);
+  const total = {};
+  for (const result of all.flatMap((part) => part.rs))
+    for (const what in result) if (typeof result[what] === "number") total[what] = (total[what] ?? 0) + result[what];
+  const parts = ["archived", "deleted", "spam"]
+    .filter((what) => total[what])
+    .map((what) => tr("done-" + what, { n: total[what] }));
+  const regroups = clicks.filter((click) => click.move).length;
+  const rules = clicks.filter((click) => click.rule).length;
   if (regroups) parts.push(tr("done-grouped", { n: regroups }));
   if (rules) parts.push(tr("done-rules", { n: rules }));
-  if (r.restored) parts.push(tr("done-inbox", { n: r.restored }));
-  if (r.held) parts.push(tr("done-held", { n: r.held }));
-  if (r.locked) parts.push(stays(r));
-  if (r.skipped > 0 && parts.length) parts.push(tr("done-kept", { n: r.skipped }));
-  toast(clicks.length === 1 ? clicks[0].done(r) : parts.join(", ") || tr(r.skipped ? "none-filed" : "saved"), {
+  if (total.restored) parts.push(tr("done-inbox", { n: total.restored }));
+  if (total.held) parts.push(tr("done-held", { n: total.held }));
+  if (total.locked) parts.push(stays(total));
+  if (total.skipped > 0 && parts.length) parts.push(tr("done-kept", { n: total.skipped }));
+  toast(clicks.length === 1 ? clicks[0].done(total) : parts.join(", ") || tr(total.skipped ? "none-filed" : "saved"), {
     undo: made.length ? () => page.undo(made) : null,
   });
 }
@@ -224,7 +236,7 @@ async function follow(was, key) {
   const now =
     !rowOf(key) &&
     parse().arg === key &&
-    app.state.rows.find((r) => r.sender === was.sender && r.pattern === was.pattern && r.group !== GROUP.SPAM);
+    app.state.rows.find((row) => row.sender === was.sender && row.pattern === was.pattern && row.group !== GROUP.SPAM);
   if (!now) return;
   history.replaceState(null, "", "#" + encodeURIComponent("key/" + now.key));
   await page.loadMails();
@@ -236,8 +248,8 @@ export async function catchUp() {
   setWorking(true);
   round = (async () => {
     try {
-      for (let n; (n = await api("queued")); await new Promise((r) => setTimeout(r, 800)))
-        tell(tr("queue-late", { n }));
+      for (let left; (left = await api("queued")); await new Promise((resolve) => setTimeout(resolve, 800)))
+        tell(tr("queue-late", { n: left }));
       await page.refresh();
     } catch {}
     setWorking(false);
@@ -247,4 +259,4 @@ export async function catchUp() {
   });
 }
 // Mail with the lock stays, and the message tells how many.
-export const stays = (r) => (r.locked ? tr("done-locked", { n: r.locked }) : "");
+export const stays = (result) => (result.locked ? tr("done-locked", { n: result.locked }) : "");

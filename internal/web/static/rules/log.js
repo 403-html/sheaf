@@ -16,24 +16,29 @@ async function cleanLog() {
   let turn = 0;
   const picks = el("div");
   const about = el("b", { class: "num" });
-  const go = () => document.querySelector("dialog.box .textbtn");
+  const confirmBtn = () => document.querySelector("dialog.box .textbtn");
   const name = app.account && accName(app.account);
   const show = async () => {
     const mine = ++turn;
-    go()?.setAttribute("disabled", "");
+    confirmBtn()?.setAttribute("disabled", "");
     picks.replaceChildren(
-      choice(tr("log-clean"), days, [...[30, 7].map((n) => [n, tr("log-older", { n })]), [0, tr("log-all")]], (v) => {
-        days = v;
-        show().then(() => picks.querySelector("[aria-pressed=true]")?.focus());
-      }),
+      choice(
+        tr("log-clean"),
+        days,
+        [...[30, 7].map((age) => [age, tr("log-older", { n: age })]), [0, tr("log-all")]],
+        (value) => {
+          days = value;
+          show().then(() => picks.querySelector("[aria-pressed=true]")?.focus());
+        },
+      ),
     );
     try {
-      const r = await api("log/count", { account: app.account, days });
+      const row = await api("log/count", { account: app.account, days });
       if (mine !== turn) return;
-      about.textContent = tr("log-count", { entries: r.entries, n: r.mails });
-      go()?.toggleAttribute("disabled", !r.entries);
-    } catch (e) {
-      about.textContent = srv(e.message);
+      about.textContent = tr("log-count", { entries: row.entries, n: row.mails });
+      confirmBtn()?.toggleAttribute("disabled", !row.entries);
+    } catch (error) {
+      about.textContent = srv(error.message);
     }
   };
   const asked = ask(
@@ -44,21 +49,22 @@ async function cleanLog() {
     true,
   );
   show();
-  if (await asked) return run("log/clean", { account: app.account, days }, (r) => tr("log-cleaned", { n: r.entries }));
+  if (await asked)
+    return run("log/clean", { account: app.account, days }, (row) => tr("log-cleaned", { n: row.entries }));
 }
 export function log() {
-  const bs = app.state.batches.filter((b) => !app.account || b.account === app.account);
-  const part = (b) => {
-    const at = b.title.indexOf(": ");
-    return at < 0 ? [srv(b.title), ""] : [srv(b.title.slice(0, at)), b.title.slice(at + 2)];
+  const batches = app.state.batches.filter((batch) => !app.account || batch.account === app.account);
+  const part = (batch) => {
+    const colon = batch.title.indexOf(": ");
+    return colon < 0 ? [srv(batch.title), ""] : [srv(batch.title.slice(0, colon)), batch.title.slice(colon + 2)];
   };
   // One mail moved by hand has its real subject here.
-  const isPattern = (b) => part(b)[1] && (b.automatic || /(^| )(\*\*?|\?)( |$)/.test(part(b)[1]));
-  const did = (b) => (b.to === 3 ? b.folder : tr(["did-archived", "did-deleted", "did-spam"][b.to]));
+  const isPattern = (batch) => part(batch)[1] && (batch.automatic || /(^| )(\*\*?|\?)( |$)/.test(part(batch)[1]));
+  const did = (batch) => (batch.to === 3 ? batch.folder : tr(["did-archived", "did-deleted", "did-spam"][batch.to]));
   return [
     bar(
       tr("undo-log"),
-      bs.length > 0 && [
+      batches.length > 0 && [
         el(
           "span",
           {
@@ -72,24 +78,25 @@ export function log() {
       ],
     ),
     scroll(
-      !bs.length
+      !batches.length
         ? empty("log", tr("log-empty"), tr("blank-log-about"))
         : dataTable("log", {
             label: tr("undo-log"),
-            rows: bs,
+            rows: batches,
             cols: [
               {
                 at: "lead",
                 w: "18px",
-                cell: (b) => icon(["", "remove", "spam", "move"][b.to] || (b.automatic ? "always" : "archive")),
+                cell: (batch) =>
+                  icon(["", "remove", "spam", "move"][batch.to] || (batch.automatic ? "always" : "archive")),
               },
               {
                 at: "main",
                 key: "sender",
                 text: tr("col-sender"),
                 up: true,
-                by: (b) => part(b)[0],
-                cell: (b) => el("div", { class: "cut" }, part(b)[0]),
+                by: (batch) => part(batch)[0],
+                cell: (batch) => el("div", { class: "cut" }, part(batch)[0]),
               },
               {
                 at: "sub",
@@ -97,12 +104,12 @@ export function log() {
                 key: "what",
                 text: tr("col-pattern"),
                 up: true,
-                by: (b) => part(b)[1],
-                cell: (b) =>
+                by: (batch) => part(batch)[1],
+                cell: (batch) =>
                   el(
                     "div",
                     { class: "cut dim pat" },
-                    isPattern(b) ? pattern(part(b)[1], holesOf(...part(b))) : part(b)[1],
+                    isPattern(batch) ? pattern(part(batch)[1], holesOf(...part(batch))) : part(batch)[1],
                   ),
               },
               {
@@ -111,23 +118,23 @@ export function log() {
                 text: tr("col-action"),
                 up: true,
                 by: did,
-                cell: (b) => el("span", { class: "cut", title: did(b) }, did(b)),
+                cell: (batch) => el("span", { class: "cut", title: did(batch) }, did(batch)),
               },
               {
                 w: "auto",
                 key: "account",
                 text: tr("account"),
                 up: true,
-                by: (b) => accName(b.account),
-                cell: (b) => chip(accName(b.account), "grey"),
+                by: (batch) => accName(batch.account),
+                cell: (batch) => chip(accName(batch.account), "grey"),
               },
               {
                 w: "60px",
                 right: true,
                 key: "when",
                 text: tr("col-when"),
-                by: (b) => b.id,
-                cell: (b) => el("span", { class: "when num" }, when(b.at)),
+                by: (batch) => batch.id,
+                cell: (batch) => el("span", { class: "when num" }, when(batch.at)),
               },
               {
                 at: "side",
@@ -135,17 +142,21 @@ export function log() {
                 right: true,
                 key: "count",
                 text: tr("col-mails"),
-                by: (b) => b.moved - b.undone,
-                cell: (b) => count1(b.moved - b.undone),
+                by: (batch) => batch.moved - batch.undone,
+                cell: (batch) => count1(batch.moved - batch.undone),
               },
               {
                 at: "acts",
                 w: "36px",
-                cell: (b) =>
+                cell: (batch) =>
                   el(
                     "div",
                     { class: "acts" },
-                    wait(iconBtn("undo", tr("undo"), () => page.undo([b.id]), "", { disabled: b.moved === b.undone })),
+                    wait(
+                      iconBtn("undo", tr("undo"), () => page.undo([batch.id]), "", {
+                        disabled: batch.moved === batch.undone,
+                      }),
+                    ),
                   ),
               },
             ],

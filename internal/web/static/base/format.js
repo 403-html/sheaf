@@ -13,36 +13,40 @@ export const GROUPS = {
 };
 // The address of a group in the page. A kind is a part of Protected.
 export const pageOf = (group, kind) => `g/${group}${kind ? "/" + kind : ""}`;
-export const when = (t) => {
-  const d = new Date(t * 1000);
+export const when = (seconds) => {
+  const date = new Date(seconds * 1000);
   const now = new Date();
-  if (d.toDateString() === now.toDateString())
-    return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
-  return d.toLocaleDateString(locale(), {
+  if (date.toDateString() === now.toDateString())
+    return date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleDateString(locale(), {
     day: "numeric",
     month: "short",
-    ...(d.getFullYear() !== now.getFullYear() && { year: "2-digit" }),
+    ...(date.getFullYear() !== now.getFullYear() && { year: "2-digit" }),
   });
 };
-export const count1 = (v) => el("span", { class: "num big" }, num(v));
-export const bare = (a) => (a.match(/<([^>]+)>/)?.[1] ?? a).toLowerCase();
-export const tidy = (t) => t.replace(/\r\n/g, "\n").trimEnd();
-export function ago(t) {
-  const s = t - Date.now() / 1000;
-  const f = new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
-  for (const [unit, n] of [
+export const count1 = (value) => el("span", { class: "num big" }, num(value));
+export const bare = (address) => (address.match(/<([^>]+)>/)?.[1] ?? address).toLowerCase();
+export const tidy = (text) => text.replace(/\r\n/g, "\n").trimEnd();
+export function ago(seconds) {
+  const passed = seconds - Date.now() / 1000;
+  const format = new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
+  for (const [unit, length] of [
     ["year", 31557600],
     ["month", 2629800],
     ["day", 86400],
     ["hour", 3600],
   ])
-    if (Math.abs(s) >= n) return f.format(Math.trunc(s / n), unit);
-  return f.format(Math.trunc(s / 60), "minute");
+    if (Math.abs(passed) >= length) return format.format(Math.trunc(passed / length), unit);
+  return format.format(Math.trunc(passed / 60), "minute");
 }
-export const size = (n) =>
-  n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";
+export const size = (bytes) =>
+  bytes < 1024
+    ? bytes + " B"
+    : bytes < 1048576
+      ? Math.round(bytes / 1024) + " KB"
+      : (bytes / 1048576).toFixed(1) + " MB";
 export const daysOf = (action) => Number(action?.match(/^after:(\d+)$/)?.[1] ?? 0);
 export const DAYS = [7, 14, 30, 90, 180, 365];
-export const same = (m) => m.edit && m.does === m.was.does; // another type gets a new entry, and the old one goes away
+export const same = (maker) => maker.edit && maker.does === maker.was.does; // another type gets a new entry, and the old one goes away
 // The server answers when new mail comes. The short wait collects mails that come together.
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (duration) => new Promise((resolve) => setTimeout(resolve, duration));

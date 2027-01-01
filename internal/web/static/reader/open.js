@@ -11,48 +11,48 @@ import { inDrafts, parse, sourceOf } from "../core/route.js";
 import { $, app, page } from "../core/state.js";
 
 // The other mails of the conversation. They come after the text, and a failure shows nothing.
-async function loadThread(m) {
+async function loadThread(mail) {
   app.asking?.abort();
-  if (m.thread || m.error || [GROUP.SUSPICIOUS, GROUP.SPAM].includes(m.group)) return;
+  if (mail.thread || mail.error || [GROUP.SUSPICIOUS, GROUP.SPAM].includes(mail.group)) return;
   app.asking = new AbortController();
   try {
-    m.thread = await api(`mail/${m.id}/thread`, undefined, app.asking.signal);
+    mail.thread = await api(`mail/${mail.id}/thread`, undefined, app.asking.signal);
   } catch {
     return;
   }
-  if (app.current === m) $("#read .thread")?.replaceWith(threadView(m));
+  if (app.current === mail) $("#read .thread")?.replaceWith(threadView(mail));
 }
-export function threadView(m) {
-  const all = m.thread ?? [];
+export function threadView(mail) {
+  const all = mail.thread ?? [];
   return el(
     "div",
     { class: "thread", hidden: !all.length, role: "list", "aria-label": tr("thread") },
-    all.map((x) =>
+    all.map((other) =>
       el(
         "button",
         {
           type: "button",
           role: "listitem",
-          class: x.seen || x.mine ? "" : "new",
-          "aria-current": x.id === m.id ? "true" : null,
+          class: other.seen || other.mine ? "" : "new",
+          "aria-current": other.id === mail.id ? "true" : null,
           onclick: () => {
-            if (x.id !== m.id) {
-              x.thread = all;
-              open(x);
+            if (other.id !== mail.id) {
+              other.thread = all;
+              open(other);
             }
           },
         },
-        icon(x.mine ? "send" : "read"),
-        el("span", { class: "cut" }, x.mine ? tr("thread-to", { name: x.name }) : x.name || x.addr),
-        el("span", { class: "dim num" }, when(x.date)),
+        icon(other.mine ? "send" : "read"),
+        el("span", { class: "cut" }, other.mine ? tr("thread-to", { name: other.name }) : other.name || other.addr),
+        el("span", { class: "dim num" }, when(other.date)),
       ),
     ),
   );
 }
-export async function open(m) {
+export async function open(mail) {
   // Only another draft needs the editor. All other mail opens next to it.
-  if (app.compose && m.group === GROUP.OTHER && inDrafts()) {
-    if (app.compose.draft === m.id) {
+  if (app.compose && mail.group === GROUP.OTHER && inDrafts()) {
+    if (app.compose.draft === mail.id) {
       app.compose.small = false;
       arrange();
       return $("#draft form").text.focus();
@@ -60,65 +60,65 @@ export async function open(m) {
     if (!(await page.leaveCompose())) return;
   }
   beside();
-  app.current = m;
+  app.current = mail;
   app.images = false;
-  app.cursor = app.mails.items.findIndex((x) => x.id === m.id);
-  if (!m.body) {
+  app.cursor = app.mails.items.findIndex((other) => other.id === mail.id);
+  if (!mail.body) {
     page.renderRead();
     page.renderList();
     try {
-      m.body = await api("mail/" + m.id);
-    } catch (e) {
-      m.error = e.message;
+      mail.body = await api("mail/" + mail.id);
+    } catch (error) {
+      mail.error = error.message;
     }
-    if (app.current !== m) return;
+    if (app.current !== mail) return;
   }
   // A draft opens for writing.
-  if (m.group === GROUP.OTHER && !m.error && inDrafts()) {
-    const b = m.body;
-    const line = (l) => l.join(", ");
+  if (mail.group === GROUP.OTHER && !mail.error && inDrafts()) {
+    const body = mail.body;
+    const line = (people) => people.join(", ");
     try {
-      const d = {
-        account: m.account,
-        draft: m.id,
-        to: line(b.to),
-        cc: line(b.cc),
-        bcc: line(b.bcc),
-        subject: m.subject,
-        ...(await sourceOf(m)),
-        files: b.files.map((f, keep) => ({ keep, name: f.name, size: f.size })),
+      const draft = {
+        account: mail.account,
+        draft: mail.id,
+        to: line(body.to),
+        cc: line(body.cc),
+        bcc: line(body.bcc),
+        subject: mail.subject,
+        ...(await sourceOf(mail)),
+        files: body.files.map((file, keep) => ({ keep, name: file.name, size: file.size })),
       };
-      if (app.current !== m) return;
+      if (app.current !== mail) return;
       app.current = null;
-      return page.write(d);
-    } catch (e) {
-      m.error = e.message;
+      return page.write(draft);
+    } catch (error) {
+      mail.error = error.message;
     }
   }
   page.renderRead();
   page.renderList();
-  loadThread(m);
-  if (!m.seen && m.group !== GROUP.SPAM && !m.error && !m.warn) flag([m.id], true, true);
+  loadThread(mail);
+  if (!mail.seen && mail.group !== GROUP.SPAM && !mail.error && !mail.warn) flag([mail.id], true, true);
 }
 // The open group is seen. A page in the background is not.
 export function visit() {
-  const { kind, arg, sub, h } = parse();
-  const here = kind === "g" ? h : kind === "key" ? app.arrivedIn : "";
+  const { kind, arg, sub, h: address } = parse();
+  const here = kind === "g" ? address : kind === "key" ? app.arrivedIn : "";
   if (here !== app.arrivedIn) {
     arrived.clear();
     before.clear();
     app.arrivedIn = here;
   }
   if (kind !== "g" || arg === "7" || app.query || document.hidden) return;
-  const rows = (sub ? ofKind(sub) : app.state.rows.filter(inGroup(Number(arg)))).filter((r) => freshOf(r));
+  const rows = (sub ? ofKind(sub) : app.state.rows.filter(inGroup(Number(arg)))).filter((row) => freshOf(row));
   if (!rows.length) return;
   const places = new Set();
-  for (const r of rows) {
-    before.set(r.key, { ...app.state.since[r.key], ...before.get(r.key) });
-    arrived.set(r.key, (arrived.get(r.key) ?? 0) + freshOf(r));
-    for (const id of app.account ? [app.account] : Object.keys(app.state.fresh[r.key])) {
-      places.add(`${r.group === GROUP.PROTECTED ? "2/" + r.reasons[0] : r.group}@${id}`);
-      delete app.state.fresh[r.key][id];
+  for (const row of rows) {
+    before.set(row.key, { ...app.state.since[row.key], ...before.get(row.key) });
+    arrived.set(row.key, (arrived.get(row.key) ?? 0) + freshOf(row));
+    for (const id of app.account ? [app.account] : Object.keys(app.state.fresh[row.key])) {
+      places.add(`${row.group === GROUP.PROTECTED ? "2/" + row.reasons[0] : row.group}@${id}`);
+      delete app.state.fresh[row.key][id];
     }
   }
   api("visit", { Places: [...places], Newest: app.state.newest }).catch(() => {}); // the next visit tries again

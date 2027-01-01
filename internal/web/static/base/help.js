@@ -26,8 +26,8 @@ const CLOSED = {
   "no-proton": /@(proton\.me|protonmail\.com|pm\.me)$/i,
 };
 export const closed = (address) => {
-  const k = Object.keys(CLOSED).find((x) => CLOSED[x].test(address));
-  return k ? tr(k) : "";
+  const host = Object.keys(CLOSED).find((pattern) => CLOSED[pattern].test(address));
+  return host ? tr(host) : "";
 };
 export function help(host, app) {
   const [text, url] = HELP[host] ?? [app ? "help-probably" : "help-normal", ""];
