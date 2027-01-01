@@ -282,7 +282,7 @@ func (a *App) MakePattern(sender, pat, action string, account int64) (*Result, e
 			return nil, err
 		} else if i := slices.IndexFunc(rows, func(row *Row) bool { return row.Group == Patterned && row.Sender == sender && row.Pattern == pat }); i >= 0 {
 			jobs := map[int64][]job{}
-			for id, todo := range a.rowJobs(res, rows[i], accounts, account, true, to[action]) {
+			for id, todo := range a.rowJobs(res, rows[i], accounts, ask{account, true, to[action]}) {
 				jobs[id] = []job{todo}
 			}
 			a.moveJobs(accounts, jobs, to[action], func(int64, int) *Result { return res })

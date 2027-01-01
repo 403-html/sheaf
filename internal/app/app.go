@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"log"
 	"regexp"
 	"slices"
 	"sort"
@@ -506,81 +505,6 @@ func (a *App) config(account store.Account, password string) mailbox.Config {
 
 func secretKey(account store.Account) string { return account.Username + "@" + account.Host }
 
-// AddAccount tests the login before it saves anything. The note is set if
-// reading works, but sending does not.
-func (a *App) AddAccount(account store.Account, password string) (note string, err error) {
-	// No lock here: the first scan of a big mailbox can take minutes.
-	account.Name, account.Host, account.Username = strings.TrimSpace(account.Name), strings.ToLower(strings.TrimSpace(account.Host)), strings.TrimSpace(account.Username)
-	switch {
-	case account.Host == "" || account.Username == "" || password == "":
-		return "", errors.New("server, user name and password are required")
-	case strings.ContainsAny(account.Host, "/: \t") || account.Port < 1 || account.Port > 65535:
-		return "", errors.New("the server name or the port is not valid")
-	case account.Kind != "work" && account.Kind != "private":
-		return "", errors.New("the account type must be work or private")
-	case account.Security != mailbox.TLS && account.Security != mailbox.StartTLS || account.SMTPHost != "" && account.SMTPSecurity != mailbox.TLS && account.SMTPSecurity != mailbox.StartTLS:
-		return "", errors.New("the connection must use TLS or STARTTLS")
-	}
-	if account.Name == "" {
-		account.Name = account.Username
-	}
-	have, err := a.st.Accounts()
-	if err != nil {
-		return "", err
-	}
-	known := func(user string) bool {
-		return slices.ContainsFunc(have, func(existing store.Account) bool { return existing.Host == account.Host && existing.Username == user })
-	}
-	errKnown := errors.New("this account is already in the list")
-	if known(account.Username) {
-		return "", errKnown
-	}
-	if account.Host == "imap.gmail.com" {
-		password = strings.ReplaceAll(password, " ", "") // Google shows the app password with spaces
-	}
-	account.SMTPHost, account.FromAddr = strings.ToLower(strings.TrimSpace(account.SMTPHost)), strings.TrimSpace(account.FromAddr)
-	if account.SMTPHost == "" {
-		account.SMTPHost, account.SMTPPort, account.SMTPSecurity = guessSMTP(account.Host)
-	}
-	if account.FromAddr == "" && strings.Contains(account.Username, "@") {
-		account.FromAddr = account.Username
-	}
-	session, err := a.dial(account, password)
-	// Some servers want the full address, although their settings say otherwise.
-	if errors.Is(err, mailbox.ErrLogin) && !strings.Contains(account.Username, "@") && strings.Contains(account.FromAddr, "@") {
-		full := account
-		full.Username = account.FromAddr
-		if fresh, err2 := a.dial(full, password); err2 == nil {
-			session, err, account.Username = fresh, nil, full.Username
-		}
-	}
-	if err != nil {
-		return "", err
-	}
-	defer session.Close()
-	if known(account.Username) {
-		return "", errKnown
-	}
-	if err := session.CanMove(); err != nil {
-		return "", err
-	}
-	if err := a.secrets.Set(secretKey(account), password); err != nil {
-		return "", fmt.Errorf("cannot save the password: %w", err)
-	}
-	if err := a.st.AddAccount(&account); err != nil {
-		return "", errors.Join(err, a.secrets.Delete(secretKey(account)))
-	}
-	a.rev.Add(1)
-	a.index.drop()
-	if err := a.st.SetSending(account); err != nil {
-		return "", err
-	}
-	if err := mailbox.CheckSMTP(a.smtp(account, password)); err != nil {
-		note = "Reading works. Sending does not: " + err.Error()
-	}
-	return note, nil
-}
-
 // Close waits for the running task, then closes the connections and the database.
 func (a *App) Close() error {
 	a.Flush()
@@ -760,90 +684,6 @@ func (a *App) scan() (*Result, error) {
 	return res, a.st.Tidy()
 }
 
-func (a *App) sync(account store.Account) (int, error) {
-	a.say("%s: connecting", account.Name)
-	session, release, err := a.lease(account)
-	if err != nil {
-		return 0, err
-	}
-	defer release()
-	spam, err := session.SpamFolders(account.Spam)
-	if err != nil {
-		return 0, err
-	}
-	archive, err := session.FindArchive(account.Archive)
-	if err != nil {
-		archive = "" // a missing archive must not stop the scan
-	}
-	filed, err := session.Filed(append(slices.Clone(spam), archive))
-	if err != nil {
-		return 0, err
-	}
-	if session.Gmail() {
-		names, err := a.labelsOf(account.ID)
-		if err != nil {
-			return 0, err
-		}
-		all, err := session.UserFolders(nil)
-		if err != nil {
-			return 0, err
-		}
-		filed = slices.DeleteFunc(names, func(name string) bool { return !slices.Contains(all, name) })
-	}
-	inboxes := append([]string{""}, filed...)
-	// Resolves moves that a crash or a lost connection left open.
-	open, err := a.st.Unsettled(account.ID)
-	if err != nil {
-		return 0, err
-	}
-	for _, src := range open {
-		if slices.Contains(inboxes, src) {
-			continue
-		}
-		box, err := session.Folder(src, true)
-		if mailbox.Refused(err) {
-			box, err = &mailbox.Box{}, nil // the folder is gone, and so are its mails
-		}
-		if err == nil {
-			err = a.st.Settle(account.ID, store.Left{Folder: src, Validity: box.Validity, All: box.All})
-		}
-		if err != nil {
-			return 0, err
-		}
-	}
-	count := 0
-	for _, folder := range inboxes {
-		box, err := session.Folder(cmp.Or(folder, mailbox.Inbox), true)
-		if folder != "" && mailbox.Refused(err) {
-			continue // one closed folder must not stop the scan
-		}
-		if err != nil {
-			return count, err
-		}
-		if err := a.st.Settle(account.ID, store.Left{Folder: folder, Validity: box.Validity, All: box.All}); err != nil {
-			return count, err
-		}
-		month, err := a.fetch(account, session, store.Inbox, folder, box)
-		count += month
-		if err != nil {
-			return count, err
-		}
-	}
-	if err := errors.Join(a.st.DropEmpty(account.ID), a.saveFolders(account, session, spam, filed), a.st.Keep(store.Inbox, account.ID, inboxes), a.st.Keep(store.Spam, account.ID, spam)); err != nil {
-		return count, err
-	}
-	for _, folder := range spam {
-		box, err := session.Folder(folder, true)
-		if err != nil {
-			return count, err
-		}
-		if _, err = a.fetch(account, session, store.Spam, folder, box); err != nil {
-			return count, err
-		}
-	}
-	return count, a.findSpamLinks(account, session)
-}
-
 func (a *App) fetch(account store.Account, session *mailbox.Session, table store.Table, folder string, box *mailbox.Box) (int, error) {
 	missing, removed, err := a.st.Sync(table, account.ID, store.Seen{Folder: folder, Validity: box.Validity, UIDs: box.UIDs, Flagged: box.Flagged, Read: box.Seen})
 	if err != nil {
@@ -885,14 +725,6 @@ func ruleless(account store.Account) map[string]bool {
 	return out
 }
 
-type job struct {
-	title string
-	rule  string // the rule that asks for it, as in store.Used
-	msgs  []*classify.Msg
-	all   bool // also starred mail, and mail without an id
-	moved int  // the result
-}
-
 // movable excludes starred mails, and mails that undo could not find again.
 func movable(msg *classify.Msg, keepStarred bool) bool {
 	return !(msg.Flagged && keepStarred) && msg.MessageID != ""
@@ -901,121 +733,6 @@ func movable(msg *classify.Msg, keepStarred bool) bool {
 // move takes inbox mails to the archive, trash or spam, and logs them for undo.
 func (a *App) move(account store.Account, jobs []job, automatic bool, to int) (int, error) {
 	return a.moveTo(account, jobs, automatic, to, "")
-}
-
-// moveTo is move, but ToFolder also needs the name of the folder.
-func (a *App) moveTo(account store.Account, jobs []job, automatic bool, to int, target string) (int, error) {
-	policy, err := a.st.Policy()
-	if err != nil {
-		return 0, err
-	}
-	stars := policy.KeepStarred()
-	total := 0
-	for i := range jobs {
-		jobs[i].msgs = slices.DeleteFunc(jobs[i].msgs, func(msg *classify.Msg) bool { return !jobs[i].all && !movable(msg, stars) })
-		total += len(jobs[i].msgs)
-	}
-	if total == 0 {
-		return 0, nil
-	}
-	session, release, err := a.lease(account)
-	if err != nil {
-		return 0, err
-	}
-	defer release()
-	find, doing := func() (string, error) { return session.ArchiveFolder(account.Archive) }, "archiving"
-	switch to {
-	case store.ToTrash:
-		find, doing = session.TrashFolder, "deleting"
-	case store.ToSpam:
-		find, doing = func() (string, error) { return session.SpamFolder(account.Spam) }, "moving to spam"
-	case store.ToFolder:
-		find, doing = func() (string, error) { return target, session.Exists(target) }, "moving"
-	}
-	folder, err := find()
-	if err != nil {
-		return 0, err
-	}
-	a.rev.Add(1)
-	defer func() {
-		if err := a.st.DropEmpty(account.ID); err != nil {
-			log.Print("undo log: ", err) // an empty entry stays, and the mails are safe
-		}
-	}()
-	var sources []string
-	for _, job := range jobs {
-		for _, msg := range job.msgs {
-			if msg.Folder != folder && !slices.Contains(sources, msg.Folder) {
-				sources = append(sources, msg.Folder)
-			}
-		}
-	}
-	slices.Sort(sources) // the inbox is first
-	count, batches := 0, make([]int64, len(jobs))
-	for _, src := range sources {
-		name := cmp.Or(src, mailbox.Inbox)
-		box, err := session.Folder(name, false)
-		if err != nil {
-			return count, err
-		}
-		// The folder can change after the scan, so check each mail again.
-		type one struct {
-			m   *classify.Msg
-			job int
-		}
-		var entries []one
-		taken := map[uint32]bool{}
-		for i, job := range jobs {
-			for _, msg := range job.msgs {
-				if msg.Folder == src && msg.UIDValidity == box.Validity && box.All[msg.UID] && !taken[msg.UID] && (job.all || !(stars && box.Flagged[msg.UID])) {
-					taken[msg.UID] = true
-					entries = append(entries, one{msg, i})
-				}
-			}
-		}
-		// Mails of all jobs go to the server together. Each job has its own line in the undo log.
-		for chunk := range slices.Chunk(entries, mailbox.Chunk) {
-			a.say("%s: %s %d of %d mails", account.Name, doing, count, total)
-			var uids []uint32
-			part := map[int][]*classify.Msg{}
-			for _, entry := range chunk {
-				uids = append(uids, entry.m.UID)
-				part[entry.job] = append(part[entry.job], entry.m)
-			}
-			for i, job := range jobs {
-				if len(part[i]) == 0 {
-					continue
-				}
-				if batches[i] == 0 {
-					if batches[i], err = a.st.NewBatch(account.ID, job.title, job.rule, automatic, to); err != nil {
-						return count, err
-					}
-				}
-				if err := a.st.LogPending(batches[i], account.ID, folder, part[i]); err != nil {
-					return count, err
-				}
-			}
-			destValid, dest, moveErr := session.Transfer(uids, folder)
-			// Ask the server what is left. If this fails, the next scan settles it.
-			left, err := session.Folder(name, false)
-			if err != nil {
-				return count, errors.Join(moveErr, err)
-			}
-			if err := a.st.Settle(account.ID, store.Left{Folder: src, Validity: left.Validity, All: left.All, DestValidity: destValid, Dest: dest}); err != nil {
-				return count, errors.Join(moveErr, err)
-			}
-			for _, entry := range chunk {
-				if !left.All[entry.m.UID] {
-					count++
-					jobs[entry.job].moved++
-				}
-			}
-			if moveErr != nil {
-				return count, moveErr
-			}
-		}
-	}
-	return count, nil
 }
 
 // ---- decisions ----
@@ -1096,7 +813,7 @@ func (a *App) decideAll(steps []Step) ([]*Result, []error) {
 				continue
 			}
 		}
-		for id, job := range a.rowJobs(out[i], row, accounts, step.Account, step.Action == always, to) {
+		for id, job := range a.rowJobs(out[i], row, accounts, ask{step.Account, step.Action == always, to}) {
 			jobs[id], owner[id] = append(jobs[id], job), append(owner[id], i)
 		}
 	}
@@ -1189,26 +906,39 @@ func (a *App) codes(row *Row) map[*classify.Msg]bool {
 	return out
 }
 
+// staying are the mails of a row that do not move.
+func (a *App) staying(row *Row, asked ask) map[*classify.Msg]bool {
+	switch {
+	case !asked.rule && asked.to == store.ToArchive:
+		return a.codes(row)
+	case asked.to == store.ToSpam && row.Pattern == pattern.Rest:
+		return nil
+	}
+	return row.locked
+}
+
+// ask is what the user wants for the mails of a row.
+type ask struct {
+	account int64 // 0: all accounts
+	rule    bool  // a rule asks, not the user
+	to      int
+}
+
 // rowJobs lists the mails of one row that can move, for each account. Account 0 means all accounts.
 // A rule skips the folders where the user switched the rules off.
-func (a *App) rowJobs(res *Result, row *Row, accounts []store.Account, account int64, rule bool, to int) map[int64]job {
+func (a *App) rowJobs(res *Result, row *Row, accounts []store.Account, asked ask) map[int64]job {
 	title := row.Sender
 	if row.Pattern != "" {
 		title += ": " + row.Pattern
 	}
-	stay := row.locked
-	if !rule && to == store.ToArchive {
-		stay = a.codes(row)
-	} else if to == store.ToSpam && row.Pattern == pattern.Rest {
-		stay = nil
-	}
+	stay := a.staying(row, asked)
 	out := map[int64]job{}
 	for _, owner := range accounts {
-		if account != 0 && account != owner.ID {
+		if asked.account != 0 && asked.account != owner.ID {
 			continue
 		}
 		var held map[string]bool // only rules leave these folders alone
-		if rule {
+		if asked.rule {
 			held = ruleless(owner)
 		}
 		extra := job{title: title}
