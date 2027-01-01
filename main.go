@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -61,10 +62,22 @@ func main() {
 	}
 }
 
-func run() error {
-	port := flag.Int("port", homePort, "port of the local page (0 picks a free one; demo always does)")
-	noOpen := flag.Bool("no-open", false, "only start the server of the page, for tests")
-	hidden := flag.Bool("hidden", false, "start in the background, without showing the window")
+// start says how the user started Sheaf.
+type start struct {
+	command        string // "" opens the app, "scan" has no page, "demo" has made-up mail
+	given          string // a .sheaf file to import
+	port           int
+	noOpen, hidden bool
+}
+
+const badUsage = 2 // the exit code for a wrong command line
+
+// readStart is false if the command line only asks for a text, which it prints.
+func readStart() (start, bool) {
+	now := start{}
+	flag.IntVar(&now.port, "port", homePort, "port of the local page (0 picks a free one; demo always does)")
+	flag.BoolVar(&now.noOpen, "no-open", false, "only start the server of the page, for tests")
+	flag.BoolVar(&now.hidden, "hidden", false, "start in the background, without showing the window")
 	showVersion := flag.Bool("version", false, "print the version")
 	licenses := flag.Bool("licenses", false, "print the licenses of the software inside Sheaf")
 	flag.Usage = func() {
@@ -74,33 +87,36 @@ func run() error {
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("sheaf", version)
-		return nil
+		return now, false
 	}
 	if *licenses {
 		fmt.Println(web.Licenses)
+		return now, false
+	}
+	args := flag.Args()
+	if count := len(args); count > 0 && strings.EqualFold(filepath.Ext(args[count-1]), ".sheaf") {
+		args, now.given = args[:count-1], args[count-1]
+	}
+	now.command = strings.Join(args, " ")
+	if !slices.Contains([]string{"", "scan", "demo"}, now.command) {
+		flag.Usage()
+		os.Exit(badUsage)
+	}
+	return now, true
+}
+
+func (s start) isDemo() bool { return s.command == "demo" }
+
+func run() error {
+	now, ok := readStart()
+	if !ok {
 		return nil
 	}
-	cmd := flag.Arg(0)
-	args, given := flag.Args(), ""
-	if count := len(args); count > 0 && strings.EqualFold(filepath.Ext(args[count-1]), ".sheaf") {
-		args, given = args[:count-1], args[count-1]
-		cmd = strings.Join(args, " ") // "" or "demo"
-	}
-	if len(args) > 1 || cmd != "" && cmd != "scan" && cmd != "demo" {
-		flag.Usage()
-		os.Exit(2)
-	}
-	isDemo := cmd == "demo"
-
-	dir, err := os.UserConfigDir()
+	dir, err := dataDir(now)
 	if err != nil {
 		return err
 	}
-	dir = filepath.Join(dir, service)
-	if isDemo {
-		if dir, err = os.MkdirTemp("", "sheaf-demo-"); err != nil {
-			return err
-		}
+	if now.isDemo() {
 		defer func() { _ = os.RemoveAll(dir) }() // the system cleans its temporary folder too
 	}
 	storage, err := store.Open(filepath.Join(dir, "sheaf.db"))
@@ -108,67 +124,90 @@ func run() error {
 		return err
 	}
 	defer storage.Close()
-	var sec app.Secrets = systemKeyring{}
-	if isDemo {
-		sec = demoSecrets{}
-		if err := startDemo(storage); err != nil {
-			return err
-		}
-	}
-	engine := app.New(storage, sec, isDemo)
-	defer engine.Flush()
-	if isDemo {
-		engine.KeepSites("", "bad-parcel.example")
-	} else {
-		engine.KeepSites(filepath.Join(dir, "dangerous-sites.txt"))
-	}
-
-	if cmd == "scan" {
-		res, err := engine.Scan()
-		if err != nil {
-			return err
-		}
-		fmt.Printf("%d new, %d archived, %d in spam\n", res.New, res.Archived, res.Spam)
-		for _, entry := range res.Errors {
-			fmt.Fprintln(os.Stderr, entry)
-		}
-		if len(res.Errors) > 0 {
-			return fmt.Errorf("%d account errors", len(res.Errors))
-		}
-		return nil
-	}
-
-	token := rand.Text()
-	if isDemo {
-		if *port == homePort {
-			*port = 0
-		}
-	} else if token, err = pageKey(); err != nil {
+	engine, err := newEngine(now, storage, dir)
+	if err != nil {
 		return err
 	}
-	desk := &web.Desk{Open: openBrowser, Folder: downloads, Tell: engine.Tell, Ready: func() { fmt.Println("Window ready") }}
-	var show func(string) error
-	if hasWindow && !*noOpen {
-		show = newWindow(storage, desk, dir, isDemo, *hidden, given)
+	defer engine.Flush()
+	if now.command == "scan" {
+		return scanOnce(engine)
 	}
-	srv, err := web.New(engine, *port, token, isDemo, desk)
+	return openPage(now, engine, storage, dir)
+}
+
+func dataDir(now start) (string, error) {
+	if now.isDemo() {
+		return os.MkdirTemp("", "sheaf-demo-")
+	}
+	dir, err := os.UserConfigDir()
+	return filepath.Join(dir, service), err
+}
+
+func newEngine(now start, storage *store.Store, dir string) (*app.App, error) {
+	if !now.isDemo() {
+		engine := app.New(storage, systemKeyring{}, false)
+		engine.KeepSites(filepath.Join(dir, "dangerous-sites.txt"))
+		return engine, nil
+	}
+	if err := startDemo(storage); err != nil {
+		return nil, err
+	}
+	engine := app.New(storage, demoSecrets{}, true)
+	engine.KeepSites("", "bad-parcel.example")
+	return engine, nil
+}
+
+func scanOnce(engine *app.App) error {
+	res, err := engine.Scan()
 	if err != nil {
-		if !running(*port) {
-			return fmt.Errorf("%w\nAnother program uses this port. Choose one: sheaf -port 8500", err)
+		return err
+	}
+	fmt.Printf("%d new, %d archived, %d in spam\n", res.New, res.Archived, res.Spam)
+	for _, entry := range res.Errors {
+		fmt.Fprintln(os.Stderr, entry)
+	}
+	if len(res.Errors) > 0 {
+		return fmt.Errorf("%d account errors", len(res.Errors))
+	}
+	return nil
+}
+
+// openPage starts the server of the page and shows it. It returns when the user ends Sheaf.
+func openPage(now start, engine *app.App, storage *store.Store, dir string) error {
+	token, err := rand.Text(), error(nil)
+	if now.isDemo() && now.port == homePort {
+		now.port = 0
+	}
+	if !now.isDemo() {
+		if token, err = pageKey(); err != nil {
+			return err
 		}
-		url := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", *port, token)
-		if show != nil {
-			return show(url)
-		}
-		fmt.Println("Sheaf already runs. Open", url)
-		if !*noOpen {
+	}
+	desk := &web.Desk{Open: openBrowser, Folder: downloads, Tell: engine.Tell, Ready: func() { fmt.Println("Window ready") }}
+	show := func(url string) error {
+		if !now.noOpen {
 			openBrowser(url)
 		}
 		return nil
 	}
+	inWindow := hasWindow && !now.noOpen
+	if inWindow {
+		show = newWindow(now, storage, desk, dir)
+	}
+	srv, err := web.New(engine, now.port, token, now.isDemo(), desk)
+	if err != nil {
+		if !running(now.port) {
+			return fmt.Errorf("%w\nAnother program uses this port. Choose one: sheaf -port 8500", err)
+		}
+		url := fmt.Sprintf("http://127.0.0.1:%d/?t=%s", now.port, token)
+		if !inWindow {
+			fmt.Println("Sheaf already runs. Open", url)
+		}
+		return show(url)
+	}
 	fmt.Println("Open", srv.URL)
 	fmt.Println("Press Ctrl+C to stop.")
-	if show != nil {
+	if inWindow {
 		go func() {
 			if err := srv.Serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.Print("server: ", err)
@@ -177,9 +216,14 @@ func run() error {
 		defer srv.Close()
 		return show(srv.URL)
 	}
-	if !*noOpen {
-		openBrowser(srv.URL)
+	if err := show(srv.URL); err != nil {
+		return err
 	}
+	return serveUntilStop(srv)
+}
+
+// serveUntilStop ends with Ctrl+C, or when the system asks for it.
+func serveUntilStop(srv *web.Server) error {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	failed := make(chan error, 1)
