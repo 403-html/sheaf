@@ -14,8 +14,8 @@ export function el(tag, props = {}, ...kids) {
 const ICONS = `icons.svg?${Date.now()}#`;
 export function icon(name, cls = "") {
   const ns = "http://www.w3.org/2000/svg";
-  const s = document.createElementNS(ns, "svg"),
-    u = document.createElementNS(ns, "use");
+  const s = document.createElementNS(ns, "svg");
+  const u = document.createElementNS(ns, "use");
   u.setAttribute("href", ICONS + name);
   s.setAttribute("class", "icon " + cls);
   s.setAttribute("aria-hidden", "true");
@@ -78,8 +78,8 @@ export function table({ label, cols, rows, sort = {}, onsort, onrow, onmenu, cls
   const kind = (c) => `cell${c.right ? " right" : ""}${c.at ? " at-" + c.at : " wide-only"}`;
   const head = (c) => {
     if (!c.key || !onsort) return el("span", { class: kind(c), role: "columnheader" }, c.text);
-    const on = sort.key === c.key,
-      asc = on ? !sort.asc : !!c.up;
+    const on = sort.key === c.key;
+    const asc = on ? !sort.asc : !!c.up;
     return el(
       "span",
       { class: kind(c), role: "columnheader", "aria-sort": on ? (sort.asc ? "ascending" : "descending") : "none" },
@@ -133,21 +133,21 @@ export function table({ label, cols, rows, sort = {}, onsort, onrow, onmenu, cls
   return t;
 }
 // A long table draws only the rows near the visible part. All its rows have the same height.
-const SPARE = 15,
-  widest = new Map();
+const SPARE = 15;
+const widest = new Map();
 function windowed(t, label, cols, rows, make) {
-  const top = el("div", { class: "gap" }),
-    end = el("div", { class: "gap" }),
-    drawn = new Map(),
-    auto = cols.findIndex((c) => c.w === "auto");
-  let h = 0,
-    box = null;
+  const top = el("div", { class: "gap" });
+  const end = el("div", { class: "gap" });
+  const drawn = new Map();
+  const auto = cols.findIndex((c) => c.w === "auto");
+  let h = 0;
+  let box = null;
   const head = () => t.firstChild.offsetHeight;
   const start = () => t.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + head();
   const draw = () => {
     if (!box?.isConnected) return;
-    const y = box.scrollTop - start(),
-      to = Math.min(rows.length, h ? Math.max(0, Math.ceil((y + box.clientHeight) / h)) + SPARE : 2 * SPARE);
+    const y = box.scrollTop - start();
+    const to = Math.min(rows.length, h ? Math.max(0, Math.ceil((y + box.clientHeight) / h)) + SPARE : 2 * SPARE);
     const from = h ? Math.max(0, Math.min(to, Math.floor(y / h) - SPARE)) : 0;
     for (const [i, n] of drawn)
       if (i < from || i >= to) {
@@ -205,8 +205,8 @@ function windowed(t, label, cols, rows, make) {
       box.addEventListener("scroll", draw, { passive: true });
       draw();
     }
-    const now = drawn.values().next().value?.getBoundingClientRect().height,
-      at = t.place();
+    const now = drawn.values().next().value?.getBoundingClientRect().height;
+    const at = t.place();
     if (now && now !== h) {
       h = now;
       if (at) t.goto(at);
@@ -219,12 +219,12 @@ function windowed(t, label, cols, rows, make) {
   new ResizeObserver(t.fit).observe(t);
 }
 function ordered(rows, cols, { key, asc }) {
-  const by = cols.find((c) => c.key === key)?.by,
-    d = asc ? 1 : -1;
+  const by = cols.find((c) => c.key === key)?.by;
+  const d = asc ? 1 : -1;
   if (!by) return rows; // the server did it, or the list has its own order
   return [...rows].sort((a, b) => {
-    const x = by(a),
-      y = by(b);
+    const x = by(a);
+    const y = by(b);
     return d * (typeof x === "string" ? x.localeCompare(y) : x - y);
   });
 }
@@ -302,12 +302,12 @@ export const tabs = (label, items) =>
 // A list of short texts with an add button. Enter or a comma adds one, and the field stays open.
 let adding = { key: "", text: "" }; // stays when the page draws again
 export function tokens(label, key, values, placeholder, onchange) {
-  const box = el("div", { class: "tokens" }),
-    begin = () => {
-      adding = { key, text: "" };
-      draw();
-      box.querySelector("input").focus();
-    };
+  const box = el("div", { class: "tokens" });
+  const begin = () => {
+    adding = { key, text: "" };
+    draw();
+    box.querySelector("input").focus();
+  };
   const end = () => {
     adding = { key: "", text: "" };
     draw();
@@ -409,9 +409,9 @@ const showTip = (e) => {
   if (!t) return;
   tip.textContent = t.dataset.tip;
   tip.classList.toggle("wide", t.dataset.tip.length > 50);
-  const r = t.getBoundingClientRect(),
-    w = tip.offsetWidth,
-    below = r.bottom + 34 < innerHeight;
+  const r = t.getBoundingClientRect();
+  const w = tip.offsetWidth;
+  const below = r.bottom + 34 < innerHeight;
   tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + "px";
   tip.style.top = (below ? r.bottom + 5 : r.top - tip.offsetHeight - 5) + "px";
 };
@@ -424,9 +424,9 @@ document.addEventListener("click", () => {
 // One popup for menus and selects. Items: { text, side, mark, on, line, run }.
 const menuBox = el("div", { id: "menu", popover: "auto" });
 document.body.append(menuBox);
-let menuAnchor = null,
-  closedAt = 0,
-  held = null;
+let menuAnchor = null;
+let closedAt = 0;
+let held = null;
 menuBox.addEventListener("beforetoggle", (e) => {
   if (e.newState !== "closed") return;
   menuAnchor?.setAttribute("aria-expanded", "false");
@@ -468,19 +468,19 @@ function popup(anchor, items, role) {
   menuBox.style.minWidth = Math.max(180, anchor.offsetWidth) + "px";
   menuBox.showPopover();
   anchor.setAttribute("aria-expanded", "true");
-  const r = anchor.getBoundingClientRect(),
-    left = role === "listbox" || anchor.classList.contains("spot") ? r.left : r.right - menuBox.offsetWidth,
-    fits = r.bottom + 6 + menuBox.offsetHeight < innerHeight - 8;
+  const r = anchor.getBoundingClientRect();
+  const left = role === "listbox" || anchor.classList.contains("spot") ? r.left : r.right - menuBox.offsetWidth;
+  const fits = r.bottom + 6 + menuBox.offsetHeight < innerHeight - 8;
   menuBox.style.left = Math.max(8, Math.min(innerWidth - menuBox.offsetWidth - 8, left)) + "px";
   menuBox.style.top = Math.max(8, fits ? r.bottom + 6 : r.top - 6 - menuBox.offsetHeight) + "px";
   (menuBox.children[items.findIndex((i) => i.on)] ?? menuBox.firstChild).focus();
 }
-let typed = "",
-  typedAt = 0;
+let typed = "";
+let typedAt = 0;
 menuBox.addEventListener("keydown", (e) => {
   e.stopPropagation(); // the shortcuts of the app must not run here
-  const all = [...menuBox.children],
-    at = all.indexOf(document.activeElement);
+  const all = [...menuBox.children];
+  const at = all.indexOf(document.activeElement);
   const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
   if (to !== undefined) {
     e.preventDefault();
@@ -503,12 +503,12 @@ export function context(e, items) {
   e.preventDefault();
   e.stopPropagation();
   tip.hidden = true;
-  const row = e.currentTarget,
-    back = document.activeElement,
-    r = e.target.getBoundingClientRect();
-  const key = !e.clientX && !e.clientY,
-    x = key ? r.left + 20 : e.clientX,
-    y = key ? r.bottom : e.clientY;
+  const row = e.currentTarget;
+  const back = document.activeElement;
+  const r = e.target.getBoundingClientRect();
+  const key = !e.clientX && !e.clientY;
+  const x = key ? r.left + 20 : e.clientX;
+  const y = key ? r.bottom : e.clientY;
   // Each menu gets a new point, so that a second menu can open from the first.
   const spot = () => {
     document.querySelector(".spot")?.remove();
@@ -544,8 +544,8 @@ export const menu = (anchor, items) =>
 // Options: { value, text, side, mark, line }. A name adds a form field.
 export function select({ label, name, value, options, onchange, cls = "field", disabled, mark }) {
   const now = () => options.find((o) => String(o.value) === String(value)) ?? options[0];
-  const text = el("span", { class: "cut name" }, now().text),
-    input = name && el("input", { type: "hidden", name, value: now().value });
+  const text = el("span", { class: "cut name" }, now().text);
+  const input = name && el("input", { type: "hidden", name, value: now().value });
   const show = () =>
     popup(
       btn,
@@ -691,8 +691,8 @@ export const wordsOf = (q) => plain(q).split(/\s+/).filter(Boolean);
 export function lit(text, words) {
   if (!text || !words?.length) return text;
   let flat = "";
-  const at = [],
-    on = new Uint8Array(text.length);
+  const at = [];
+  const on = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++)
     for (const c of plain(text[i])) {
       flat += c;

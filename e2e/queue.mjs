@@ -9,16 +9,16 @@ const ok = (n, v) => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = h;
-    }, encodeURIComponent(h));
-    await p.waitForTimeout(300);
-  },
-  t = (s) => p.locator("#toast", { hasText: s }).waitFor(),
-  tt = () => p.locator("#toast").innerText();
+  await p.evaluate((h) => {
+    location.hash = h;
+  }, encodeURIComponent(h));
+  await p.waitForTimeout(300);
+};
+const t = (s) => p.locator("#toast", { hasText: s }).waitFor();
+const tt = () => p.locator("#toast").innerText();
 const st = () => p.evaluate(async () => (await fetch("api/state")).json());
-let calls = [],
-  slow = 0;
+let calls = [];
+let slow = 0;
 await p.route("**/api/batch", async (r) => {
   calls.push(r.request().postDataJSON().steps);
   await new Promise((f) => setTimeout(f, slow));
@@ -29,8 +29,8 @@ await t("new");
 await p.locator("#hint button").click();
 // mails, one by one
 await go("inbox");
-const row = () => p.locator(".row.mail"),
-  first = async () => await row().first().innerText();
+const row = () => p.locator(".row.mail");
+const first = async () => await row().first().innerText();
 const n = async () => Number((await p.locator("#list .bar .num").first().innerText()).replace(/\D/g, ""));
 const total = await n();
 for (let i = 0; i < 4; i++) {
@@ -70,8 +70,8 @@ ok("undo takes all, in one request", calls.length === 1 && (await n()) === total
 // groups, fast, without "List changed"
 await go("g/3");
 calls = [];
-const rows = p.locator("#list .row"),
-  names = [];
+const rows = p.locator("#list .row");
+const names = [];
 const rn = await rows.count();
 for (let i = 0; i < 3; i++) {
   const r = rows.first();
@@ -88,10 +88,10 @@ ok("three groups gone at once", (await rows.count()) === rn - 3 && calls.length 
 await t(/archived/);
 console.log("groups:", names.join(" | "), "->", await tt());
 ok("one request, no error", calls.length === 1 && calls[0].length === 3 && !(await p.locator("#toast.bad").count()));
-const back = (await rows.count()) - (rn - 3),
-  left = (await st()).rows.filter((r) => r.group === 3 && Object.values(r.counts).reduce((a, b) => a + b, 0) > 0),
-  star = (r) => Object.values(r.starred).reduce((a, b) => a + b, 0),
-  all = (r) => Object.values(r.counts).reduce((a, b) => a + b, 0);
+const back = (await rows.count()) - (rn - 3);
+const left = (await st()).rows.filter((r) => r.group === 3 && Object.values(r.counts).reduce((a, b) => a + b, 0) > 0);
+const star = (r) => Object.values(r.starred).reduce((a, b) => a + b, 0);
+const all = (r) => Object.values(r.counts).reduce((a, b) => a + b, 0);
 const only = left.filter((r) => star(r) === all(r));
 console.log("rows back:", back, "rows with only starred mail:", only.length);
 ok(

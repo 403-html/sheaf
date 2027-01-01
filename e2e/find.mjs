@@ -12,9 +12,9 @@ p.on("pageerror", (e) => ok("PAGEERROR " + e.message, false));
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.locator("#hint button").click();
-const q = p.locator("#q"),
-  f = p.locator("#found"),
-  txt = async () => (await f.innerText()).replace(/\s+/g, " ");
+const q = p.locator("#q");
+const f = p.locator("#found");
+const txt = async () => (await f.innerText()).replace(/\s+/g, " ");
 const type = async (t) => {
   await q.fill(t);
   await p.waitForTimeout(450);

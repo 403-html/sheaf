@@ -1,21 +1,21 @@
 // "Save draft" keeps the editor open, and the next save replaces the draft.
 import { chromium } from "playwright";
-const [out, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+const [out, url] = process.argv.slice(2);
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
 p.setDefaultTimeout(8000);
 const ok = (n, v, x = "") => {
   console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
   if (!v) process.exitCode = 1;
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
-const form = p.locator("form.compose"),
-  keep = p.locator(".keep"),
-  saved = p.locator(".saved"),
-  drafts = () =>
-    p.evaluate(() => {
-      location.hash = "drafts";
-    });
+const form = p.locator("form.compose");
+const keep = p.locator(".keep");
+const saved = p.locator(".saved");
+const drafts = () =>
+  p.evaluate(() => {
+    location.hash = "drafts";
+  });
 let saves = 0;
 p.on("request", (r) => {
   if (r.url().endsWith("draft/save")) saves++;

@@ -8,19 +8,19 @@ const ok = (n, v, x = "") => {
   if (!v) process.exitCode = 1;
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
-const box = p.locator("dialog.box"),
-  btn = (n) => box.getByRole("button", { name: n, exact: true }),
-  start = () => p.getByRole("button", { name: "Set up", exact: true }).click(),
-  post = (u, d) =>
-    p.evaluate(
-      ([u, d]) =>
-        fetch("/api/" + u, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(d),
-        }).then((r) => r.text()),
-      [u, d],
-    );
+const box = p.locator("dialog.box");
+const btn = (n) => box.getByRole("button", { name: n, exact: true });
+const start = () => p.getByRole("button", { name: "Set up", exact: true }).click();
+const post = (u, d) =>
+  p.evaluate(
+    ([u, d]) =>
+      fetch("/api/" + u, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(d),
+      }).then((r) => r.text()),
+    [u, d],
+  );
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
 for (const Name of ["Security", "HR", "Bank"]) await post("builtin", { Name, auto: true });
@@ -75,8 +75,8 @@ ok(
   JSON.stringify(f),
 );
 await p.route("**/api/state*", async (r) => {
-  const x = await r.fetch(),
-    j = await x.json();
+  const x = await r.fetch();
+  const j = await x.json();
   if (j.prefs) j.prefs["kept:2"] = "Kein Spam";
   await r.fulfill({ response: x, json: j });
 });

@@ -1,16 +1,16 @@
 // The window gets the number of new mails while the user looks at another window.
 import { chromium } from "playwright";
-const [, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  p = await b.newPage();
+const [, url] = process.argv.slice(2);
+const b = await chromium.launch();
+const p = await b.newPage();
 p.setDefaultTimeout(8000);
 const ok = (n, v, x = "") => {
   console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
   if (!v) process.exitCode = 1;
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
-let more = 0,
-  focus = true;
+let more = 0;
+const focus = true;
 const told = [];
 p.on("request", (r) => {
   if (r.url().endsWith("/window/news")) told.push(r.postDataJSON().N);
@@ -20,12 +20,12 @@ await p.addInitScript(() => {
   document.hasFocus = () => window.looking;
 });
 await p.route("**/api/state", async (r) => {
-  const res = await r.fetch(),
-    s = await res.json(),
-    put = (g, n) => {
-      const row = s.rows.find((x) => x.group === g);
-      s.fresh[row.key] = { 1: n };
-    };
+  const res = await r.fetch();
+  const s = await res.json();
+  const put = (g, n) => {
+    const row = s.rows.find((x) => x.group === g);
+    s.fresh[row.key] = { 1: n };
+  };
   s.fresh = {};
   if (more) {
     put(3, more);

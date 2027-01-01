@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  c = await b.newContext({ viewport: { width: 1440, height: 900 } });
+const [S, url] = process.argv.slice(2);
+const b = await chromium.launch();
+const c = await b.newContext({ viewport: { width: 1440, height: 900 } });
 await c.addInitScript(() => {
   window.print = () => {
     document.documentElement.dataset.printed = "yes";
@@ -15,15 +15,15 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  toast = (s) => p.locator("#toast", { hasText: s }).waitFor(),
-  btn = (n) => p.locator("#desk").getByRole("button", { name: n, exact: true }),
-  text = () => p.inputValue("[name=text]"),
-  shot = (n) => p.screenshot({ path: `${S}/o/b-${n}.png` });
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const toast = (s) => p.locator("#toast", { hasText: s }).waitFor();
+const btn = (n) => p.locator("#desk").getByRole("button", { name: n, exact: true });
+const text = () => p.inputValue("[name=text]");
+const shot = (n) => p.screenshot({ path: `${S}/o/b-${n}.png` });
 await p.goto(url);
 await toast("new");
 await p.evaluate(() =>

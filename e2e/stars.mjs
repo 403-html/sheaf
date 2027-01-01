@@ -14,20 +14,20 @@ const until = async (v) => {
   return (await num()) === v;
 };
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  hint = p.locator("#hint"),
-  row = (i) => p.locator("#list .row.mail").nth(i),
-  num = async () =>
-    Number(
-      await p
-        .locator('#side a[href="#starred"] .num')
-        .innerText()
-        .catch(() => "0"),
-    );
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const hint = p.locator("#hint");
+const row = (i) => p.locator("#list .row.mail").nth(i);
+const num = async () =>
+  Number(
+    await p
+      .locator('#side a[href="#starred"] .num')
+      .innerText()
+      .catch(() => "0"),
+  );
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 ok("first bubble", /Whole inbox/.test(await hint.innerText()));
@@ -49,8 +49,8 @@ await go("inbox");
 await p.waitForTimeout(300);
 const subj = await p.locator("#list .row.mail:not(:has(.starred))").nth(3).innerText();
 console.log(subj.replace(/\n/g, "|"));
-const all = p.locator("#list .row.mail:not(:has(.starred))"),
-  plain = { last: () => all.nth(3) };
+const all = p.locator("#list .row.mail:not(:has(.starred))");
+const plain = { last: () => all.nth(3) };
 await plain.last().hover();
 ok("no way to add on a row", !(await plain.last().getByRole("button", { name: "Star", exact: true }).count()));
 await plain.last().click({ button: "right" });
@@ -75,9 +75,9 @@ ok(
 );
 await sw.scrollIntoViewIfNeeded();
 await p.screenshot({ path: S + "/st2.png" });
-const keep = p.locator('#list [data-word="stars-keep"]'),
-  off = async () =>
-    p.evaluate(async () => (await (await fetch("/api/state")).json()).builtins.find((b) => b.name === "Starred").off);
+const keep = p.locator('#list [data-word="stars-keep"]');
+const off = async () =>
+  p.evaluate(async () => (await (await fetch("/api/state")).json()).builtins.find((b) => b.name === "Starred").off);
 ok("keep is on", (await keep.getAttribute("aria-checked")) === "true");
 await keep.click();
 await p.waitForTimeout(2500);

@@ -1,9 +1,9 @@
 // Export and import of settings, groups and rules in a .sheaf file.
 import { chromium } from "playwright";
 import fs from "fs";
-const [S, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  p = await b.newPage({ viewport: { width: 1200, height: 860 } });
+const [S, url] = process.argv.slice(2);
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1200, height: 860 } });
 p.setDefaultTimeout(8000);
 const ok = (n, v, x = "") => {
   console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
@@ -11,32 +11,32 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const post = (u, d) =>
-    p.evaluate(
-      async ([u, d]) =>
-        (
-          await fetch("/api/" + u, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(d),
-          })
-        ).status,
-      [u, d],
-    ),
-  state = () => p.evaluate(async () => (await fetch("/api/state")).json());
-const box = p.locator("dialog.box"),
-  tab = async () => {
-    await p.evaluate(() => {
-      location.hash = encodeURIComponent("settings/transfer");
-    });
-    await p.getByRole("button", { name: "Export", exact: true }).waitFor();
-  },
-  give = async (o) => {
-    await p.locator("#list input[type=file]").setInputFiles({
-      name: "x.sheaf",
-      mimeType: "",
-      buffer: Buffer.from(typeof o === "string" ? o : JSON.stringify(o)),
-    });
-  };
+  p.evaluate(
+    async ([u, d]) =>
+      (
+        await fetch("/api/" + u, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(d),
+        })
+      ).status,
+    [u, d],
+  );
+const state = () => p.evaluate(async () => (await fetch("/api/state")).json());
+const box = p.locator("dialog.box");
+const tab = async () => {
+  await p.evaluate(() => {
+    location.hash = encodeURIComponent("settings/transfer");
+  });
+  await p.getByRole("button", { name: "Export", exact: true }).waitFor();
+};
+const give = async (o) => {
+  await p.locator("#list input[type=file]").setInputFiles({
+    name: "x.sheaf",
+    mimeType: "",
+    buffer: Buffer.from(typeof o === "string" ? o : JSON.stringify(o)),
+  });
+};
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor({ timeout: 25000 });
 await post("pref", { Name: "intro", Value: "2" });
@@ -50,8 +50,8 @@ const [file] = await Promise.all([
   p.getByRole("button", { name: "Export", exact: true }).click(),
 ]);
 ok("name of the file", /^Sheaf \d{4}-\d\d-\d\d\.sheaf$/.test(file.suggestedFilename()), file.suggestedFilename());
-const text = fs.readFileSync(await file.path(), "utf8"),
-  data = JSON.parse(text);
+const text = fs.readFileSync(await file.path(), "utf8");
+const data = JSON.parse(text);
 ok(
   "has the group, no accounts",
   data.groups.own1.title === "Parcels" && !/demo|127\.0\.0\.1|private/i.test(text),

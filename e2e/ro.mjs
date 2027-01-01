@@ -10,16 +10,16 @@ const ok = (n, v, x = "") => {
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(400);
-  },
-  items = async () => (await p.getByRole("menuitem").allInnerTexts()).join("|"),
-  esc = async () => {
-    await p.keyboard.press("Escape");
-    await p.waitForTimeout(100);
-  };
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(400);
+};
+const items = async () => (await p.getByRole("menuitem").allInnerTexts()).join("|");
+const esc = async () => {
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(100);
+};
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.locator("#hint button").click();
@@ -58,8 +58,8 @@ await p.waitForTimeout(200);
 await p.locator(".folders-all > summary").click();
 for (const d of await p.locator("#side details.tree summary").all()) await d.click();
 await p.waitForTimeout(200);
-const own = p.locator("#side .own"),
-  n = await own.count();
+const own = p.locator("#side .own");
+const n = await own.count();
 ok("own folders are there", n > 0);
 ok("no New folder, no menu button", !(await p.locator("#side .add").count()) && !(await own.locator("button").count()));
 const col = (s) =>

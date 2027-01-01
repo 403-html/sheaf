@@ -10,12 +10,12 @@ const ok = (n, v, x = "") => {
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  st = () => p.evaluate(async () => (await fetch("api/state")).json());
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const st = () => p.evaluate(async () => (await fetch("api/state")).json());
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.locator("#hint button").click();

@@ -9,18 +9,18 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.mouse.move(5, 5);
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  rows = p.locator("#list .row"),
-  num = async (h) =>
-    Number((await p.locator(`#side a[href="#${encodeURIComponent(h)}"] .num`).innerText()).replace(/\D/g, ""));
-const names = (r) => r.locator(".acts button").evaluateAll((x) => x.map((e) => e.getAttribute("aria-label"))),
-  q = (r, n) => r.locator(`.quick[aria-label="${n}"]`),
-  high = () => rows.first().evaluate((e) => e.getBoundingClientRect().height);
+  await p.mouse.move(5, 5);
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const rows = p.locator("#list .row");
+const num = async (h) =>
+  Number((await p.locator(`#side a[href="#${encodeURIComponent(h)}"] .num`).innerText()).replace(/\D/g, ""));
+const names = (r) => r.locator(".acts button").evaluateAll((x) => x.map((e) => e.getAttribute("aria-label")));
+const q = (r, n) => r.locator(`.quick[aria-label="${n}"]`);
+const high = () => rows.first().evaluate((e) => e.getBoundingClientRect().height);
 let calls = [];
 await p.route("**/api/batch", async (r) => {
   calls.push(r.request().postDataJSON().steps);
@@ -38,8 +38,8 @@ await p.reload();
 await rows.first().waitFor();
 await p.waitForTimeout(2000);
 await go("g/3");
-const h0 = await high(),
-  old = await names(rows.first());
+const h0 = await high();
+const old = await names(rows.first());
 ok("off at the start", old[0] === "Change group", old.join());
 await go("settings/layout");
 await p.locator('#list [data-word="quick"]').click();
@@ -55,8 +55,8 @@ await p.screenshot({ path: S + "/quick1.png" });
 await rows.first().click({ button: "right" });
 ok("the right click still has it", /Change group/.test(await p.locator("#menu").innerText()));
 await p.keyboard.press("Escape");
-const n0 = await rows.count(),
-  spot = await q(rows.first(), "Bank").boundingBox();
+const n0 = await rows.count();
+const spot = await q(rows.first(), "Bank").boundingBox();
 for (let i = 0; i < 3; i++) {
   await p.mouse.click(spot.x + 8, spot.y + 8);
   await p.waitForTimeout(80);
@@ -104,8 +104,8 @@ for (const g of [2, 6, 4, 1, 3]) {
   await go("g/" + g);
   const l = await rows.evaluateAll((x) =>
     x.map((e) => {
-      const a = e.querySelector(".at-acts").getBoundingClientRect(),
-        i = [...e.querySelectorAll(".acts button")].map((x) => x.getBoundingClientRect());
+      const a = e.querySelector(".at-acts").getBoundingClientRect();
+      const i = [...e.querySelectorAll(".acts button")].map((x) => x.getBoundingClientRect());
       return [
         Math.round(i[0].left - a.left),
         Math.round(i.at(-1).right - a.right),
@@ -123,8 +123,8 @@ for (const g of [2, 6, 4, 1, 3]) {
 await go("g/7");
 ok("not in Spam", (await p.locator("#list .quick").count()) === 0);
 await go("g/5");
-const s0 = await rows.count(),
-  x0 = await num("g/2/Health");
+const s0 = await rows.count();
+const x0 = await num("g/2/Health");
 await rows.first().hover();
 await p.screenshot({ path: S + "/quick3.png" });
 await q(rows.first(), "Health").click();

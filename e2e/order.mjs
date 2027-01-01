@@ -20,16 +20,16 @@ const post = (u, d) =>
     },
     [u, d],
   );
-const ids = (l) => p.locator(`#list [data-unit="${l}"]`).evaluateAll((x) => x.map((e) => e.dataset.id).join()),
-  u = (l, i) => p.locator(`#list [data-unit="${l}"][data-id="${i}"]`),
-  g = (l, i) => u(l, i).locator(".grip").first();
+const ids = (l) => p.locator(`#list [data-unit="${l}"]`).evaluateAll((x) => x.map((e) => e.dataset.id).join());
+const u = (l, i) => p.locator(`#list [data-unit="${l}"][data-id="${i}"]`);
+const g = (l, i) => u(l, i).locator(".grip").first();
 const side = async () => (await p.locator("#side .name").allInnerTexts()).join();
 const drag = async (l, a, b, part, up = true) => {
   await p.evaluate(() => {
     document.querySelector("#list .scroll").scrollTop = 0;
   });
-  const x = await g(l, a).boundingBox(),
-    y = await u(l, b).boundingBox();
+  const x = await g(l, a).boundingBox();
+  const y = await u(l, b).boundingBox();
   await p.mouse.move(x.x + 10, x.y + 15);
   await p.mouse.down();
   await p.mouse.move(x.x + 12, x.y + 30, { steps: 3 });

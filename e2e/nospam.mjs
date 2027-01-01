@@ -9,17 +9,17 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(600);
-  },
-  spam = (l) => l.locator('[aria-label*="pam"]').count(),
-  menu = async () => {
-    const t = await p.locator("#menu").innerText();
-    await p.keyboard.press("Escape");
-    return t;
-  };
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(600);
+};
+const spam = (l) => l.locator('[aria-label*="pam"]').count();
+const menu = async () => {
+  const t = await p.locator("#menu").innerText();
+  await p.keyboard.press("Escape");
+  return t;
+};
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.evaluate(async () => {

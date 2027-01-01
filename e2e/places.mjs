@@ -10,14 +10,14 @@ const ok = (n, v, x = "") => {
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  side = (n) => p.locator(`#side a.nav[title="${n}"]`),
-  names = () => p.locator("#side a.nav .name").allInnerTexts(),
-  toast = (s) => p.locator("#toast", { hasText: s }).waitFor();
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const side = (n) => p.locator(`#side a.nav[title="${n}"]`);
+const names = () => p.locator("#side a.nav .name").allInnerTexts();
+const toast = (s) => p.locator("#toast", { hasText: s }).waitFor();
 await p.goto(url);
 await toast("new");
 await p.locator("#hint button").click();

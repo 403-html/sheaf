@@ -34,9 +34,9 @@ await p
   .getByRole("button", { name: /new group|add/i })
   .first()
   .click();
-const d = p.locator("dialog.box"),
-  n = d.locator("#group-name"),
-  w = d.locator(".slash");
+const d = p.locator("dialog.box");
+const n = d.locator("#group-name");
+const w = d.locator(".slash");
 ok("no warning at the start", await w.isHidden());
 await n.pressSequentially("Work");
 ok("still none", await w.isHidden());
@@ -57,9 +57,9 @@ await p.waitForTimeout(400);
 await p.getByRole("button", { name: "Set up", exact: true }).click();
 await d.waitFor();
 await p.waitForTimeout(300);
-const f = d.locator("input.field"),
-  go = d.locator(".textbtn").first(),
-  s = d.locator("label.sure input").last();
+const f = d.locator("input.field");
+const go = d.locator(".textbtn").first();
+const s = d.locator("label.sure input").last();
 await s.check();
 ok("a group with / waits", await go.isDisabled());
 await d.getByLabel("Folder for Work/Taxes").fill("Taxes");

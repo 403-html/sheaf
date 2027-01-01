@@ -13,16 +13,16 @@ const ok = (n, v) => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
-const m = p.locator("#menu"),
-  items = async () => await m.locator("button .name").allInnerTexts(),
-  go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = h;
-    }, encodeURIComponent(h));
-    await p.waitForTimeout(500);
-  },
-  st = () => p.evaluate(async () => (await fetch("api/state")).json()),
-  it = (n) => m.getByRole("menuitem", { name: n, exact: true });
+const m = p.locator("#menu");
+const items = async () => await m.locator("button .name").allInnerTexts();
+const go = async (h) => {
+  await p.evaluate((h) => {
+    location.hash = h;
+  }, encodeURIComponent(h));
+  await p.waitForTimeout(500);
+};
+const st = () => p.evaluate(async () => (await fetch("api/state")).json());
+const it = (n) => m.getByRole("menuitem", { name: n, exact: true });
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.locator("#hint button").click();
@@ -35,8 +35,8 @@ await p.waitForTimeout(400);
 ok("stays open", await m.isVisible());
 console.log(await items());
 await p.screenshot({ path: S + "/ctx1.png" });
-const r = await row("Allegro").boundingBox(),
-  q = await m.boundingBox();
+const r = await row("Allegro").boundingBox();
+const q = await m.boundingBox();
 ok("opens at the mouse", Math.abs(q.x - r.x - 300) < 3 && Math.abs(q.y - r.y - 20) < 8);
 await p.keyboard.press("Escape");
 ok("Escape closes", !(await m.isVisible()) && !(await p.locator(".row.held").count()));

@@ -25,10 +25,10 @@ await p.evaluate(async () => {
 await p.reload();
 await p.locator("#list .row").first().waitFor();
 await go("g/2");
-const th = async () => (await p.locator("#list .th").innerText()).replace(/\n+/g, "|"),
-  last = await p.evaluate(async () =>
-    (await (await fetch("/api/state")).json()).rows.filter((r) => r.group === 2).map((r) => r.last),
-  );
+const th = async () => (await p.locator("#list .th").innerText()).replace(/\n+/g, "|");
+const last = await p.evaluate(async () =>
+  (await (await fetch("/api/state")).json()).rows.filter((r) => r.group === 2).map((r) => r.last),
+);
 console.log(await th());
 const t = await p.locator("#list").innerText();
 ok(

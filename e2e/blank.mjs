@@ -15,18 +15,18 @@ await p.screenshot({ path: S + "/b0.png" });
 await p.locator("#hint button").click();
 await p.getByRole("button", { name: "Not now" }).click();
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(350);
-  },
-  e = async () =>
-    (
-      await p
-        .locator("#list .empty")
-        .innerText()
-        .catch(() => "-")
-    ).replace(/\n+/g, " | ");
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(350);
+};
+const e = async () =>
+  (
+    await p
+      .locator("#list .empty")
+      .innerText()
+      .catch(() => "-")
+  ).replace(/\n+/g, " | ");
 await p.locator(".row .acts .ib").nth(3).click();
 await p.locator("#toast.waits").waitFor();
 await p.waitForTimeout(700);

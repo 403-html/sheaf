@@ -24,12 +24,12 @@ await p.reload();
 await p.locator("#side .kind").first().waitFor();
 await p.waitForTimeout(1500);
 console.log((await p.locator("#side .kind").allInnerTexts()).map((x) => x.replace(/\n/g, " ")).join(" | "));
-const s = await p.evaluate(async () => (await fetch("api/state")).json()),
-  kinds = new Set(s.rows.filter((r) => r.group === 2).flatMap((r) => r.reasons));
+const s = await p.evaluate(async () => (await fetch("api/state")).json());
+const kinds = new Set(s.rows.filter((r) => r.group === 2).flatMap((r) => r.reasons));
 ok("all kinds that have mail", (await p.locator("#side .kind").filter({ hasNotText: /\D0$/ }).count()) === kinds.size);
-const one = p.locator("#side .kind a").first(),
-  name = await one.locator(".name").innerText(),
-  n = await one.locator(".num").innerText();
+const one = p.locator("#side .kind a").first();
+const name = await one.locator(".name").innerText();
+const n = await one.locator(".num").innerText();
 await one.click();
 await p.waitForTimeout(400);
 ok(

@@ -9,20 +9,20 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const page = async () => {
-    await p.evaluate(() => {
-      location.hash = "g%2F3";
-    });
-    await p.waitForTimeout(250);
-    await p.evaluate(() => {
-      location.hash = "settings%2Faccounts";
-    });
-    await p.locator("#boxes .select").waitFor();
-  },
-  R = p.locator("#read"),
-  st = () => p.evaluate(async () => (await fetch("api/state")).json());
-const toast = (t) => p.locator("#toast", { hasText: t }).waitFor(),
-  acc = async (n) => (await st()).accounts.find((a) => a.id === n),
-  btn = (n) => R.getByRole("button", { name: n, exact: true });
+  await p.evaluate(() => {
+    location.hash = "g%2F3";
+  });
+  await p.waitForTimeout(250);
+  await p.evaluate(() => {
+    location.hash = "settings%2Faccounts";
+  });
+  await p.locator("#boxes .select").waitFor();
+};
+const R = p.locator("#read");
+const st = () => p.evaluate(async () => (await fetch("api/state")).json());
+const toast = (t) => p.locator("#toast", { hasText: t }).waitFor();
+const acc = async (n) => (await st()).accounts.find((a) => a.id === n);
+const btn = (n) => R.getByRole("button", { name: n, exact: true });
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.locator("#hint button").click();
@@ -66,7 +66,7 @@ const menu = p.locator("[role=menu]");
 console.log("menu", (await menu.innerText()).replace(/\n/g, ","));
 ok("no Sent in the menu", !/Sent|Drafts|Trash|INBOX/.test(await menu.innerText()));
 await menu.getByText("Spamverdacht").click();
-let t0 = Date.now();
+const t0 = Date.now();
 while (!(await acc(id)).spam.includes("Spamverdacht") && Date.now() - t0 < 9000) await p.waitForTimeout(100);
 ok("spam folder added", (await acc(id)).spam.includes("Spamverdacht"));
 console.log("ms", Date.now() - t0);

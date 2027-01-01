@@ -13,8 +13,8 @@ let posts = 0;
 p.on("request", (r) => {
   if (r.method() === "POST" && r.url().endsWith("api/shelve")) posts++;
 });
-const box = p.locator("dialog.box"),
-  btn = (n) => box.getByRole("button", { name: n, exact: true });
+const box = p.locator("dialog.box");
+const btn = (n) => box.getByRole("button", { name: n, exact: true });
 const open = async () => {
   await p.evaluate(() => {
     location.hash = "settings%2Faccounts";

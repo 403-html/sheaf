@@ -11,13 +11,13 @@ p.on("response", async (r) => {
   }
 });
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  rows = p.locator("#list .row"),
-  all = p.locator("#list .th .tick");
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const rows = p.locator("#list .row");
+const all = p.locator("#list .th .tick");
 const say = async (w) => {
   for (let i = 0; i < 12; i++) {
     const t = await p

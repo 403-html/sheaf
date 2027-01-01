@@ -4,28 +4,26 @@ const b = await chromium.launch();
 const pg = await b.newPage({ viewport: { width: 1300, height: 700 } });
 pg.setDefaultTimeout(8000);
 pg.on("pageerror", (e) => console.log("PAGEERROR", e.message));
-const ev = (f, a) => pg.evaluate(f, a),
-  info = () =>
-    ev(() => {
-      const s = document.querySelector("#list .scroll"),
-        t = s.querySelector(".table"),
-        r = [...t.querySelectorAll(".row")],
-        v = s.getBoundingClientRect();
-      const seen = r.filter((x) => {
-        const b = x.getBoundingClientRect();
-        return b.bottom > v.top + 34 && b.top < v.bottom;
-      });
-      return {
-        total: t.getAttribute("aria-rowcount") - 1,
-        drawn: r.length,
-        heights: [...new Set(r.map((x) => x.getBoundingClientRect().height))].join(),
-        first: seen[0]?.getAttribute("aria-rowindex") - 2,
-        visible: seen.length,
-        order: r.every(
-          (x, i) => !i || +x.getAttribute("aria-rowindex") === +r[i - 1].getAttribute("aria-rowindex") + 1,
-        ),
-      };
+const ev = (f, a) => pg.evaluate(f, a);
+const info = () =>
+  ev(() => {
+    const s = document.querySelector("#list .scroll");
+    const t = s.querySelector(".table");
+    const r = [...t.querySelectorAll(".row")];
+    const v = s.getBoundingClientRect();
+    const seen = r.filter((x) => {
+      const b = x.getBoundingClientRect();
+      return b.bottom > v.top + 34 && b.top < v.bottom;
     });
+    return {
+      total: t.getAttribute("aria-rowcount") - 1,
+      drawn: r.length,
+      heights: [...new Set(r.map((x) => x.getBoundingClientRect().height))].join(),
+      first: seen[0]?.getAttribute("aria-rowindex") - 2,
+      visible: seen.length,
+      order: r.every((x, i) => !i || +x.getAttribute("aria-rowindex") === +r[i - 1].getAttribute("aria-rowindex") + 1),
+    };
+  });
 await pg.goto(url);
 await pg.locator("#toast", { hasText: "new" }).waitFor();
 await pg.locator("#hint button").click();

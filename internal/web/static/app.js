@@ -101,25 +101,25 @@ const ACTIONS = {
     ["trash", "remove", "delete"],
   ],
 };
-const PAGE = 200,
-  REMOTE = 100; // mails per load, from the database and from a mail server
-let state = null,
-  account = 0,
-  busy = 0;
-let mails = { items: [], total: 0 },
-  current = null,
-  cursor = -1,
-  query = "",
-  seek = "",
-  request = 0,
-  images = false;
-const selected = new Set(),
-  chosen = new Set(); // mails, and rows of a group list
+const PAGE = 200;
+const REMOTE = 100; // mails per load, from the database and from a mail server
+let state = null;
+let account = 0;
+let busy = 0;
+let mails = { items: [], total: 0 };
+let current = null;
+let cursor = -1;
+let query = "";
+let seek = "";
+let request = 0;
+let images = false;
+const selected = new Set();
+const chosen = new Set(); // mails, and rows of a group list
 let maker = null; // the open pattern editor
-let pager,
-  loading = 0,
-  compose = null,
-  leaves = [];
+let pager;
+let loading = 0;
+let compose = null;
+let leaves = [];
 const ROLES = { sent: "send", drafts: "drafts", archive: "archive", trash: "remove", spam: "spam", "": "folder" };
 // An account can have more than one spam folder, so each keeps its own name.
 const roleName = (r) => (r && r !== "spam" && r in ROLES ? tr("role-" + r) : "");
@@ -152,8 +152,8 @@ const here = (r) => (account && r.parts?.[account]) || r;
 const accName = (id) => (id ? (state.accounts.find((a) => a.id === id)?.name ?? tr("removed")) : tr("all-accounts"));
 const count = (rows, k) => rows.reduce((a, r) => a + sum(r[k]), 0);
 const when = (t) => {
-  const d = new Date(t * 1000),
-    now = new Date();
+  const d = new Date(t * 1000);
+  const now = new Date();
   if (d.toDateString() === now.toDateString())
     return d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   return d.toLocaleDateString(locale(), {
@@ -257,8 +257,8 @@ function applyLook() {
 }
 light.addEventListener("change", applyLook);
 // The width of the list in percent. Empty means the default.
-const split = $("#split"),
-  panes = $("#panes");
+const split = $("#split");
+const panes = $("#panes");
 function setSplit(v) {
   v ? panes.style.setProperty("--split", v + "%") : panes.style.removeProperty("--split");
   const now = Math.round(($("#list").offsetWidth / panes.offsetWidth) * 100);
@@ -266,8 +266,8 @@ function setSplit(v) {
 }
 const keepSplit = (px) => {
   // the same limits as in the CSS
-  const w = panes.offsetWidth,
-    v = ((Math.max(300, Math.min(w - 400, px)) / w) * 100).toFixed(1);
+  const w = panes.offsetWidth;
+  const v = ((Math.max(300, Math.min(w - 400, px)) / w) * 100).toFixed(1);
   setSplit(v);
   return v;
 };
@@ -299,16 +299,16 @@ split.addEventListener("keydown", (e) => {
   }
 });
 // The open mail and the draft share the space: next to each other, or one above the other.
-const desk = $("#desk"),
-  cut = $("#cut"),
-  dock = $("#dock"),
-  SIDES = { left: "right", right: "left", above: "below", below: "above" };
+const desk = $("#desk");
+const cut = $("#cut");
+const dock = $("#dock");
+const SIDES = { left: "right", right: "left", above: "below", below: "above" };
 const fits = () => ({ beside: desk.offsetWidth >= 720, stacked: desk.offsetHeight >= 420 });
 // Where the mail goes. Without a choice of the user, the space decides.
 function sideOf() {
-  const { beside, stacked } = fits(),
-    p = state?.prefs.place || (desk.offsetWidth >= 900 ? "left" : "above"),
-    side = p === "left" || p === "right";
+  const { beside, stacked } = fits();
+  const p = state?.prefs.place || (desk.offsetWidth >= 900 ? "left" : "above");
+  const side = p === "left" || p === "right";
   if (side && !beside) return p === "left" ? "above" : "below";
   if (!side && !stacked && beside) return p === "above" ? "left" : "right";
   return p;
@@ -318,9 +318,9 @@ const beside = () => {
 };
 // Shows the panels that have something in them. In a narrow window, a small draft is a bar at the bottom.
 function arrange() {
-  const mail = !!(current || maker) && !compose?.alone,
-    small = !!compose?.small,
-    is = { open: mail || compose, mail, small, narrow: !wide() };
+  const mail = !!(current || maker) && !compose?.alone;
+  const small = !!compose?.small;
+  const is = { open: mail || compose, mail, small, narrow: !wide() };
   for (const [k, on] of Object.entries(is)) panes.classList.toggle(k, !!on);
   $("#read").hidden = !mail;
   $("#draft").hidden = !compose;
@@ -339,13 +339,13 @@ function setCut(v) {
   v ? desk.style.setProperty("--mail", v + "%") : desk.style.removeProperty("--mail");
   cut.setAttribute("aria-valuenow", Math.round(v || 50));
 }
-const upright = () => ["left", "right"].includes(desk.dataset.place),
-  mailSize = () => $("#read")[upright() ? "offsetWidth" : "offsetHeight"];
+const upright = () => ["left", "right"].includes(desk.dataset.place);
+const mailSize = () => $("#read")[upright() ? "offsetWidth" : "offsetHeight"];
 const keepCut = (px) => {
   // the same limits as in the CSS
-  const all = desk[upright() ? "offsetWidth" : "offsetHeight"],
-    [least, rest] = upright() ? [340, 340] : [150, 200],
-    v = ((Math.max(least, Math.min(all - rest, px)) / all) * 100).toFixed(1);
+  const all = desk[upright() ? "offsetWidth" : "offsetHeight"];
+  const [least, rest] = upright() ? [340, 340] : [150, 200];
+  const v = ((Math.max(least, Math.min(all - rest, px)) / all) * 100).toFixed(1);
   setCut(v);
   return v;
 };
@@ -354,10 +354,10 @@ cut.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   cut.setPointerCapture(e.pointerId);
   cut.classList.add("on");
-  const at = (e) => (upright() ? e.clientX : e.clientY),
-    from = at(e),
-    size = mailSize(),
-    way = ["left", "above"].includes(desk.dataset.place) ? 1 : -1;
+  const at = (e) => (upright() ? e.clientX : e.clientY);
+  const from = at(e);
+  const size = mailSize();
+  const way = ["left", "above"].includes(desk.dataset.place) ? 1 : -1;
   let v;
   cut.onpointermove = (e) => {
     v = keepCut(size + (at(e) - from) * way);
@@ -396,8 +396,8 @@ function mover(pane) {
     e.preventDefault();
     btn.focus();
     btn.setPointerCapture(e.pointerId);
-    let side = "",
-      moved = false;
+    let side = "";
+    let moved = false;
     const end = (save) => {
       btn.onpointermove = btn.onpointerup = btn.onpointercancel = btn.onlostpointercapture = null;
       document.body.classList.remove("dragging");
@@ -408,10 +408,10 @@ function mover(pane) {
     btn.onpointermove = (m) => {
       if (!moved && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 6) return;
       moved = true;
-      const r = desk.getBoundingClientRect(),
-        x = (m.clientX - r.left) / r.width,
-        y = (m.clientY - r.top) / r.height,
-        near = { left: x, right: 1 - x, above: y, below: 1 - y };
+      const r = desk.getBoundingClientRect();
+      const x = (m.clientX - r.left) / r.width;
+      const y = (m.clientY - r.top) / r.height;
+      const near = { left: x, right: 1 - x, above: y, below: 1 - y };
       side = can().sort((a, b) => near[a] - near[b])[0];
       document.body.classList.add("dragging");
       $("#" + pane).classList.add("lifted");
@@ -497,9 +497,9 @@ const parse = () => {
   return kind === "g" ? { h, kind, arg: rest[0], sub: rest[1] ?? "" } : { h, kind, arg: rest.join("/") };
 };
 function filter() {
-  const { kind, arg } = parse(),
-    f = new URLSearchParams(),
-    all = query && kind === "g" && arg !== "7"; // a search looks in all groups
+  const { kind, arg } = parse();
+  const f = new URLSearchParams();
+  const all = query && kind === "g" && arg !== "7"; // a search looks in all groups
   if (account) f.set("account", account);
   if (query) f.set("q", query);
   if (kind === "unread" || kind === "starred") f.set(kind, "");
@@ -514,8 +514,8 @@ const folder = () => {
   if (PLACES.includes(kind)) return { account, name: "", role: kind, local: false };
   if (kind !== "f") return null;
   const i = arg.indexOf("/");
-  const id = Number(arg.slice(0, i)),
-    name = arg.slice(i + 1);
+  const id = Number(arg.slice(0, i));
+  const name = arg.slice(i + 1);
   return {
     account: id,
     name,
@@ -589,8 +589,8 @@ let inside = { at: "" };
 const insideAt = () => JSON.stringify([query, account, parse().h]);
 function pour(more) {
   if (inside.at !== insideAt() || mails.poured || !inside.items?.length || mails.items.length < mails.total) return;
-  const have = new Set(mails.items.map((m) => m.id)),
-    extra = inside.items.filter((m) => !have.has(m.id) && !gone(m));
+  const have = new Set(mails.items.map((m) => m.id));
+  const extra = inside.items.filter((m) => !have.has(m.id) && !gone(m));
   mails = {
     ...mails,
     poured: true,
@@ -604,8 +604,8 @@ async function look4text(f) {
   const at = insideAt();
   if (inside.at === at || query.length < 3 || parse().arg === "7") return;
   inside.stop?.abort();
-  const stop = new AbortController(),
-    mine = (inside = { at, stop, wait: true });
+  const stop = new AbortController();
+  const mine = (inside = { at, stop, wait: true });
   try {
     const p = await api("inside?" + f, undefined, stop.signal);
     mine.items = p.items;
@@ -625,9 +625,9 @@ async function fetchMails(more) {
     mails = { items: [], total: 0 };
     return;
   }
-  const id = ++request,
-    f = filter(),
-    box = folder();
+  const id = ++request;
+  const f = filter();
+  const box = folder();
   if (box?.local) {
     f.set("account", box.account);
     f.set("folder", box.name);
@@ -666,8 +666,8 @@ async function fetchMails(more) {
   const p = await api("mails?" + f);
   if (id !== request) return;
   // New mail moves the pages, so a mail can come twice.
-  const have = new Set(mails.items.map((m) => m.id)),
-    extra = p.items.filter((m) => !have.has(m.id));
+  const have = new Set(mails.items.map((m) => m.id));
+  const extra = p.items.filter((m) => !have.has(m.id));
   mails = drop(
     !more
       ? p
@@ -712,8 +712,8 @@ async function go() {
   if (at.kind === "settings" && !["layout", "language"].includes(at.arg) && wide() && state.accounts.length && !compose)
     openAccount(account || state.accounts[0].id, true);
   // Local data is fast. A skeleton for a few milliseconds would only flicker.
-  const f = folder(),
-    slow = setTimeout(render, f && !f.local ? 0 : 120);
+  const f = folder();
+  const slow = setTimeout(render, f && !f.local ? 0 : 120);
   try {
     await loadMails();
   } catch (e) {
@@ -725,26 +725,26 @@ async function go() {
   if (backAt) toPlace(backAt);
 }
 // Back from a group, the list shows the same place, and the row that was open.
-let leftAt = null,
-  backAt = null;
+let leftAt = null;
+let backAt = null;
 function toPlace({ key, at }) {
-  const t = $("#list .table"),
-    i = t?.find?.((r) => r.key === key) ?? -1;
+  const t = $("#list .table");
+  const i = t?.find?.((r) => r.key === key) ?? -1;
   t?.goto?.(at);
   if (i >= 0) t.show(i);
 }
 // ---- queue ----
 
 // Clicks on mail wait here, so that many of them go to the mail server together.
-const GAP = 2500,
-  LONGEST = 15000,
-  MOST = 500; // the server takes 500 steps at once
-let queue = [],
-  sending = [],
-  working = false,
-  timer = 0,
-  firstAt = 0,
-  carry = [];
+const GAP = 2500;
+const LONGEST = 15000;
+const MOST = 500; // the server takes 500 steps at once
+let queue = [];
+let sending = [];
+let working = false;
+let timer = 0;
+let firstAt = 0;
+let carry = [];
 const waiting = () => [...sending, ...queue];
 const queuing = () => working || queue.length > 0;
 const gone = (m) =>
@@ -758,8 +758,8 @@ const gone = (m) =>
 // Mails in the queue leave the page at once, also from the numbers.
 function drop(p) {
   marked(p.items);
-  const items = waiting().length ? p.items.filter((m) => !gone(m)) : p.items,
-    n = p.items.length - items.length;
+  const items = waiting().length ? p.items.filter((m) => !gone(m)) : p.items;
+  const n = p.items.length - items.length;
   return { ...p, items, total: p.total - n, skip: (p.skip ?? 0) + n };
 }
 function conceal(items) {
@@ -828,13 +828,13 @@ const waits = () => {
     : tr("queue-rules", { n: queue.length });
 };
 // The title of the window shows how many mails came since the user looked at it. Spam and suspicious mail do not count.
-let unseen = 0,
-  lastFresh = null;
+let unseen = 0;
+let lastFresh = null;
 function tellWindow() {
   const all = state.rows
-      .filter((r) => ![1, 7, 8].includes(r.group) && !r.mine)
-      .reduce((n, r) => n + Object.values(state.fresh[r.key] ?? {}).reduce((a, b) => a + b, 0), 0),
-    more = lastFresh === null ? 0 : Math.max(0, all - lastFresh);
+    .filter((r) => ![1, 7, 8].includes(r.group) && !r.mine)
+    .reduce((n, r) => n + Object.values(state.fresh[r.key] ?? {}).reduce((a, b) => a + b, 0), 0);
+  const more = lastFresh === null ? 0 : Math.max(0, all - lastFresh);
   lastFresh = all;
   if (state.window && more && !document.hasFocus()) sayUnseen(unseen + more);
 }
@@ -916,15 +916,15 @@ async function sendQueue() {
   if (!queue.length) return;
   sending = queue;
   queue = [];
-  const list = sending,
-    last = state.batches[0]?.id ?? 0,
-    at = parse(),
-    was = at.kind === "key" ? rowOf(at.arg) : null;
+  const list = sending;
+  const last = state.batches[0]?.id ?? 0;
+  const at = parse();
+  const was = at.kind === "key" ? rowOf(at.arg) : null;
   doing = tr("queue-busy", { n: list.reduce((t, q) => t + q.n, 0) });
   setWorking(true);
   toast("");
-  let rs = [],
-    err;
+  const rs = [];
+  let err;
   await sendMarks();
   try {
     for (let all = stepsOf(list); all.length; all = all.slice(MOST))
@@ -949,13 +949,13 @@ async function sendQueue() {
   if (queue.length) return announce(); // the next result also tells about this one
   const all = carry;
   carry = [];
-  const made = all.flatMap((c) => c.made),
-    clicks = all.flatMap((c) => c.list),
-    r = {};
+  const made = all.flatMap((c) => c.made);
+  const clicks = all.flatMap((c) => c.list);
+  const r = {};
   for (const x of all.flatMap((c) => c.rs)) for (const k in x) if (typeof x[k] === "number") r[k] = (r[k] ?? 0) + x[k];
   const parts = ["archived", "deleted", "spam"].filter((k) => r[k]).map((k) => tr("done-" + k, { n: r[k] }));
-  const regroups = clicks.filter((q) => q.move).length,
-    rules = clicks.filter((q) => q.rule).length;
+  const regroups = clicks.filter((q) => q.move).length;
+  const rules = clicks.filter((q) => q.rule).length;
   if (regroups) parts.push(tr("done-grouped", { n: regroups }));
   if (rules) parts.push(tr("done-rules", { n: rules }));
   if (r.restored) parts.push(tr("done-inbox", { n: r.restored }));
@@ -1026,7 +1026,8 @@ async function run(path, body, done, first) {
   busy++;
   renderTop();
   const last = state.batches[0]?.id ?? 0;
-  let r, err;
+  let r;
+  let err;
   try {
     r = await api(path, body);
     first?.(r);
@@ -1046,9 +1047,9 @@ async function run(path, body, done, first) {
   if (text) toast(text, { undo: made.length ? () => undo(made) : null });
 }
 async function undo(ids) {
-  let back = 0,
-    lost = 0,
-    bad = "";
+  let back = 0;
+  let lost = 0;
+  let bad = "";
   if (queuing()) await drain();
   busy++;
   toast("");
@@ -1076,11 +1077,11 @@ const moved = (what) => (r) =>
 // Mail with the lock stays, and the message tells how many.
 const stays = (r) => (r.locked ? tr("done-locked", { n: r.locked }) : "");
 const archived = (r) =>
-    r.locked ? (r.archived ? tr("done-archived", { n: r.archived }) + ". " : "") + stays(r) : moved("archived")(r),
-  deleted = moved("deleted"),
-  spammed = moved("spam");
-let scanning = false,
-  again = false;
+  r.locked ? (r.archived ? tr("done-archived", { n: r.archived }) + ". " : "") + stays(r) : moved("archived")(r);
+const deleted = moved("deleted");
+const spammed = moved("spam");
+let scanning = false;
+let again = false;
 async function scan(quiet) {
   if (scanning) {
     again ||= quiet === "again";
@@ -1098,9 +1099,9 @@ async function scan(quiet) {
   renderTop();
   if (firstScan()) renderList();
   // After a reload, the server joins this call to the running scan.
-  let pull = null,
-    said = "",
-    at = 0;
+  let pull = null;
+  let said = "";
+  let at = 0;
   const step = async () => {
     try {
       const t = await api("progress");
@@ -1129,8 +1130,8 @@ async function scan(quiet) {
   };
   const poll = setInterval(step, 700);
   setTimeout(step, 80);
-  let text = "",
-    bad = false;
+  let text = "";
+  let bad = false;
   try {
     const r = await api("scan", {});
     text =
@@ -1201,10 +1202,10 @@ const starBtn = (ms, lit) => {
   );
 };
 // Clicks on "read" and "star" show at once and go to the server together, without a message.
-let marks = new Map(),
-  marking = new Map(),
-  markTimer = 0,
-  markRound = null;
+let marks = new Map();
+let marking = new Map();
+let markTimer = 0;
+let markRound = null;
 function flagsOf(map) {
   const out = [];
   for (const Seen of [true, false])
@@ -1221,9 +1222,9 @@ const marked = (items) => {
 };
 // The numbers of the row follow at once. "was" is what the server still counts.
 function tally(m, k, was, now) {
-  const r = rowOf(m.key),
-    box = r?.[k === "seen" ? "unread" : "starred"],
-    by = (k === "seen" ? -1 : 1) * (Number(!!now) - Number(!!was));
+  const r = rowOf(m.key);
+  const box = r?.[k === "seen" ? "unread" : "starred"];
+  const by = (k === "seen" ? -1 : 1) * (Number(!!now) - Number(!!was));
   if (box && by) {
     box[m.account] = (box[m.account] ?? 0) + by;
     if (box[m.account] <= 0) delete box[m.account];
@@ -1266,11 +1267,11 @@ async function sendMarks() {
 }
 function flag(ids, seen, on) {
   if (!seen && !on) for (const id of ids) unstarred.add(id);
-  const set = new Set(ids),
-    known = new Map(); // the mails on the page, as they were
+  const set = new Set(ids);
+  const known = new Map(); // the mails on the page, as they were
   const apply = (v) => {
-    const counted = new Set(),
-      k = seen ? "seen" : "flagged";
+    const counted = new Set();
+    const k = seen ? "seen" : "flagged";
     for (const m of [...mails.items, current].filter(Boolean))
       if (set.has(m.id)) {
         if (seen && !!m.seen !== v && cameNow(m) && !counted.has(m.id)) {
@@ -1287,8 +1288,8 @@ function flag(ids, seen, on) {
   };
   apply(on);
   for (const id of ids) {
-    const old = marks.get(id),
-      { m, ...was } = known.get(id) ?? {};
+    const old = marks.get(id);
+    const { m, ...was } = known.get(id) ?? {};
     marks.set(id, { m, was, ...old, [seen ? "seen" : "flagged"]: on });
   }
   clearTimeout(markTimer);
@@ -1330,19 +1331,19 @@ const grouping = (t, sender, pat, row) => [
 const moveTo = (...a) => enqueue(...grouping(...a));
 // Settings, Layout: the protected groups as icons, in place of "Change group". The right-click menu keeps all targets.
 const quicks = () => (look().quick ? guarded().filter((k) => !ruleOf(k).off) : []);
-const QUICK = 28,
-  TOOL = 36;
+const QUICK = 28;
+const TOOL = 36;
 const quickBtns = (r) =>
   !r || r.moving || r.group > 6 || !r.sender.includes("@")
     ? []
     : quicks().map((k, i, all) => {
-        const here = r.group === 2 && r.reasons.length === 1 && r.reasons[0] === k,
-          b = iconBtn(
-            kindIcon(k),
-            kindName(k),
-            () => moveTo(k, r.sender, r.pattern, r),
-            "quick" + (here ? " here" : "") + (i === all.length - 1 ? " edge" : ""),
-          );
+        const here = r.group === 2 && r.reasons.length === 1 && r.reasons[0] === k;
+        const b = iconBtn(
+          kindIcon(k),
+          kindName(k),
+          () => moveTo(k, r.sender, r.pattern, r),
+          "quick" + (here ? " here" : "") + (i === all.length - 1 ? " edge" : ""),
+        );
         b.disabled = here;
         return b;
       });
@@ -1371,8 +1372,8 @@ function regroup(anchor, sender, group, why = [], pat = "") {
       t === here ? "✓" : guarded().includes(t) ? tr("group-protected") : "",
       () => t !== here && moveTo(t, sender, pat, row),
     ]);
-  const own = group === 3 && row && row.pattern !== "**" && rowActions(row, ["spam"])[0],
-    spam = group !== 2 && (own || banBtn(sender, row));
+  const own = group === 3 && row && row.pattern !== "**" && rowActions(row, ["spam"])[0];
+  const spam = group !== 2 && (own || banBtn(sender, row));
   menu(anchor, [
     ...now,
     ...kinds,
@@ -1456,9 +1457,9 @@ const address = (addr, m, inner = addr, cls = "") =>
 function rowMenu(r) {
   if (chosen.size > 1 && chosen.has(r.key)) return itemsOf(...bulk(state.rows.filter((x) => chosen.has(x.key))));
   const id = Object.keys(r.counts)
-      .map(Number)
-      .find((x) => !account || x === account),
-    tools = rowTools(r, true);
+    .map(Number)
+    .find((x) => !account || x === account);
+  const tools = rowTools(r, true);
   const bin = tools.filter((b) => b.item.icon === "remove");
   const extra = [1, 3].includes(r.group) && banBtn(r.sender, r);
   return itemsOf(
@@ -1478,16 +1479,16 @@ function rowMenu(r) {
 }
 // A right click on a selected mail works for all selected mails.
 function mailMenu(m) {
-  const ms = selected.has(m.id) ? mails.items.filter((x) => selected.has(x.id)) : [m],
-    ids = ms.map((x) => x.id),
-    one = ms.length === 1,
-    g = m.group,
-    row = rowOf(m.key),
-    plain = g < 7,
-    box = folder();
+  const ms = selected.has(m.id) ? mails.items.filter((x) => selected.has(x.id)) : [m];
+  const ids = ms.map((x) => x.id);
+  const one = ms.length === 1;
+  const g = m.group;
+  const row = rowOf(m.key);
+  const plain = g < 7;
+  const box = folder();
   const role = roleIn(box);
-  const seen = ms.some((x) => !x.seen),
-    risky = ms.some((x) => x.group === 1);
+  const seen = ms.some((x) => !x.seen);
+  const risky = ms.some((x) => x.group === 1);
   return itemsOf(
     (one && [
       { icon: "read", text: tr("ctx-open"), run: () => open(m) },
@@ -1547,8 +1548,8 @@ function mailMenu(m) {
 }
 // A page of the left menu can only mark its mail as read.
 const viewMenu = (to) => {
-  const [kind, arg, sub] = to.split("/"),
-    g = Number(arg);
+  const [kind, arg, sub] = to.split("/");
+  const g = Number(arg);
   if (kind === "f") return [];
   if (sub) return groupItems(sub);
   if (g === 2 && kind === "g")
@@ -1643,8 +1644,8 @@ function iconPick(value, onpick) {
     }
   };
   box.addEventListener("keydown", (e) => {
-    const at = btns.indexOf(document.activeElement),
-      step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    const at = btns.indexOf(document.activeElement);
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (step && at >= 0) {
       e.preventDefault();
       choose(ICONS[(at + step + ICONS.length) % ICONS.length]);
@@ -1668,9 +1669,9 @@ const slashNote = (text) => {
 };
 // Without a name it makes a new group. "sender" goes to the new group at once.
 async function editGroup(k = "", sender = "", pat = "") {
-  const was = k ? kindName(k) : "",
-    name = nameField(was),
-    before = k ? kindIcon(k) : "tag";
+  const was = k ? kindName(k) : "";
+  const name = nameField(was);
+  const before = k ? kindIcon(k) : "tag";
   let mark = before;
   name.id = "group-name";
   name.maxLength = 30;
@@ -1720,8 +1721,8 @@ async function editGroup(k = "", sender = "", pat = "") {
   );
   if (!v) return;
   // The default name and icon of a built-in group are not saved, so they follow the language.
-  const Title = !isOwn(k) && k && v.t === tr("kind-" + k) ? "" : v.t,
-    Icon = mark === BUILTIN[k] ? "" : mark;
+  const Title = !isOwn(k) && k && v.t === tr("kind-" + k) ? "" : v.t;
+  const Icon = mark === BUILTIN[k] ? "" : mark;
   let made = "";
   await run(
     "group/save",
@@ -1743,9 +1744,9 @@ async function editGroup(k = "", sender = "", pat = "") {
   row?.querySelector(".tokens button")?.focus();
 }
 async function removeGroup(k) {
-  const b = ruleOf(k),
-    name = kindName(k),
-    n = b.also.length + b.except.length + state.rules.filter((r) => r.action === "group:" + k).length;
+  const b = ruleOf(k);
+  const name = kindName(k);
+  const n = b.also.length + b.except.length + state.rules.filter((r) => r.action === "group:" + k).length;
   if (
     !(await ask(
       tr("group-remove-ask", { name }),
@@ -1763,25 +1764,25 @@ async function removeGroup(k) {
 // Nothing else can start until the server is ready. It gives the result after the user closes the window.
 function blocked(title, path, input, done, note) {
   return new Promise(async (end) => {
-    let r = null,
-      err = "";
-    const text = el("div", { class: "dim", role: "status" }, tr("working")),
-      body = el("div", { class: "busybox" }, el("div", {}, tr("shelve-busy")), text),
-      d = el(
-        "dialog",
-        {
-          class: "box",
-          "aria-label": title,
-          oncancel: (e) => e.preventDefault(),
-          onclose: () => {
-            if (!body.dataset.done) return d.showModal();
-            d.remove();
-            end(r);
-          },
+    let r = null;
+    let err = "";
+    const text = el("div", { class: "dim", role: "status" }, tr("working"));
+    const body = el("div", { class: "busybox" }, el("div", {}, tr("shelve-busy")), text);
+    const d = el(
+      "dialog",
+      {
+        class: "box",
+        "aria-label": title,
+        oncancel: (e) => e.preventDefault(),
+        onclose: () => {
+          if (!body.dataset.done) return d.showModal();
+          d.remove();
+          end(r);
         },
-        el("div", { class: "bar" }, el("h1", { class: "cut" }, title)),
-        body,
-      );
+      },
+      el("div", { class: "bar" }, el("h1", { class: "cut" }, title)),
+      body,
+    );
     document.body.append(d);
     d.showModal();
     const poll = setInterval(async () => {
@@ -1823,7 +1824,8 @@ function blocked(title, path, input, done, note) {
 }
 // The groups of Sheaf become the folders at the provider.
 async function shelveAll() {
-  let list, rest;
+  let list;
+  let rest;
   try {
     const all = await api("shelve");
     list = all.filter((s) => s.group);
@@ -1833,8 +1835,8 @@ async function shelveAll() {
   }
   if (!list.length) return toast(tr("shelve-none"));
   // One line for each group: its folder has the same name in all accounts.
-  const mine = state.accounts.filter((a) => list.some((s) => s.account === a.id)),
-    low = (x) => x.trim().toLowerCase();
+  const mine = state.accounts.filter((a) => list.some((s) => s.account === a.id));
+  const low = (x) => x.trim().toLowerCase();
   const lines = [...new Set(list.map((s) => s.group))]
     .sort((x, y) => (x === "sent") - (y === "sent") || guarded().indexOf(x) - guarded().indexOf(y))
     .map((group) => ({
@@ -1860,14 +1862,14 @@ async function shelveAll() {
       0,
     );
   const missing = (g) =>
-      g.own ? 0 : g.at.filter((s) => !ownFolders(s.account).some((f) => low(f.name) === low(g.field.value))).length,
-    open = (g) => total(g) || missing(g);
-  const on = new Set(lines),
-    mails = el("b", { class: "num" }),
-    old = el("div", { class: "dim under" }),
-    slash = slashNote("slash-folder");
-  const sure = el("input", { type: "checkbox", class: "tick", onchange: () => say() }),
-    tidy = el("input", { type: "checkbox", class: "tick", checked: true, onchange: () => say() });
+    g.own ? 0 : g.at.filter((s) => !ownFolders(s.account).some((f) => low(f.name) === low(g.field.value))).length;
+  const open = (g) => total(g) || missing(g);
+  const on = new Set(lines);
+  const mails = el("b", { class: "num" });
+  const old = el("div", { class: "dim under" });
+  const slash = slashNote("slash-folder");
+  const sure = el("input", { type: "checkbox", class: "tick", onchange: () => say() });
+  const tidy = el("input", { type: "checkbox", class: "tick", checked: true, onchange: () => say() });
   // The server refuses such a name for a new folder, so the button waits for a better one.
   const risky = () => [...on].find((g) => splits(g.field.value.trim()) && missing(g))?.field.value ?? "";
   // Old folders that can go. Their other mail goes to the inbox first.
@@ -2105,7 +2107,7 @@ async function sweep(sender, name, subject) {
 }
 // Words that vary at the end become "any text".
 function made() {
-  let w = maker.words.map((x, i) => (maker.any[i] && x !== "*" ? "?" : x));
+  const w = maker.words.map((x, i) => (maker.any[i] && x !== "*" ? "?" : x));
   if (maker.rest) {
     while (w.length && (w.at(-1) === "?" || w.at(-1) === "*")) w.pop();
     w.push("**");
@@ -2113,8 +2115,8 @@ function made() {
   return w.join(" ");
 }
 async function preview() {
-  const m = maker,
-    pat = made();
+  const m = maker;
+  const pat = made();
   renderMaker();
   try {
     const p = m.spam
@@ -2131,12 +2133,12 @@ async function preview() {
 function renderMaker() {
   if (maker.rule) return renderRule();
   if ("box" in maker) return renderAccount();
-  const m = maker,
-    at = document.activeElement?.dataset?.word,
-    set = (f) => () => {
-      f();
-      preview();
-    };
+  const m = maker;
+  const at = document.activeElement?.dataset?.word;
+  const set = (f) => () => {
+    f();
+    preview();
+  };
   const save = (action) =>
     run("pattern/make", { Sender: m.sender, Pattern: made(), Action: action, Account: account }, (r) => {
       maker = null;
@@ -2151,13 +2153,13 @@ function renderMaker() {
       renderList();
       return deleted(r);
     });
-  const domain = m.sender.split("@")[1],
-    fields = [
-      domain && ["sender", tr("sweep-sender")],
-      domain && ["domain", tr("sweep-domain")],
-      m.name && ["name", tr("sweep-name")],
-      m.words.length && ["any", tr("sweep-any")],
-    ].filter(Boolean);
+  const domain = m.sender.split("@")[1];
+  const fields = [
+    domain && ["sender", tr("sweep-sender")],
+    domain && ["domain", tr("sweep-domain")],
+    m.name && ["name", tr("sweep-name")],
+    m.words.length && ["any", tr("sweep-any")],
+  ].filter(Boolean);
   // "Any sender" needs at least one word of the subject.
   const who = (v) => {
     m.field = v;
@@ -2299,16 +2301,16 @@ function renderMaker() {
 }
 
 const mailsOf = (ids) => {
-  const set = new Set(ids),
-    found = mails.items.filter((m) => set.has(m.id));
+  const set = new Set(ids);
+  const found = mails.items.filter((m) => set.has(m.id));
   return current && set.has(current.id) && !found.some((m) => m.id === current.id) ? [...found, current] : found;
 };
-const archive = (ids) => take(ids, "archive", archived),
-  trash = (ids) => take(ids, "delete", deleted);
+const archive = (ids) => take(ids, "archive", archived);
+const trash = (ids) => take(ids, "delete", deleted);
 function take(ids, path, done) {
   if (current && ids.includes(current.id)) {
-    const i = mails.items.findIndex((m) => m.id === current.id),
-      next = mails.items[i + 1];
+    const i = mails.items.findIndex((m) => m.id === current.id);
+    const next = mails.items[i + 1];
     next && wide() ? open(next) : close();
   }
   enqueue({ do: path, ids }, { mails: mailsOf(ids), done });
@@ -2362,9 +2364,9 @@ function decide(row, action, anchor) {
 // All mail of a sender goes to spam, now and later. It asks first if that is more than the row shows.
 const ALL = "**";
 async function ban(sender, row) {
-  const rows = state.rows.filter((r) => r.sender === sender && r.group !== 7 && r.group !== 2 && sum(r.counts)),
-    n = count(rows, "counts"),
-    groups = [...new Set(rows.map((r) => groupName(r.group)))].join(", ");
+  const rows = state.rows.filter((r) => r.sender === sender && r.group !== 7 && r.group !== 2 && sum(r.counts));
+  const n = count(rows, "counts");
+  const groups = [...new Set(rows.map((r) => groupName(r.group)))].join(", ");
   if (look().ask && (!row || rows.length > 1 || row.group === 6))
     if (
       !(await ask(
@@ -2399,15 +2401,15 @@ const rowActions = (r, only) =>
       const ids = Object.keys(r.counts)
         .map(Number)
         .filter((id) => !account || id === account);
-      const want = { always: "archive", keep: "keep" }[action],
-        set = want ? ids.filter((id) => r.decisions[id]?.action === want) : [];
+      const want = { always: "archive", keep: "keep" }[action];
+      const set = want ? ids.filter((id) => r.decisions[id]?.action === want) : [];
       const lit = set.length > 0 && set.length === ids.length;
       if (action === "automated" && r.mine) return null;
       if (action === "ban") return banBtn(r.sender, r) || null;
       // One click makes the rule and moves the mail. A second click removes the rule.
       if (action === "spam" && r.group === 3) {
-        const rs = ids.filter((id) => r.decisions[id]?.action === "spam"),
-          on = rs.length > 0 && rs.length === ids.length;
+        const rs = ids.filter((id) => r.decisions[id]?.action === "spam");
+        const on = rs.length > 0 && rs.length === ids.length;
         return iconBtn(
           name,
           on ? tr("spam-always-off") : tr(tip),
@@ -2422,8 +2424,8 @@ const rowActions = (r, only) =>
         );
       }
       if (action === "later") {
-        const rs = ids.filter((id) => daysOf(r.decisions[id]?.action)),
-          now = rs.length ? daysOf(r.decisions[rs[0]].action) : 0;
+        const rs = ids.filter((id) => daysOf(r.decisions[id]?.action));
+        const now = rs.length ? daysOf(r.decisions[rs[0]].action) : 0;
         const drop = () =>
           run("rule/remove", { IDs: [...new Set(rs.map((id) => r.decisions[id].ruleId))] }, () => tr("rule-cleared"));
         return iconBtn(
@@ -2464,10 +2466,10 @@ const holesOf = (sender, pat) => state.rows.find((r) => r.sender === sender && r
 // A row shows only the usual actions. An open group shows all.
 const rowTools = (r, open) => {
   if (r.moving) return []; // it has a new key soon
-  const own = rowActions(r, open || ![3, 6].includes(r.group) ? null : ["spam", "ban", "always", "keep", "once"]),
-    sort = sortBtns(r.sender, r.examples[0] ?? "", r.group, r.reasons, r.pattern)
-      .filter(Boolean)
-      .slice(0, (r.pattern || r.group === 6) && !open ? 1 : 2);
+  const own = rowActions(r, open || ![3, 6].includes(r.group) ? null : ["spam", "ban", "always", "keep", "once"]);
+  const sort = sortBtns(r.sender, r.examples[0] ?? "", r.group, r.reasons, r.pattern)
+    .filter(Boolean)
+    .slice(0, (r.pattern || r.group === 6) && !open ? 1 : 2);
   const seen = open && r.group !== 7 && sum(r.unread) > 0 && readBtn({ Key: r.key });
   const quick = open ? [] : quickBtns(r);
   if (quick.length) sort.splice(0, 1, ...quick);
@@ -2544,8 +2546,8 @@ async function open(m) {
   }
   // A draft opens for writing.
   if (m.group === 8 && !m.error && inDrafts()) {
-    const b = m.body,
-      line = (l) => l.join(", ");
+    const b = m.body;
+    const line = (l) => l.join(", ");
     try {
       const d = {
         account: m.account,
@@ -2580,9 +2582,9 @@ function close() {
 const stampOf = (d) => JSON.stringify([d.to, d.cc, d.bcc, d.subject, d.text, d.files.map((f) => f.name + f.size)]);
 const has = (d) => stampOf(d) !== d.start;
 const written = (d) => {
-  const { start, files, copied, lost, noFiles, sign, quoted, sending, saving, savedAt, alone, small, ...mail } = d,
-    f = new FormData(),
-    old = (k) => files.map((x) => x[k]).filter((n) => n !== undefined);
+  const { start, files, copied, lost, noFiles, sign, quoted, sending, saving, savedAt, alone, small, ...mail } = d;
+  const f = new FormData();
+  const old = (k) => files.map((x) => x[k]).filter((n) => n !== undefined);
   f.append("mail", JSON.stringify({ ...mail, keep: old("keep"), take: old("take") }));
   for (const x of files) if (x.file) f.append("file", x.file, x.name);
   return f;
@@ -2596,8 +2598,8 @@ const inDrafts = () => roleIn(folder()) === "drafts";
 async function saveDraft() {
   const d = compose;
   if (!d || d.sending || d.saving || leaving || !has(d) || blank(d)) return;
-  const files = d.files,
-    stamp = stampOf(d);
+  const files = d.files;
+  const stamp = stampOf(d);
   d.saving = api("draft/save", written(d));
   showSave();
   try {
@@ -2628,8 +2630,8 @@ async function saveDraft() {
   if (inDrafts()) await refresh();
 }
 function showSave() {
-  const d = compose,
-    form = $("#draft form.compose");
+  const d = compose;
+  const form = $("#draft form.compose");
   if (!d || !form) return;
   $("#draft .keep").disabled = !!d.saving || !has(d) || blank(d);
   $("#draft .writer").disabled = !!(d.replyTo || d.draft || d.saving);
@@ -2646,12 +2648,12 @@ let leaving = null;
 function askSave(d, error) {
   return new Promise((done) => {
     let answer = "";
-    const a = state.accounts.find((x) => x.id === d.account),
-      title = tr(d.draft ? "leave-changes" : "leave-draft"),
-      pick = (v) => () => {
-        answer = v;
-        box.close();
-      };
+    const a = state.accounts.find((x) => x.id === d.account);
+    const title = tr(d.draft ? "leave-changes" : "leave-draft");
+    const pick = (v) => () => {
+      answer = v;
+      box.close();
+    };
     const save = el("button", { type: "button", class: "btn", onclick: pick("save") }, tr("leave-save"));
     const box = el(
       "dialog",
@@ -2794,10 +2796,10 @@ const signOf = (id) => {
 };
 // Another account brings its own signature, if the old one is still as it was.
 function signAgain(d, id) {
-  const next = signOf(id),
-    old = d.sign,
-    clean = !has(d),
-    at = old ? d.text.lastIndexOf(old) : d.quoted ? d.text.lastIndexOf(d.quoted) : d.text.length;
+  const next = signOf(id);
+  const old = d.sign;
+  const clean = !has(d);
+  const at = old ? d.text.lastIndexOf(old) : d.quoted ? d.text.lastIndexOf(d.quoted) : d.text.length;
   d.account = id;
   if (at < 0 || next === old || d.copied) return;
   d.text = d.text.slice(0, at) + next + d.text.slice(at + old.length);
@@ -2810,13 +2812,13 @@ function signAgain(d, id) {
 }
 const bare = (a) => (a.match(/<([^>]+)>/)?.[1] ?? a).toLowerCase();
 function reply(all) {
-  const m = current,
-    b = m?.body;
+  const m = current;
+  const b = m?.body;
   if (!b || unsafeMail(m)) return;
-  const me = state.accounts.find((a) => a.id === m.account),
-    mine = [me.fromAddr, me.username].map((x) => x.toLowerCase());
-  const own = mine.includes(m.addr.toLowerCase()),
-    to = own ? b.to : b.replyTo;
+  const me = state.accounts.find((a) => a.id === m.account);
+  const mine = [me.fromAddr, me.username].map((x) => x.toLowerCase());
+  const own = mine.includes(m.addr.toLowerCase());
+  const to = own ? b.to : b.replyTo;
   const seen = new Set([...mine, ...to.map(bare)]);
   const cc = all ? [...(own ? [] : b.to), ...b.cc].filter((x) => !seen.has(bare(x)) && seen.add(bare(x))) : [];
   const day = new Date(m.date * 1000).toLocaleString(locale(), {
@@ -2842,14 +2844,14 @@ function reply(all) {
   });
 }
 async function forward() {
-  const m = current,
-    b = m?.body;
+  const m = current;
+  const b = m?.body;
   if (!b || copying || unsafeMail(m)) return;
   copying = true;
   try {
-    const { text, lost } = await sourceOf(m),
-      line = (k, v) => v && `${k === "Cc" ? k : tr(k)}: ${v}`,
-      from = m.name && m.name !== m.addr && !isMine(m) ? `${m.name} <${m.addr}>` : m.addr;
+    const { text, lost } = await sourceOf(m);
+    const line = (k, v) => v && `${k === "Cc" ? k : tr(k)}: ${v}`;
+    const from = m.name && m.name !== m.addr && !isMine(m) ? `${m.name} <${m.addr}>` : m.addr;
     const quoted =
       [
         "",
@@ -2920,9 +2922,9 @@ async function sourceOf(m) {
 const tidy = (t) => t.replace(/\r\n/g, "\n").trimEnd();
 let copying = false;
 async function similar() {
-  const m = current,
-    b = m?.body,
-    line = (l) => l.join(", ");
+  const m = current;
+  const b = m?.body;
+  const line = (l) => l.join(", ");
   if (!b || copying || !isMine(m)) return;
   copying = true;
   const slow = setTimeout(() => toast(tr("copy-wait")), 400);
@@ -2946,8 +2948,8 @@ async function similar() {
 }
 // The server keeps the mail for some seconds, so the user can still stop it. It also goes out if the page is closed.
 async function send() {
-  const d = compose,
-    btn = $("#draft .send");
+  const d = compose;
+  const btn = $("#draft .send");
   if (!d || d.sending || d.saving || leaving) return;
   btn.disabled = d.sending = true;
   let r;
@@ -3003,9 +3005,9 @@ const named = (c) => {
   return !n || n === c.addr ? c.addr : `${/[^\p{L}\p{N} .'-]/u.test(n) ? `"${n}"` : n} <${c.addr}>`;
 };
 function addressInput(d, name, label) {
-  let list = [],
-    at = -1,
-    asked = 0;
+  let list = [];
+  let at = -1;
+  let asked = 0;
   const box = el("div", {
     class: "people-list",
     role: "listbox",
@@ -3033,8 +3035,8 @@ function addressInput(d, name, label) {
   };
   // A comma in quotes is a part of a name.
   const cut = (v) => {
-    let q = false,
-      i = 0;
+    let q = false;
+    let i = 0;
     for (let k = 0; k < v.length; k++) {
       if (v[k] === '"') q = !q;
       else if (!q && (v[k] === "," || v[k] === ";")) i = k + 1;
@@ -3050,19 +3052,19 @@ function addressInput(d, name, label) {
     input.scrollLeft = input.scrollWidth;
   };
   const show = async () => {
-    const mine = ++asked,
-      i = cut(input.value),
-      words = wordsOf(input.value.slice(i));
+    const mine = ++asked;
+    const i = cut(input.value);
+    const words = wordsOf(input.value.slice(i));
     if (!words.length || input.selectionStart < i) return hide();
     const all = (await contacts) ?? [];
     if (mine !== asked || document.activeElement !== input) return;
-    const used = input.value.slice(0, i).toLowerCase(),
-      score = (c) => {
-        const n = wordsOf(c.name || ""),
-          a = c.addr.toLowerCase();
-        if (!words.every((w) => a.includes(w) || n.some((x) => x.includes(w)))) return 0;
-        return words.every((w) => a.startsWith(w) || n.some((x) => x.startsWith(w))) ? 2 : 1;
-      };
+    const used = input.value.slice(0, i).toLowerCase();
+    const score = (c) => {
+      const n = wordsOf(c.name || "");
+      const a = c.addr.toLowerCase();
+      if (!words.every((w) => a.includes(w) || n.some((x) => x.includes(w)))) return 0;
+      return words.every((w) => a.startsWith(w) || n.some((x) => x.startsWith(w))) ? 2 : 1;
+    };
     list = all
       .map((c) => [score(c), c])
       .filter(([s, c]) => s && !used.includes(c.addr.toLowerCase()))
@@ -3129,15 +3131,15 @@ function addressInput(d, name, label) {
 }
 const MAX_FILES = 20 * 1024 * 1024; // the same limit as on the server
 function addFiles(list) {
-  const d = compose,
-    all = [...d.files, ...[...list].map((file) => ({ file, name: file.name, size: file.size }))];
+  const d = compose;
+  const all = [...d.files, ...[...list].map((file) => ({ file, name: file.name, size: file.size }))];
   if (all.reduce((n, f) => n + f.size, 0) > MAX_FILES) return toast(tr("files-big"), { bad: true });
   d.files = all;
   renderFiles();
 }
 function renderFiles() {
-  const d = compose,
-    box = $("#draft .attached");
+  const d = compose;
+  const box = $("#draft .attached");
   box.hidden = !d.files.length;
   box.replaceChildren(
     ...d.files.map((f) =>
@@ -3168,16 +3170,16 @@ function put(t, from, to, s, a = from + s.length, z = a) {
 }
 // The same button also removes the mark.
 function wrap(t, sign) {
-  let a = t.selectionStart,
-    z = t.selectionEnd;
-  const v = t.value,
-    n = sign.length;
+  let a = t.selectionStart;
+  let z = t.selectionEnd;
+  const v = t.value;
+  const n = sign.length;
   while (a < z && /\s/.test(v[a])) a++;
   while (z > a && /\s/.test(v[z - 1])) z--;
-  const x = v.slice(a, z),
-    before = v.slice(0, a).match(/\**$/)[0].length,
-    after = v.slice(z).match(/^\**/)[0].length,
-    all = Math.min(before, after);
+  const x = v.slice(a, z);
+  const before = v.slice(0, a).match(/\**$/)[0].length;
+  const after = v.slice(z).match(/^\**/)[0].length;
+  const all = Math.min(before, after);
   if (n === 2 ? all >= 2 : all % 2) return put(t, a - n, z + n, x, a - n, z - n);
   // Each line gets its own marks, because a mark ends with the line.
   const s = x.includes("\n")
@@ -3187,16 +3189,16 @@ function wrap(t, sign) {
 }
 const LINES = { "# ": /^#{1,3} /, "- ": /^[-*] /, "1. ": /^\d+\. /, "> ": /^> ?/ };
 function lineMark(t, sign) {
-  const v = t.value,
-    a = v.lastIndexOf("\n", t.selectionStart - 1) + 1,
-    end = v.indexOf(
-      "\n",
-      Math.max(a, t.selectionEnd - (t.selectionEnd > t.selectionStart && v[t.selectionEnd - 1] === "\n")),
-    ),
-    z = end < 0 ? v.length : end;
-  const lines = v.slice(a, z).split("\n"),
-    full = lines.filter((l) => l.trim()),
-    off = full.length && full.every((l) => LINES[sign].test(l));
+  const v = t.value;
+  const a = v.lastIndexOf("\n", t.selectionStart - 1) + 1;
+  const end = v.indexOf(
+    "\n",
+    Math.max(a, t.selectionEnd - (t.selectionEnd > t.selectionStart && v[t.selectionEnd - 1] === "\n")),
+  );
+  const z = end < 0 ? v.length : end;
+  const lines = v.slice(a, z).split("\n");
+  const full = lines.filter((l) => l.trim());
+  const off = full.length && full.every((l) => LINES[sign].test(l));
   let n = 0;
   const s = lines
     .map((l) => {
@@ -3209,18 +3211,18 @@ function lineMark(t, sign) {
   put(t, a, z, s, lines.length > 1 ? a : a + s.length, a + s.length);
 }
 function addLink(t) {
-  const a = t.selectionStart,
-    x = t.value.slice(a, t.selectionEnd).trim(),
-    url = /^https?:\/\/\S+$/.test(x),
-    s = url ? `[](${x})` : `[${x}](https://)`;
+  const a = t.selectionStart;
+  const x = t.value.slice(a, t.selectionEnd).trim();
+  const url = /^https?:\/\/\S+$/.test(x);
+  const s = url ? `[](${x})` : `[${x}](https://)`;
   url || !x ? put(t, a, t.selectionEnd, s, a + 1) : put(t, a, t.selectionEnd, s, a + x.length + 3, a + s.length - 1);
 }
 // Enter goes on with a list. Enter on an empty item ends it.
 function nextItem(e) {
-  const t = e.target,
-    at = t.selectionStart,
-    from = t.value.lastIndexOf("\n", at - 1) + 1,
-    m = t.value.slice(from, at).match(/^(\s*)(?:([-*])|(\d+)\.) (.*)$/);
+  const t = e.target;
+  const at = t.selectionStart;
+  const from = t.value.lastIndexOf("\n", at - 1) + 1;
+  const m = t.value.slice(from, at).match(/^(\s*)(?:([-*])|(\d+)\.) (.*)$/);
   if (!m || e.isComposing || e.shiftKey || at !== t.selectionEnd) return;
   if (
     m[3] &&
@@ -3498,11 +3500,11 @@ function unsubList() {
           .includes(w),
       ),
   );
-  const mine = (l) => (account ? (l.ids[account] ?? []) : Object.values(l.ids).flat()),
-    box = (l) => mine(l).filter((id) => id > 0); // spam has negative numbers
+  const mine = (l) => (account ? (l.ids[account] ?? []) : Object.values(l.ids).flat());
+  const box = (l) => mine(l).filter((id) => id > 0); // spam has negative numbers
   const mailOf = (l) => (account && l.mails[account]) || l.mail;
-  const total = (l) => sum(l.inbox) + sum(l.spam),
-    ids = (l) => [...new Set([...Object.keys(l.inbox), ...Object.keys(l.spam)])].map(Number);
+  const total = (l) => sum(l.inbox) + sum(l.spam);
+  const ids = (l) => [...new Set([...Object.keys(l.inbox), ...Object.keys(l.spam)])].map(Number);
   return [
     bar(tr("unsubscribe"), el("span", { class: "dim num" }, num(ls.length))),
     scroll(
@@ -3592,8 +3594,8 @@ function unsubList() {
 // ---- new mail in a group ----
 
 // The marks of the open group stay on its rows until the user goes to another group.
-const arrived = new Map(),
-  before = new Map(); // before: the newest mail of the last visit, per row and account
+const arrived = new Map();
+const before = new Map(); // before: the newest mail of the last visit, per row and account
 let arrivedIn = "";
 const freshOf = (r) => sum(state.fresh[r.key] ?? {});
 const freshIn = (rows) => rows.reduce((n, r) => n + freshOf(r), 0);
@@ -3604,8 +3606,8 @@ const cameNow = (m) => m.id > (before.get(m.key)?.[m.account] ?? Infinity);
 const newIn = (r) => Math.min(arrived.get(r.key) ?? 0, sum(r.unread));
 // The open group is seen. A page in the background is not.
 function visit() {
-  const { kind, arg, sub, h } = parse(),
-    here = kind === "g" ? h : kind === "key" ? arrivedIn : "";
+  const { kind, arg, sub, h } = parse();
+  const here = kind === "g" ? h : kind === "key" ? arrivedIn : "";
   if (here !== arrivedIn) {
     arrived.clear();
     before.clear();
@@ -3649,12 +3651,12 @@ const goTo = (h) => () => {
   location.hash = encodeURIComponent(h);
 };
 function nothing() {
-  const { kind, arg, sub } = parse(),
-    box = folder(),
-    role = roleIn(box),
-    say = (id, name, args, ...acts) => empty(name, tr("blank-" + id, args), tr(`blank-${id}-about`, args), ...acts);
-  const mine = state.accounts.filter((a) => !account || a.id === account),
-    dead = mine.filter((a) => !a.lastScan && a.lastError);
+  const { kind, arg, sub } = parse();
+  const box = folder();
+  const role = roleIn(box);
+  const say = (id, name, args, ...acts) => empty(name, tr("blank-" + id, args), tr(`blank-${id}-about`, args), ...acts);
+  const mine = state.accounts.filter((a) => !account || a.id === account);
+  const dead = mine.filter((a) => !a.lastScan && a.lastError);
   if (mine.length && dead.length === mine.length)
     return empty("suspicious", tr("no-answer", { n: dead.length, name: dead[0].name }), srv(dead[0].lastError), [
       tr("try-again"),
@@ -3678,14 +3680,14 @@ function nothing() {
     );
   }
   const all = account &&
-      state.accounts.length > 1 && [
-        tr("blank-all"),
-        () => {
-          account = 0;
-          go();
-        },
-      ],
-    name = firstName();
+    state.accounts.length > 1 && [
+      tr("blank-all"),
+      () => {
+        account = 0;
+        go();
+      },
+    ];
+  const name = firstName();
   if (kind === "key")
     return say("done", "ok", {}, [
       tr("back"),
@@ -3728,8 +3730,8 @@ const hasPlace = (role) =>
   state.accounts.some((a) => (!account || a.id === account) && a.folders.some((f) => f.role === role));
 function renderSide() {
   hintSoon();
-  const { h } = parse(),
-    inbox = state.rows.filter((r) => r.group !== 7);
+  const { h } = parse();
+  const inbox = state.rows.filter((r) => r.group !== 7);
   // Protected and its groups stay in the menu with a 0.
   const link = (to, mark, text, n, fresh, came = 0) =>
     el(
@@ -3798,14 +3800,14 @@ function renderSide() {
 }
 // The button in the top bar: when the last scan was, what the app does now, or what went wrong. A click scans.
 let doing = "";
-const status = el("button", { type: "button", id: "status", onclick: () => scan() }),
-  renewal = el("span", { id: "renewal" }),
-  signal = el("div", { id: "signal" }, toastBox, renewal, status); // messages cover the buttons
+const status = el("button", { type: "button", id: "status", onclick: () => scan() });
+const renewal = el("span", { id: "renewal" });
+const signal = el("div", { id: "signal" }, toastBox, renewal, status); // messages cover the buttons
 // The button for a new version of Sheaf. It shows only if there is one.
 function tellNew() {
-  const u = state.window?.update,
-    step = u?.step ?? "",
-    key = step + u?.version;
+  const u = state.window?.update;
+  const step = u?.step ?? "";
+  const key = step + u?.version;
   if (renewal.dataset.key === key) return;
   renewal.dataset.key = key;
   const tip = step && tr(step === "new" && u.byHand ? "update-page" : "update-" + step, { version: u.version });
@@ -3858,18 +3860,18 @@ function tell(text) {
 }
 function tellFresh() {
   tellNew();
-  const mine = state.accounts.filter((a) => !account || a.id === account),
-    on = scanning || busy > 0,
-    set = (cls, text, tip) => {
-      status.className = cls;
-      status.dataset.tip = tip;
-      status.setAttribute("aria-label", on ? text : `${text}. ${tr("scan")}`);
-    };
+  const mine = state.accounts.filter((a) => !account || a.id === account);
+  const on = scanning || busy > 0;
+  const set = (cls, text, tip) => {
+    status.className = cls;
+    status.dataset.tip = tip;
+    status.setAttribute("aria-label", on ? text : `${text}. ${tr("scan")}`);
+  };
   status.hidden = !state.accounts.length;
   status.disabled = on;
   if (on) {
-    const text = srv(doing) || tr(scanning ? "scan-start" : "working"),
-      [, n, all] = /(\d+) of (\d+)/.exec(doing) ?? [];
+    const text = srv(doing) || tr(scanning ? "scan-start" : "working");
+    const [, n, all] = /(\d+) of (\d+)/.exec(doing) ?? [];
     if (!status.classList.contains("on")) status.replaceChildren(iconSpin(), el("span", { class: "cut" }), el("i"));
     set("on" + (all > 0 ? "" : " blind"), text, text);
     status.children[1].textContent = text;
@@ -3877,13 +3879,13 @@ function tellFresh() {
     return;
   }
   // The note about a failed scan stays until a scan works.
-  const failed = mine.filter((a) => a.lastError),
-    last = Math.min(...mine.map((a) => a.lastScan)),
-    text = failed.length
-      ? tr("no-answer", { n: failed.length, name: failed[0].name })
-      : last
-        ? tr("checked", { at: when(last) })
-        : tr("scan");
+  const failed = mine.filter((a) => a.lastError);
+  const last = Math.min(...mine.map((a) => a.lastScan));
+  const text = failed.length
+    ? tr("no-answer", { n: failed.length, name: failed[0].name })
+    : last
+      ? tr("checked", { at: when(last) })
+      : tr("scan");
   set(
     failed.length ? "bad" : "",
     text,
@@ -3950,8 +3952,8 @@ const tool = (to, mark, tip, text) =>
 // The kinds below "Protected" fold away. The page of a kind keeps them open.
 const kindsOpen = () => state.prefs.kinds !== "0" || !!parse().sub;
 function foldRow(row) {
-  const open = kindsOpen(),
-    name = row.title;
+  const open = kindsOpen();
+  const name = row.title;
   const turn = iconBtn(
     "go",
     tr(open ? "kinds-hide" : "kinds-show"),
@@ -3980,19 +3982,19 @@ function folderTree(link) {
     .map((a) => tree(a, link))
     .filter(Boolean);
   if (!mine.length) return "";
-  const open = state.prefs.folders === "1",
-    t = el(
-      "details",
-      { class: "folders-all" },
-      el(
-        "summary",
-        { class: "nav", title: tr("folders") },
-        icon("folder"),
-        el("span", { class: "name" }, tr("folders")),
-        icon("go", "turn"),
-      ),
-      mine,
-    );
+  const open = state.prefs.folders === "1";
+  const t = el(
+    "details",
+    { class: "folders-all" },
+    el(
+      "summary",
+      { class: "nav", title: tr("folders") },
+      icon("folder"),
+      el("span", { class: "name" }, tr("folders")),
+      icon("go", "turn"),
+    ),
+    mine,
+  );
   t.open = open || !!folder()?.name;
   t.querySelector("summary").addEventListener("click", () => pref("folders", t.open ? "" : "1")); // the click comes before the change
   t.addEventListener("toggle", () => {
@@ -4077,10 +4079,10 @@ const hintDone = (step = hintStep()) => {
 };
 function fillHint(step) {
   const n = count(
-      state.rows.filter((r) => r.group !== 7),
-      "starred",
-    ),
-    btn = (text, onclick, cls = "") => el("button", { type: "button", class: "btn " + cls, onclick }, tr(text));
+    state.rows.filter((r) => r.group !== 7),
+    "starred",
+  );
+  const btn = (text, onclick, cls = "") => el("button", { type: "button", class: "btn " + cls, onclick }, tr(text));
   hintBox.replaceChildren(
     ...(step === "inbox"
       ? [el("b", {}, tr("whole-inbox")), el("div", {}, tr("hint-text")), btn("hint-ok", () => hintDone(step))]
@@ -4106,8 +4108,8 @@ const hintSoon = () => {
   hintFrame = requestAnimationFrame(() => state && placeHint());
 };
 function placeHint() {
-  const step = hintStep(),
-    at = step && $(`#side a[href="#${step}"]`);
+  const step = hintStep();
+  const at = step && $(`#side a[href="#${step}"]`);
   hintBox.hidden = !at;
   if (!at) return;
   if (placeHint.step !== step) {
@@ -4119,8 +4121,8 @@ function placeHint() {
     placeHint.y = at.offsetTop;
     at.scrollIntoView({ block: "nearest" });
   } // the menu got longer or shorter
-  const r = at.getBoundingClientRect(),
-    box = $("#side").getBoundingClientRect();
+  const r = at.getBoundingClientRect();
+  const box = $("#side").getBoundingClientRect();
   if (r.bottom > box.bottom + 1 || r.top < box.top - 1) {
     hintBox.hidden = true;
     return;
@@ -4141,12 +4143,12 @@ $("#side").addEventListener("click", (e) => {
 });
 
 function renderList() {
-  const { kind, arg } = parse(),
-    list = $("#list"),
-    focus = document.activeElement,
-    held = focus?.closest?.(".grip")?.closest(".unit")?.dataset;
-  const top = $("#list .scroll")?.scrollTop ?? 0,
-    place = $("#list .table")?.place?.();
+  const { kind, arg } = parse();
+  const list = $("#list");
+  const focus = document.activeElement;
+  const held = focus?.closest?.(".grip")?.closest(".unit")?.dataset;
+  const top = $("#list .scroll")?.scrollTop ?? 0;
+  const place = $("#list .table")?.place?.();
   arrange();
   if (!state.accounts.length && kind !== "settings") list.replaceChildren(...settings("accounts"));
   else if (kind === "settings") list.replaceChildren(...settings(arg));
@@ -4180,8 +4182,8 @@ function why(r) {
       r.reasons.map((x) => (guarded().includes(x) ? kindName(x) : srv(x))).join(", ") +
       (r.because?.length ? ": " + r.because.map(srv).join(", ") : "")
     );
-  const scam = "Looks like a scam: ",
-    signs = new Set(r.reasons.filter((x) => x.startsWith(scam)).flatMap((x) => x.slice(scam.length).split(", ")));
+  const scam = "Looks like a scam: ";
+  const signs = new Set(r.reasons.filter((x) => x.startsWith(scam)).flatMap((x) => x.slice(scam.length).split(", ")));
   return [...r.reasons.filter((x) => !x.startsWith(scam)), ...(signs.size ? [scam + [...signs].join(", ")] : [])]
     .map(srv)
     .join(". ");
@@ -4220,8 +4222,8 @@ const oursSwitch = () =>
 // The real address, if Apple hides it.
 const shown = (x) => (x.real ? tr("via-hidden", { addr: x.real }) : (x.addr ?? x.sender));
 function groupList(g) {
-  const { sub } = parse(),
-    rows = sub ? ofKind(sub) : state.rows.filter((r) => inGroup(g)(r) && sum(r.counts));
+  const { sub } = parse();
+  const rows = sub ? ofKind(sub) : state.rows.filter((r) => inGroup(g)(r) && sum(r.counts));
   return [
     picked(rows) ??
       bar(
@@ -4240,8 +4242,8 @@ function groupList(g) {
 }
 // The bar over a group list while rows are selected.
 function picked(rows) {
-  const now = rows.filter((r) => chosen.has(r.key) && !r.moving),
-    keys = new Set(now.map((r) => r.key));
+  const now = rows.filter((r) => chosen.has(r.key) && !r.moving);
+  const keys = new Set(now.map((r) => r.key));
   for (const k of chosen) if (!keys.has(k)) chosen.delete(k);
   return now.length
     ? el(
@@ -4255,18 +4257,18 @@ function picked(rows) {
 }
 // The actions for several rows. An action shows only if it fits the rows.
 function bulk(rows) {
-  const all = (...g) => rows.every((r) => g.includes(r.group)),
-    send = (list) => {
-      chosen.clear();
-      enqueueAll(list);
-    };
+  const all = (...g) => rows.every((r) => g.includes(r.group));
+  const send = (list) => {
+    chosen.clear();
+    enqueueAll(list);
+  };
   const one = (r, action) => {
-      const ids = accsOf(r);
-      return decision(r, action, ids.length < 2 ? ids[0] : 0);
-    },
-    each = (action) => () => send(rows.map((r) => one(r, action)));
-  const off = new Set(state.builtins.filter((b) => b.off).map((b) => b.name)),
-    can = (t) => rows.filter((r) => r.group < 7 && r.sender.includes("@") && !(t === "Suspicious" && r.pattern));
+    const ids = accsOf(r);
+    return decision(r, action, ids.length < 2 ? ids[0] : 0);
+  };
+  const each = (action) => () => send(rows.map((r) => one(r, action)));
+  const off = new Set(state.builtins.filter((b) => b.off).map((b) => b.name));
+  const can = (t) => rows.filter((r) => r.group < 7 && r.sender.includes("@") && !(t === "Suspicious" && r.pattern));
   const targets = targetsOf().filter(
     (t) =>
       !off.has(t) &&
@@ -4276,9 +4278,9 @@ function bulk(rows) {
       can(t).length,
   );
   const spam = rows.filter(
-      (r) => [1, 3].includes(r.group) || ([4, 5, 6].includes(r.group) && r.sender.includes("@") && !ownAddr(r.sender)),
-    ),
-    whole = spam.filter((r) => r.group > 3);
+    (r) => [1, 3].includes(r.group) || ([4, 5, 6].includes(r.group) && r.sender.includes("@") && !ownAddr(r.sender)),
+  );
+  const whole = spam.filter((r) => r.group > 3);
   const toSpam = async () => {
     if (
       whole.length &&
@@ -4329,14 +4331,14 @@ function bulk(rows) {
 // Group 0 is a search, with rows of all groups.
 function groupTable(g, rows) {
   const to = (r) => {
-      location.hash = encodeURIComponent("key/" + r.key);
-    },
-    fresh = (r) => g === 6 && sum(r.unread),
-    latest = g === 2 || g === 6,
-    what = (r) =>
-      r.pattern ? [r.group === 2 && [why(r), ": "], pattern(r.pattern, r.holes)] : why(r) || here(r).examples[0] || "";
-  const free = rows.filter((r) => !r.moving),
-    full = free.length > 0 && chosen.size === free.length;
+    location.hash = encodeURIComponent("key/" + r.key);
+  };
+  const fresh = (r) => g === 6 && sum(r.unread);
+  const latest = g === 2 || g === 6;
+  const what = (r) =>
+    r.pattern ? [r.group === 2 && [why(r), ": "], pattern(r.pattern, r.holes)] : why(r) || here(r).examples[0] || "";
+  const free = rows.filter((r) => !r.moving);
+  const full = free.length > 0 && chosen.size === free.length;
   const every = tick(full, tr("select-all"), () => {
     const some = chosen.size > 0;
     chosen.clear();
@@ -4483,12 +4485,12 @@ function groupTable(g, rows) {
 }
 
 function mailList(kind, arg) {
-  const row = kind === "key" ? rowOf(arg) : null,
-    box = folder(),
-    live = box && !box.local,
-    role = roleIn(box);
-  const spam = (row?.group ?? (kind === "g" ? Number(arg) : 0)) === 7,
-    away = live && !["sent", "drafts"].includes(role);
+  const row = kind === "key" ? rowOf(arg) : null;
+  const box = folder();
+  const live = box && !box.local;
+  const role = roleIn(box);
+  const spam = (row?.group ?? (kind === "g" ? Number(arg) : 0)) === 7;
+  const away = live && !["sent", "drafts"].includes(role);
   const title = box
     ? roleName(role) || box.name
     : row
@@ -4496,8 +4498,8 @@ function mailList(kind, arg) {
       : { unread: tr("unread"), starred: tr("starred"), g: (!query || spam) && groupName(arg), key: tr("group") }[
           kind
         ] || tr("whole-inbox");
-  const ids = [...selected],
-    picked = mails.items.filter((m) => selected.has(m.id));
+  const ids = [...selected];
+  const picked = mails.items.filter((m) => selected.has(m.id));
   const all = tick(mails.items.length > 0 && ids.length === mails.items.length, tr("select-all"), (e) => {
     const some = selected.size > 0;
     selected.clear();
@@ -4720,8 +4722,8 @@ const toInbox = (ids) =>
 
 const nameOf = (a) => (ownAddr(bare(a)) ? tr("me") : a.replace(/\s*<[^>]*>$/, "").replace(/^"|"$/g, "") || bare(a));
 function ago(t) {
-  const s = t - Date.now() / 1000,
-    f = new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
+  const s = t - Date.now() / 1000;
+  const f = new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
   for (const [unit, n] of [
     ["year", 31557600],
     ["month", 2629800],
@@ -4734,10 +4736,10 @@ function ago(t) {
 // The sent folder lists the people that got the mail, so its name is not the writer.
 const writer = (m) => (m.group === 8 && isMine(m) ? tr("me") : m.name);
 function senderView(m, b) {
-  const all = b ? [...b.to, ...b.cc] : [],
-    [before, after] = tr("to-names", { names: "|" }).split("|");
-  const open = state.prefs.details === "1",
-    d = new Date(m.date * 1000);
+  const all = b ? [...b.to, ...b.cc] : [];
+  const [before, after] = tr("to-names", { names: "|" }).split("|");
+  const open = state.prefs.details === "1";
+  const d = new Date(m.date * 1000);
   const more =
     b &&
     el(
@@ -4810,8 +4812,8 @@ function senderView(m, b) {
 }
 const placeOf = (m, box) => m.folder || box?.name || tr("place-inbox");
 function factsView(m, row, box) {
-  const n = row ? sum(row.counts) : 0,
-    files = m.body?.files.length;
+  const n = row ? sum(row.counts) : 0;
+  const files = m.body?.files.length;
   const all = [
     row &&
       GROUPS[m.group] &&
@@ -4837,11 +4839,11 @@ function factsView(m, row, box) {
 }
 // Everything that the mail says about itself. A server wrote the checks, so its name is there.
 function detailsView(m, b, row, box) {
-  const o = b.origin,
-    lines = (l) => l.length > 0 && l.map((x) => el("div", {}, address(x, m)));
-  const from = state.rows.filter((r) => r.sender === m.addr),
-    n = count(from, "counts"),
-    fresh = count(from, "unread");
+  const o = b.origin;
+  const lines = (l) => l.length > 0 && l.map((x) => el("div", {}, address(x, m)));
+  const from = state.rows.filter((r) => r.sender === m.addr);
+  const n = count(from, "counts");
+  const fresh = count(from, "unread");
   const copy = (text, tip) =>
     iconBtn("copy", tr(tip), () =>
       navigator.clipboard.writeText(text).then(
@@ -4903,8 +4905,8 @@ function detailsView(m, b, row, box) {
 }
 
 function renderRead() {
-  const p = $("#read"),
-    m = current;
+  const p = $("#read");
+  const m = current;
   if (current) maker = null;
   if (compose && $("#draft").dataset.stamp !== "compose") {
     $("#draft").dataset.stamp = "compose";
@@ -4921,19 +4923,19 @@ function renderRead() {
     return;
   }
   if (!m) return p.replaceChildren();
-  const row = rowOf(m.key),
-    unsafe = unsafeMail(m),
-    b = m.body,
-    u = m.unsub ?? b?.unsub;
-  const box = m.group === 8 && folder(),
-    role = roleIn(box, m.account);
+  const row = rowOf(m.key);
+  const unsafe = unsafeMail(m);
+  const b = m.body;
+  const u = m.unsub ?? b?.unsub;
+  const box = m.group === 8 && folder();
+  const role = roleIn(box, m.account);
   const kind = m.error ? "error" : !b ? "wait" : b.html ? "html" : "text";
   const stamp = [m.id, kind, images, m.flagged, m.seen, m.group, state.rev, look().stars].join();
   if (p.dataset.stamp === stamp && p.firstChild) return; // keeps the scroll position
   p.dataset.stamp = stamp;
   // The same order everywhere: answer, state, sort, move. Delete is always last.
-  const plain = m.group !== 7 && m.group !== 8,
-    sent = ["sent", "drafts"].includes(role);
+  const plain = m.group !== 7 && m.group !== 8;
+  const sent = ["sent", "drafts"].includes(role);
   const tools = el(
     "div",
     { class: "bar tools" },
@@ -5075,8 +5077,8 @@ let builtinEdit = "";
 const unfolded = new Set(); // the term lists that show everything
 function terms(label, items, key) {
   if (!items?.length) return null;
-  const open = unfolded.has(key) || items.length < 20,
-    shown = open ? items : items.slice(0, 16);
+  const open = unfolded.has(key) || items.length < 20;
+  const shown = open ? items : items.slice(0, 16);
   return el(
     "div",
     { class: "lab" },
@@ -5107,8 +5109,8 @@ const CHECKS = { People: 2, Suspicious: 8 };
 let dragged = null; // the list, the id, and where it goes: before the id "at", or last
 const unitsOf = (list) => [...document.querySelectorAll(`#list [data-unit="${list}"]`)];
 function setOrder(list, id, at) {
-  const now = list === "kinds" ? guarded() : groupOrder().slice(1),
-    next = now.filter((x) => String(x) !== id);
+  const now = list === "kinds" ? guarded() : groupOrder().slice(1);
+  const next = now.filter((x) => String(x) !== id);
   next.splice(
     at === null ? next.length : next.findIndex((x) => String(x) === at),
     0,
@@ -5130,9 +5132,9 @@ function grip(list, id, name) {
   const mark = () => {
     drop();
     if (dragged.at === undefined) return;
-    const all = unitsOf(list),
-      rest = all.filter((u) => u.dataset.id !== id),
-      next = rest.find((u) => u.dataset.id === dragged.at);
+    const all = unitsOf(list);
+    const rest = all.filter((u) => u.dataset.id !== id);
+    const next = rest.find((u) => u.dataset.id === dragged.at);
     all.find((u) => u.dataset.id === id)?.classList.add("lifted");
     next ? next.classList.add("drop-before") : rest.at(-1)?.classList.add("drop-after");
   };
@@ -5141,8 +5143,8 @@ function grip(list, id, name) {
     e.preventDefault();
     e.currentTarget.focus();
     dragged = { list, id, at: undefined, mark };
-    const stop = new AbortController(),
-      on = (type, f) => window.addEventListener(type, f, { signal: stop.signal, capture: true });
+    const stop = new AbortController();
+    const on = (type, f) => window.addEventListener(type, f, { signal: stop.signal, capture: true });
     const end = (save) => {
       const d = dragged;
       dragged = null;
@@ -5184,9 +5186,9 @@ function grip(list, id, name) {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     e.preventDefault();
     e.stopPropagation();
-    const ids = unitsOf(list).map((u) => u.dataset.id),
-      i = ids.indexOf(id),
-      up = e.key === "ArrowUp";
+    const ids = unitsOf(list).map((u) => u.dataset.id);
+    const i = ids.indexOf(id);
+    const up = e.key === "ArrowUp";
     if (up ? i > 0 : i < ids.length - 1) {
       setOrder(list, id, up ? ids[i - 1] : (ids[i + 2] ?? null));
       focusGrip(list, id);
@@ -5252,10 +5254,10 @@ function groupUnits() {
   );
 }
 function builtin(b) {
-  const senders = b.name === "People" || b.name === "Suspicious",
-    own = senders ? `rule-${b.name.toLowerCase()}-` : "rule-",
-    name = kindName(b.name),
-    open = builtinEdit === b.name;
+  const senders = b.name === "People" || b.name === "Suspicious";
+  const own = senders ? `rule-${b.name.toLowerCase()}-` : "rule-";
+  const name = kindName(b.name);
+  const open = builtinEdit === b.name;
   const save = async (change, key) => {
     await run(
       "builtin",
@@ -5272,9 +5274,9 @@ function builtin(b) {
   ]
     .filter(Boolean)
     .join(", ");
-  const hint = tr(senders ? "rule-hint-sender" : "rule-hint-any"),
-    t = b.terms,
-    k = (x) => b.name + ":" + x;
+  const hint = tr(senders ? "rule-hint-sender" : "rule-hint-any");
+  const t = b.terms;
+  const k = (x) => b.name + ":" + x;
   const text = el(
     "button",
     {
@@ -5354,17 +5356,17 @@ function myRules() {
     builtinEdit = b.name;
     location.hash = encodeURIComponent("rules/built");
   };
-  const all = tr("all"),
-    own = (id) => (id ? accName(id) : all),
-    gone = () => tr("removed"),
-    off = (id) => waiting().some((q) => q.rule === id),
-    forget = (id, what) => ({ id, off: () => enqueue({ do: "forget", forget: what }, { rule: id, done: gone }) }),
-    word = (b, e, Except) => forget(`w${b.name} ${Except} ${e}`, { Word: { Name: b.name, Word: e, Except } });
+  const all = tr("all");
+  const own = (id) => (id ? accName(id) : all);
+  const gone = () => tr("removed");
+  const off = (id) => waiting().some((q) => q.rule === id);
+  const forget = (id, what) => ({ id, off: () => enqueue({ do: "forget", forget: what }, { rule: id, done: gone }) });
+  const word = (b, e, Except) => forget(`w${b.name} ${Except} ${e}`, { Word: { Name: b.name, Word: e, Except } });
   return [
     ...state.rules.map((r) => {
-      const days = daysOf(r.action),
-        group = r.action.startsWith("group:") && r.action.slice(6),
-        kind = days ? "later" : group ? "group" : r.action;
+      const days = daysOf(r.action);
+      const group = r.action.startsWith("group:") && r.action.slice(6);
+      const kind = days ? "later" : group ? "group" : r.action;
       return {
         kind,
         used: ["keep", "group"].includes(kind) ? null : (state.used["r" + r.id] ?? 0),
@@ -5487,12 +5489,12 @@ function myRules() {
   ].filter((r) => !off(r.id) && (!account || !r.account || r.account === account));
 }
 function rules(arg) {
-  const built = arg === "built",
-    rs = built ? [] : myRules(),
-    n = Object.groupBy(rs, (r) => r.kind);
+  const built = arg === "built";
+  const rs = built ? [] : myRules();
+  const n = Object.groupBy(rs, (r) => r.kind);
   if (!n[ruleKind]) ruleKind = "";
-  const rows = ruleKind ? n[ruleKind] : rs,
-    line = (x) => [x[0], " ", el("span", { class: "dim num" }, num(x[1]))];
+  const rows = ruleKind ? n[ruleKind] : rs;
+  const line = (x) => [x[0], " ", el("span", { class: "dim num" }, num(x[1]))];
   const head = [
     bar(
       tr("rules"),
@@ -5703,10 +5705,10 @@ let countAt = 0;
 // An empty form is not a mistake yet, so it shows no error.
 const filled = (m) => (m.does === "rule" ? m.sender.includes("@") : m.field === "any" || m.value.trim().length > 2);
 async function countRule() {
-  const m = maker,
-    id = ++countAt;
-  let v = null,
-    bad = "";
+  const m = maker;
+  const id = ++countAt;
+  let v = null;
+  let bad = "";
   if (filled(m) && m.does !== "group")
     try {
       v = m.does === "rule" ? await api("rule/edit/preview", changed(m)) : await api("sweep/preview", wiped(m));
@@ -5714,8 +5716,10 @@ async function countRule() {
       bad = srv(e.message);
     }
   if (maker !== m || id !== countAt) return;
-  const seen = v?.pattern ?? v?.words?.join(" "),
-    says = { archive: "rule-now", spam: "rule-to-spam", delete: "rule-now-spam" }[m.does === "rule" ? m.act : m.does];
+  const seen = v?.pattern ?? v?.words?.join(" ");
+  const says = { archive: "rule-now", spam: "rule-to-spam", delete: "rule-now-spam" }[
+    m.does === "rule" ? m.act : m.does
+  ];
   m.bad = !!bad;
   document.querySelector("#read .seen")?.replaceChildren(seen ? pattern(seen) : "");
   document.querySelector("#read .count")?.replaceChildren(bad || (v && says ? tr(says, { n: v.count }) : ""));
@@ -5741,12 +5745,12 @@ const kindOf = (from) =>
     ?.reasons.find((x) => guarded().includes(x));
 // Another action keeps the sender and the subject. The old values come back if the user returns to the first type.
 function become(m, v) {
-  const from = (m.does === "rule" ? m.sender : m.value).trim().replace(/^@/, ""),
-    one = m.does === "rule" || m.field === "sender" ? from.includes("@") : false,
-    site = !one && m.field === "domain";
+  const from = (m.does === "rule" ? m.sender : m.value).trim().replace(/^@/, "");
+  const one = m.does === "rule" || m.field === "sender" ? from.includes("@") : false;
+  const site = !one && m.field === "domain";
   // A group can take a whole domain or a word, but a pattern belongs to one sender.
-  const does = v === "delete" ? v : v === "group" && (!m.edit || !one) ? "group" : "rule",
-    act = does === "rule" ? { act: v } : {};
+  const does = v === "delete" ? v : v === "group" && (!m.edit || !one) ? "group" : "rule";
+  const act = does === "rule" ? { act: v } : {};
   if (does === m.does)
     return {
       ...act,
@@ -5772,19 +5776,19 @@ function become(m, v) {
   };
 }
 function renderRule() {
-  const m = maker,
-    set = (change, focus) => {
-      Object.assign(m, change);
-      renderRule();
-      countRule();
-      if (focus) document.querySelector(`#read [data-value="${focus}"]`)?.focus();
-    };
+  const m = maker;
+  const set = (change, focus) => {
+    Object.assign(m, change);
+    renderRule();
+    countRule();
+    if (focus) document.querySelector(`#read [data-value="${focus}"]`)?.focus();
+  };
   const shut = () => {
-      maker = null;
-      renderRead();
-      renderList();
-    },
-    field = (label, ...kids) => el("div", { class: "lab" }, label, ...kids);
+    maker = null;
+    renderRead();
+    renderList();
+  };
+  const field = (label, ...kids) => el("div", { class: "lab" }, label, ...kids);
   const done = (r) => {
     shut();
     return r.archived ? archived(r) : r.spam ? spammed(r) : r.deleted ? deleted(r) : tr("saved");
@@ -5899,8 +5903,8 @@ function renderRule() {
     const i = text(tr("col-pattern"), "text", {}, drawPats);
     i.classList.add("mono");
     const put = (w) => {
-      const at = i.selectionStart,
-        end = i.selectionEnd;
+      const at = i.selectionStart;
+      const end = i.selectionEnd;
       i.value = (i.value.slice(0, at).trimEnd() + ` ${w} ` + i.value.slice(end).trimStart()).trim();
       m.text = i.value;
       i.focus();
@@ -6033,12 +6037,12 @@ function renderRule() {
 }
 
 async function cleanLog() {
-  let days = 30,
-    turn = 0;
-  const picks = el("div"),
-    about = el("b", { class: "num" }),
-    go = () => document.querySelector("dialog.box .textbtn"),
-    name = account && accName(account);
+  let days = 30;
+  let turn = 0;
+  const picks = el("div");
+  const about = el("b", { class: "num" });
+  const go = () => document.querySelector("dialog.box .textbtn");
+  const name = account && accName(account);
   const show = async () => {
     const mine = ++turn;
     go()?.setAttribute("disabled", "");
@@ -6210,13 +6214,13 @@ const option = (name, control, about) =>
 const section = (title, ...rows) =>
   el("section", { class: "sect" }, el("h3", {}, title), el("div", { class: "set" }, rows));
 function layout() {
-  const now = look(),
-    set = (key) => (v) => {
-      pref("look", JSON.stringify({ ...look(), [key]: v }));
-      applyLook();
-      render();
-      document.querySelector(`#list [data-key="${key}"] [data-value="${v}"]`)?.focus();
-    };
+  const now = look();
+  const set = (key) => (v) => {
+    pref("look", JSON.stringify({ ...look(), [key]: v }));
+    applyLook();
+    render();
+    document.querySelector(`#list [data-key="${key}"] [data-value="${v}"]`)?.focus();
+  };
   const pick = (key, values, about) => {
     const c = choice(
       tr(key),
@@ -6418,22 +6422,22 @@ const listed = (hits) => ({
 });
 // The two switches for stars are in the row of "Starred".
 function stars() {
-  const keep = ruleOf("Starred"),
-    sub = (key, on, change) =>
-      el(
-        "div",
-        { class: "sub" },
-        el("div", {}, el("div", {}, tr(`stars-${key}`)), el("div", { class: "dim" }, tr(`stars-${key}-about`))),
-        toggle(
-          on,
-          tr(`stars-${key}`),
-          async (v) => {
-            await change(v);
-            document.querySelector(`#list [data-word="stars-${key}"]`)?.focus();
-          },
-          { "data-word": `stars-${key}` },
-        ),
-      );
+  const keep = ruleOf("Starred");
+  const sub = (key, on, change) =>
+    el(
+      "div",
+      { class: "sub" },
+      el("div", {}, el("div", {}, tr(`stars-${key}`)), el("div", { class: "dim" }, tr(`stars-${key}-about`))),
+      toggle(
+        on,
+        tr(`stars-${key}`),
+        async (v) => {
+          await change(v);
+          document.querySelector(`#list [data-word="stars-${key}"]`)?.focus();
+        },
+        { "data-word": `stars-${key}` },
+      ),
+    );
   return [
     sub("new", look().stars, (on) => {
       pref("look", JSON.stringify({ ...look(), stars: on }));
@@ -6509,14 +6513,14 @@ function exportFile() {
 }
 // Shows what the file changes, before it changes anything.
 async function importFile(File) {
-  const parts = { Settings: true, Groups: true, Rules: true },
-    found = el("ul", {}),
-    safe = el("div", { class: "alarm", hidden: true });
-  let round = 0,
-    some = false;
+  const parts = { Settings: true, Groups: true, Rules: true };
+  const found = el("ul", {});
+  const safe = el("div", { class: "alarm", hidden: true });
+  let round = 0;
+  let some = false;
   const show = async () => {
-    const mine = ++round,
-      v = await api("import", { File, ...parts });
+    const mine = ++round;
+    const v = await api("import", { File, ...parts });
     if (mine !== round) return;
     some = v.settings + v.groups.length + v.changed + v.rules + v.other > 0;
     found.replaceChildren(
@@ -6702,8 +6706,8 @@ function accountForm() {
       class: "sheet",
       onsubmit: async (e) => {
         e.preventDefault();
-        const d = Object.fromEntries(new FormData(form)),
-          b = form.querySelector(".btn");
+        const d = Object.fromEntries(new FormData(form));
+        const b = form.querySelector(".btn");
         b.disabled = true;
         b.textContent = tr("checking");
         try {
@@ -6823,13 +6827,13 @@ async function openAccount(id, quiet) {
   if (maker === m) renderFolders(m);
 }
 function renderAccount() {
-  const m = maker,
-    a = state.accounts.find((x) => x.id === m.box),
-    shut = () => {
-      maker = null;
-      renderRead();
-      renderList();
-    };
+  const m = maker;
+  const a = state.accounts.find((x) => x.id === m.box);
+  const shut = () => {
+    maker = null;
+    renderRead();
+    renderList();
+  };
   const head = el(
     "div",
     { class: "bar" },
@@ -6862,8 +6866,8 @@ function renderAccount() {
       v && v !== a.name ? save("account/name", { ID: a.id, Name: v }) : (e.target.value = a.name);
     },
   });
-  const fact = (k, v) => [el("dt", {}, tr(k)), el("dd", {}, v)],
-    safe = (x) => ({ tls: "TLS", starttls: "STARTTLS" })[x] ?? x;
+  const fact = (k, v) => [el("dt", {}, tr(k)), el("dd", {}, v)];
+  const safe = (x) => ({ tls: "TLS", starttls: "STARTTLS" })[x] ?? x;
   const remove = async () => {
     const last = state.accounts.length === 1;
     if (
@@ -6941,17 +6945,19 @@ function renderAccount() {
 }
 // What each folder is for. The page asks by task, not by folder.
 function renderFolders(m) {
-  const box = $("#boxes"),
-    f = m.folders;
+  const box = $("#boxes");
+  const f = m.folders;
   if (!box) return;
   if (!f)
     return box.replaceChildren(
       m.bad ? el("div", { class: "line option" }, el("span", { class: "dim" }, m.bad)) : skeleton(2),
     );
-  const a = state.accounts.find((x) => x.id === m.box),
-    mine = f.all.filter((n) => a.folders.find((x) => x.name === n)?.local && !f.spam.includes(n) && n !== f.archive),
-    sets = mine.filter((n) => !stuck(a, n)),
-    on = sets.filter((n) => !f.rulesOff.includes(n));
+  const a = state.accounts.find((x) => x.id === m.box);
+  const mine = f.all.filter(
+    (n) => a.folders.find((x) => x.name === n)?.local && !f.spam.includes(n) && n !== f.archive,
+  );
+  const sets = mine.filter((n) => !stuck(a, n));
+  const on = sets.filter((n) => !f.rulesOff.includes(n));
   // The page shows the change at once, and takes it back if the save fails.
   const save = async (change) => {
     let ok = false;
@@ -6965,11 +6971,11 @@ function renderFolders(m) {
     m.folders = f;
     if (maker === m) renderFolders(m);
   };
-  const role = (n) => a.folders.find((x) => x.name === n)?.role,
-    free = f.all.filter(
-      (n) => n === f.archive || (n.toUpperCase() !== "INBOX" && !["sent", "drafts", "trash"].includes(role(n))),
-    ),
-    was = box.querySelector("details")?.open;
+  const role = (n) => a.folders.find((x) => x.name === n)?.role;
+  const free = f.all.filter(
+    (n) => n === f.archive || (n.toUpperCase() !== "INBOX" && !["sent", "drafts", "trash"].includes(role(n))),
+  );
+  const was = box.querySelector("details")?.open;
   const spam = el(
     "div",
     { class: "tokens" },
@@ -7061,10 +7067,10 @@ function renderFolders(m) {
 function sendForm(a, save) {
   const field = (label, name, value, props = {}) =>
     el("label", {}, label, el("input", { class: "field", name, value, autocomplete: "off", ...props }));
-  const btn = el("button", { class: "btn", disabled: true }, tr("save")),
-    changed = () => {
-      btn.disabled = false;
-    };
+  const btn = el("button", { class: "btn", disabled: true }, tr("save"));
+  const changed = () => {
+    btn.disabled = false;
+  };
   const sec = select({
     label: tr("security"),
     name: "smtpSecurity",
@@ -7121,8 +7127,8 @@ function sendForm(a, save) {
 }
 
 function signForm(a) {
-  const key = "sign:" + a.id,
-    btn = el("button", { class: "btn", disabled: true }, tr("save"));
+  const key = "sign:" + a.id;
+  const btn = el("button", { class: "btn", disabled: true }, tr("save"));
   const text = el("textarea", {
     class: "field",
     rows: 4,
@@ -7161,9 +7167,9 @@ function signForm(a) {
 
 addEventListener("hashchange", (e) => {
   const old = new URL(e.oldURL).hash.slice(1);
-  const from = old || encodeURIComponent(home()),
-    was = decodeURIComponent(old).startsWith("key/"),
-    to = parse();
+  const from = old || encodeURIComponent(home());
+  const was = decodeURIComponent(old).startsWith("key/");
+  const to = parse();
   if (to.kind === "key" && !was) {
     cameFrom = from;
     leftAt = { from, key: to.arg, at: $("#list .table")?.place?.() ?? 0 };
@@ -7172,12 +7178,12 @@ addEventListener("hashchange", (e) => {
   if (state) go();
 }); // the first load shows the right page itself
 // The search box is a combo box. It offers groups and single mails, and Enter shows the full list.
-const q = $("#q"),
-  found = $("#found");
-let typing,
-  asked = 0,
-  picks = [],
-  pick = -1;
+const q = $("#q");
+const found = $("#found");
+let typing;
+let asked = 0;
+let picks = [];
+let pick = -1;
 const hideFound = () => {
   clearTimeout(typing);
   asked++;
@@ -7246,8 +7252,8 @@ const pages = () => [
   ["settings/accounts", "accounts", tr("settings")],
 ];
 async function offer() {
-  const text = q.value.trim(),
-    id = ++asked;
+  const text = q.value.trim();
+  const id = ++asked;
   if (!state?.accounts.length) return hideFound();
   picks = [];
   const opt = (cls, run, ...kids) => {
@@ -7338,9 +7344,9 @@ async function offer() {
   }
   if (id !== asked) return;
   picks = [];
-  const words = [...wordsOf(text), ...(p.lit ?? [])],
-    mark = (x) => lit(x, words),
-    typed = wordsOf(text).join(" ");
+  const words = [...wordsOf(text), ...(p.lit ?? [])];
+  const mark = (x) => lit(x, words);
+  const typed = wordsOf(text).join(" ");
   const rows = state.rows.filter((r) => p.keys?.[r.key] && sum(r.counts)).sort((a, b) => p.keys[a.key] - p.keys[b.key]);
   const all = (mode, text, n) =>
     opt(
@@ -7383,8 +7389,8 @@ async function offer() {
         (typed.length > 2 && wordsOf(name).some((w) => w.startsWith(typed))),
     )
     .slice(0, 3);
-  const some = p.total > 0,
-    similar = p.near ? p.items : (p.similar ?? []);
+  const some = p.total > 0;
+  const similar = p.near ? p.items : (p.similar ?? []);
   show(
     ...[
       to.length && [
@@ -7536,8 +7542,8 @@ addEventListener("keydown", (e) => {
   if ($("#keys")) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input:not(.tick), textarea")) return;
   const groups = seeking() === "groups"; // no mails on the page, so no key acts on one
-  const at = groups && !current ? undefined : mails.items[cursor],
-    ids = selected.size ? [...selected] : at ? [at.id] : [];
+  const at = groups && !current ? undefined : mails.items[cursor];
+  const ids = selected.size ? [...selected] : at ? [at.id] : [];
   const spam = at?.group === 7;
   const move = (d) => {
     const i = Math.max(0, Math.min(mails.items.length - 1, cursor + d));
@@ -7567,8 +7573,8 @@ addEventListener("keydown", (e) => {
     "#": () => ids.length && !spam && at?.group !== 8 && trash(ids),
     "!": () => ids.length && !spam && at?.group !== 8 && toSpam(ids),
     s: () => {
-      const ms = mails.items.filter((m) => ids.includes(m.id)),
-        on = at && !spam && ms.length ? nextStar(ms) : null;
+      const ms = mails.items.filter((m) => ids.includes(m.id));
+      const on = at && !spam && ms.length ? nextStar(ms) : null;
       if (on !== null) flag(ids, false, on);
     },
     u: () => at && !spam && flag(ids, true, !at.seen),

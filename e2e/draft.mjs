@@ -8,10 +8,10 @@ pg.on("dialog", (d) => {
   console.log("asked:", d.message());
   d.accept();
 });
-const t = (s) => pg.locator("#toast", { hasText: s }).waitFor(),
-  btn = (n) => pg.locator("#draft").getByRole("button", { name: n, exact: true }),
-  files = async () =>
-    (await pg.locator(".attached .file").allInnerTexts()).map((x) => x.replace(/\s+/g, " ")).join(" | ");
+const t = (s) => pg.locator("#toast", { hasText: s }).waitFor();
+const btn = (n) => pg.locator("#draft").getByRole("button", { name: n, exact: true });
+const files = async () =>
+  (await pg.locator(".attached .file").allInnerTexts()).map((x) => x.replace(/\s+/g, " ")).join(" | ");
 await pg.goto(url);
 await t("new");
 await pg.locator("#hint button").click();

@@ -1,10 +1,10 @@
 // The page as it runs in the window of the program: links, files and printing go through the program.
 import { chromium } from "playwright";
 import fs from "fs";
-const [S, url] = process.argv.slice(2),
-  own = S + "/window.d",
-  b = await chromium.launch(),
-  p = await b.newPage({ viewport: { width: 1200, height: 800 } });
+const [S, url] = process.argv.slice(2);
+const own = S + "/window.d";
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1200, height: 800 } });
 p.setDefaultTimeout(8000);
 const ok = (n, v, x = "") => {
   console.log(v ? "ok  " : "FAIL", n, v ? "" : x);

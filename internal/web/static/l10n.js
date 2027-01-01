@@ -7,8 +7,8 @@ const DATES = { en: "en-GB", pl: "pl-PL" };
 export const num = (n) => n.toLocaleString("en").replaceAll(",", "\u202f");
 
 async function load(lang) {
-  const text = await (await fetch(`l10n/${lang}.ftl`)).text(),
-    res = new FluentResource(text);
+  const text = await (await fetch(`l10n/${lang}.ftl`)).text();
+  const res = new FluentResource(text);
   const bundle = new FluentBundle(lang, {
     useIsolating: false,
     functions: { NUM: ([n]) => num(Number(n?.value ?? 0)) },
@@ -16,8 +16,8 @@ async function load(lang) {
   bundle.addResource(res);
   return { bundle, res };
 }
-const en = await load("en"),
-  ready = { en };
+const en = await load("en");
+const ready = { en };
 let now = "en";
 export const locale = () => DATES[now];
 export async function setLang(choice) {
@@ -43,8 +43,8 @@ export function tr(id, args) {
 
 // The server speaks English. Each "srv-" and "kind-" text is also a template to find its translation.
 const plain = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const exact = new Map(),
-  templates = [];
+const exact = new Map();
+const templates = [];
 for (const { id, value } of en.res.body) {
   if (!/^(srv|kind)-/.test(id)) continue;
   if (typeof value === "string") exact.set(value, id);

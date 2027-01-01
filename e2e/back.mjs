@@ -21,8 +21,8 @@ await p.evaluate(async () => {
 });
 await p.reload();
 await p.locator("#side .kind").first().waitFor();
-const hash = () => p.evaluate(() => decodeURIComponent(location.hash.slice(1))),
-  back = p.locator("#list").getByRole("button", { name: "Back", exact: true });
+const hash = () => p.evaluate(() => decodeURIComponent(location.hash.slice(1)));
+const back = p.locator("#list").getByRole("button", { name: "Back", exact: true });
 for (const from of ["g/2/Bank", "g/2/HR", "g/2", "g/3", "g/6"]) {
   await p.evaluate((h) => {
     location.hash = encodeURIComponent(h);

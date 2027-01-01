@@ -6,13 +6,13 @@ const pg = await ctx.newPage();
 pg.setDefaultTimeout(20000);
 pg.on("pageerror", (e) => console.log("PAGEERROR", e.message));
 pg.on("console", (m) => m.type() === "error" && console.log("CONSOLE", m.text()));
-const shot = (n) => pg.screenshot({ path: `${out}/lang-${n}.png` }),
-  go = async (h) => {
-    await pg.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await pg.waitForTimeout(250);
-  };
+const shot = (n) => pg.screenshot({ path: `${out}/lang-${n}.png` });
+const go = async (h) => {
+  await pg.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await pg.waitForTimeout(250);
+};
 await pg.goto(url);
 await pg.locator("#toast", { hasText: /now(e|ych|a)\b/ }).waitFor();
 console.log(
@@ -25,27 +25,27 @@ console.log(
 );
 await pg.locator("#hint button").click();
 await shot("pl");
-const seen = new Set(),
-  eng = async () => {
-    for (const s of await pg.evaluate(() =>
-      [...document.querySelectorAll("#rail,#top,#list,#read")]
-        .flatMap((e) => [...e.querySelectorAll("*")])
-        .flatMap((e) => [
-          e.ariaLabel,
-          e.title,
-          e.placeholder,
-          e.dataset?.tip,
-          ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data),
-        ])
-        .filter(Boolean),
-    ))
-      if (
-        /\b(the|this|your|always|remove|mail|mails|from|sender|make|with|no|not|and|of|to|server|address|folder|search|save|name|type|security|user|undo|rule|open|read|sort|mark)\b/i.test(
-          s,
-        )
+const seen = new Set();
+const eng = async () => {
+  for (const s of await pg.evaluate(() =>
+    [...document.querySelectorAll("#rail,#top,#list,#read")]
+      .flatMap((e) => [...e.querySelectorAll("*")])
+      .flatMap((e) => [
+        e.ariaLabel,
+        e.title,
+        e.placeholder,
+        e.dataset?.tip,
+        ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data),
+      ])
+      .filter(Boolean),
+  ))
+    if (
+      /\b(the|this|your|always|remove|mail|mails|from|sender|make|with|no|not|and|of|to|server|address|folder|search|save|name|type|security|user|undo|rule|open|read|sort|mark)\b/i.test(
+        s,
       )
-        seen.add(s);
-  };
+    )
+      seen.add(s);
+};
 for (const h of [
   "g/3",
   "g/1",

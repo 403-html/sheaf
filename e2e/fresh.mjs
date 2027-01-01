@@ -10,12 +10,12 @@ const ok = (n, v, x = "") => {
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  nav = (h) => p.locator(`#side a.nav[href="#${encodeURIComponent(h)}"] .arrived`);
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const nav = (h) => p.locator(`#side a.nav[href="#${encodeURIComponent(h)}"] .arrived`);
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.locator("#hint button").click();
@@ -28,8 +28,8 @@ await p.evaluate(async () => {
     });
 });
 // New mail, as the server would tell it, until the page tells about the visit.
-const seen = new Set(),
-  posts = [];
+const seen = new Set();
+const posts = [];
 await p.route("**/api/visit", async (r) => {
   const q = r.request().postDataJSON();
   posts.push(q);
@@ -43,8 +43,8 @@ await p.route("**/api/state", async (r) => {
   s.since = {};
   const put = (row, n) => {
     if (!row) return;
-    const id = Object.keys(row.counts)[0],
-      pl = (row.group === 2 ? "2/" + row.reasons[0] : row.group) + "@" + id;
+    const id = Object.keys(row.counts)[0];
+    const pl = (row.group === 2 ? "2/" + row.reasons[0] : row.group) + "@" + id;
     if (n && !seen.has(pl)) {
       s.fresh[row.key] = { [id]: n };
       s.since[row.key] = { [id]: cut };
@@ -61,13 +61,13 @@ await p.route("**/api/state", async (r) => {
   await r.fulfill({ json: s });
 });
 const key = await p.evaluate(
-    async () => (await (await fetch("api/state")).json()).rows.filter((x) => x.group === 6)[0].key,
-  ),
-  two = await p.evaluate(
-    async (k) =>
-      (await (await fetch("api/mails?" + new URLSearchParams({ key: k, limit: 50 }))).json()).items.map((x) => x.id),
-    key,
-  );
+  async () => (await (await fetch("api/state")).json()).rows.filter((x) => x.group === 6)[0].key,
+);
+const two = await p.evaluate(
+  async (k) =>
+    (await (await fetch("api/mails?" + new URLSearchParams({ key: k, limit: 50 }))).json()).items.map((x) => x.id),
+  key,
+);
 console.log("ids", two.slice(0, 5));
 cut = two[0] - 1;
 let run = 0;
@@ -78,8 +78,8 @@ await p.evaluate(
       fetch("/api/" + u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
     await post("read/all", { Account: 0, Key: k });
     await post("flag", { IDs: ids, Seen: true, On: false });
-    const last = (await (await fetch("api/state")).json()).rows.filter((x) => x.group === 6).at(-1).key,
-      l = (await (await fetch("api/mails?" + new URLSearchParams({ key: last, limit: 5 }))).json()).items[0].id;
+    const last = (await (await fetch("api/state")).json()).rows.filter((x) => x.group === 6).at(-1).key;
+    const l = (await (await fetch("api/mails?" + new URLSearchParams({ key: last, limit: 5 }))).json()).items[0].id;
     await post("flag", { IDs: [l], Seen: true, On: false });
   },
   [key, two.slice(0, run)],
@@ -128,9 +128,9 @@ await p.waitForTimeout(400);
   ok("line in the mails", at === run - 1, `${at} ${run}`);
   await p.screenshot({ path: S + "/fr4.png" });
 }
-const read = (i) => p.locator(".row.mail").nth(i).click(),
-  line = () => p.locator(".row.mail").evaluateAll((x) => x.findIndex((e) => e.querySelector(".recent"))),
-  un = () => p.locator(".row.mail").evaluateAll((x) => x.map((e) => e.className));
+const read = (i) => p.locator(".row.mail").nth(i).click();
+const line = () => p.locator(".row.mail").evaluateAll((x) => x.findIndex((e) => e.querySelector(".recent")));
+const un = () => p.locator(".row.mail").evaluateAll((x) => x.map((e) => e.className));
 console.log("unread", (await un()).slice(0, 3));
 for (let i = 0; i < run; i++) {
   await read(i);

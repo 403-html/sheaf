@@ -8,10 +8,10 @@ const ok = (n, v) => {
   if (!v) process.exitCode = 1;
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
-let scans = 0,
-  asks = 0,
-  n = 4,
-  hold = null;
+let scans = 0;
+let asks = 0;
+let n = 4;
+let hold = null;
 p.on("request", (r) => {
   if (r.url().endsWith("/api/scan")) scans++;
 });

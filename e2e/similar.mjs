@@ -17,10 +17,10 @@ p.on("dialog", (d) => {
   console.log("asked", d.message());
   d.accept();
 });
-const toast = (s) => p.locator("#toast", { hasText: s }).waitFor(),
-  btn = (n) => p.locator("#desk").getByRole("button", { name: n, exact: true }),
-  val = (n) => p.locator(`#draft [name=${n}]`).inputValue(),
-  item = (n) => p.getByRole("menuitem", { name: n });
+const toast = (s) => p.locator("#toast", { hasText: s }).waitFor();
+const btn = (n) => p.locator("#desk").getByRole("button", { name: n, exact: true });
+const val = (n) => p.locator(`#draft [name=${n}]`).inputValue();
+const item = (n) => p.getByRole("menuitem", { name: n });
 const go = async (h) => {
   await p.evaluate((h) => {
     location.hash = h;
@@ -125,8 +125,8 @@ await btn("Send similar").click();
 await p.locator(".state .copied").waitFor();
 console.log(
   await p.evaluate(() => {
-    const r = document.querySelector("#draft"),
-      w = r.getBoundingClientRect().right;
+    const r = document.querySelector("#draft");
+    const w = r.getBoundingClientRect().right;
     return (
       r.scrollWidth +
       "/" +

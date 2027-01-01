@@ -5,15 +5,15 @@ const pg = await b.newPage({ viewport: { width: 1300, height: 800 } });
 pg.setDefaultTimeout(20000);
 pg.on("pageerror", (e) => console.log("PAGEERROR", e.message));
 pg.on("dialog", (d) => d.accept());
-const t = (s) => pg.locator("#toast", { hasText: s }).waitFor(),
-  sh = (n) => pg.screenshot({ path: `${out}/rules${n}.png` }),
-  go = async (h) => {
-    await pg.evaluate((h) => {
-      location.hash = h;
-    }, encodeURIComponent(h));
-    await pg.waitForTimeout(200);
-  },
-  tx = async (l) => (await pg.locator(l).allInnerTexts()).map((x) => x.replace(/\s+/g, " ")).join(" | ");
+const t = (s) => pg.locator("#toast", { hasText: s }).waitFor();
+const sh = (n) => pg.screenshot({ path: `${out}/rules${n}.png` });
+const go = async (h) => {
+  await pg.evaluate((h) => {
+    location.hash = h;
+  }, encodeURIComponent(h));
+  await pg.waitForTimeout(200);
+};
+const tx = async (l) => (await pg.locator(l).allInnerTexts()).map((x) => x.replace(/\s+/g, " ")).join(" | ");
 await pg.goto(url);
 await t("new");
 await pg.locator("#hint button").click();

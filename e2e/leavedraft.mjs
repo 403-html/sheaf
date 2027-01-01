@@ -12,10 +12,10 @@ p.on("dialog", (d) => {
   ok("no browser box: " + d.message(), false);
   d.accept();
 });
-const box = p.locator("dialog.box"),
-  btn = (n) => p.locator("#draft").getByRole("button", { name: n, exact: true }),
-  pick = (n) => box.locator(".opt").getByRole("button", { name: n, exact: true }).click(),
-  form = p.locator("form.compose");
+const box = p.locator("dialog.box");
+const btn = (n) => p.locator("#draft").getByRole("button", { name: n, exact: true });
+const pick = (n) => box.locator(".opt").getByRole("button", { name: n, exact: true }).click();
+const form = p.locator("form.compose");
 let saves = 0;
 p.on("request", (r) => {
   if (r.url().endsWith("draft/save")) saves++;

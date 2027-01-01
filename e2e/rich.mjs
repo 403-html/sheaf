@@ -10,14 +10,14 @@ const ok = (n, v, x = "") => {
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 p.on("console", (m) => m.type() === "error" && ok("console " + m.text(), false));
 p.on("dialog", (d) => d.accept());
-const toast = (s) => p.locator("#toast", { hasText: s }).waitFor(),
-  btn = (n) => p.locator("#desk").getByRole("button", { name: n, exact: true }),
-  t = p.locator("[name=text]"),
-  val = () => t.inputValue(),
-  is = async (n, w) => {
-    const v = await val();
-    ok(n, v === w, JSON.stringify(v));
-  };
+const toast = (s) => p.locator("#toast", { hasText: s }).waitFor();
+const btn = (n) => p.locator("#desk").getByRole("button", { name: n, exact: true });
+const t = p.locator("[name=text]");
+const val = () => t.inputValue();
+const is = async (n, w) => {
+  const v = await val();
+  ok(n, v === w, JSON.stringify(v));
+};
 const sel = (a, z) =>
   t.evaluate(
     (e, [a, z]) => {

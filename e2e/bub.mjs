@@ -5,12 +5,12 @@ const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
 p.setDefaultTimeout(8000);
 const m = async (n) => {
   const r = await p.evaluate(() => {
-    const h = document.querySelector("#hint"),
-      a = document.querySelector('#side a[href="#starred"]'),
-      s = document.querySelector("#side").getBoundingClientRect();
+    const h = document.querySelector("#hint");
+    const a = document.querySelector('#side a[href="#starred"]');
+    const s = document.querySelector("#side").getBoundingClientRect();
     if (h.hidden || !a) return { hidden: h.hidden };
-    const x = h.getBoundingClientRect(),
-      y = a.getBoundingClientRect();
+    const x = h.getBoundingClientRect();
+    const y = a.getBoundingClientRect();
     return {
       tip: Math.round(x.top + parseFloat(h.style.getPropertyValue("--tip")) + 6),
       row: Math.round(y.top + y.height / 2),

@@ -9,20 +9,20 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(400);
-  },
-  tt = () => p.locator("#toast").innerText(),
-  t = (s) => p.locator("#toast", { hasText: s }).waitFor({ timeout: 15000 }),
-  st = () => p.evaluate(async () => (await fetch("api/state")).json());
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(400);
+};
+const tt = () => p.locator("#toast").innerText();
+const t = (s) => p.locator("#toast", { hasText: s }).waitFor({ timeout: 15000 });
+const st = () => p.evaluate(async () => (await fetch("api/state")).json());
 const num = async (h) =>
   Number(
     ((await p.locator(`#side a[href="#${encodeURIComponent(h)}"] .num`).allInnerTexts())[0] ?? "0").replace(/\D/g, ""),
   );
-let calls = [],
-  flags = [];
+let calls = [];
+let flags = [];
 await p.route("**/api/batch", async (r) => {
   calls.push(r.request().postDataJSON().steps);
   await r.continue();
@@ -59,10 +59,10 @@ const pick = async (r, name) => {
   await p.locator("#menu").getByText(name, { exact: true }).click();
 };
 await go("g/3");
-const rows = p.locator("#list .row.group"),
-  n0 = await rows.count(),
-  whole = await num("inbox"),
-  pat = await num("g/3");
+const rows = p.locator("#list .row.group");
+const n0 = await rows.count();
+const whole = await num("inbox");
+const pat = await num("g/3");
 for (const g of ["Bank", "Work", "Health"]) await pick(rows.first(), g);
 ok("three rows left at once, nothing sent", (await rows.count()) === n0 - 3 && calls.length === 0, await rows.count());
 ok(
@@ -121,8 +121,8 @@ ok("and stays away", (await rows.count()) === pn - 1);
 // rules
 await go("rules");
 calls = [];
-const rr = p.locator("#list .row"),
-  rn = await rr.count();
+const rr = p.locator("#list .row");
+const rn = await rr.count();
 console.log("rules", rn);
 for (let i = 0; i < 3; i++) {
   await rr.first().hover();

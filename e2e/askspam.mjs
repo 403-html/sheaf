@@ -9,13 +9,13 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  rows = p.locator("#list .row"),
-  spam = (r) => r.locator('.acts [aria-label^="Spam always"]').click();
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const rows = p.locator("#list .row");
+const spam = (r) => r.locator('.acts [aria-label^="Spam always"]').click();
 await p.goto(url);
 await p.locator("#toast", { hasText: "new" }).waitFor();
 await p.evaluate(() =>

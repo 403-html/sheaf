@@ -9,17 +9,17 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  top = () => p.locator("#list .scroll").evaluate((e) => e.scrollTop),
-  rows = p.locator("#list .row.group");
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const top = () => p.locator("#list .scroll").evaluate((e) => e.scrollTop);
+const rows = p.locator("#list .row.group");
 const inView = async (name) =>
   p.locator("#list .row.was-open").evaluateAll((x, name) => {
-    const v = document.querySelector("#list .scroll").getBoundingClientRect(),
-      r = x[0]?.getBoundingClientRect();
+    const v = document.querySelector("#list .scroll").getBoundingClientRect();
+    const r = x[0]?.getBoundingClientRect();
     return x.length === 1 && x[0].innerText.includes(name) && r.top >= v.top - 1 && r.bottom <= v.bottom + 1;
   }, name);
 await p.goto(url);
@@ -40,8 +40,8 @@ await p.locator("#list .scroll").evaluate((e) => {
   e.scrollTop = 260;
 });
 await p.waitForTimeout(200);
-const t0 = await top(),
-  v = await p.locator("#list .scroll").boundingBox();
+const t0 = await top();
+const v = await p.locator("#list .scroll").boundingBox();
 await p.mouse.click(v.x + 400, v.y + 150);
 await p.locator(".row.mail").first().waitFor();
 ok("the group starts at the top", (await top()) === 0);

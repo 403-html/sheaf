@@ -9,19 +9,19 @@ const ok = (n, v, x = "") => {
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
 const go = async (h) => {
-    await p.mouse.move(5, 5);
-    await p.evaluate((h) => {
-      location.hash = encodeURIComponent(h);
-    }, h);
-    await p.waitForTimeout(500);
-  },
-  rows = p.locator("#list .row"),
-  tick = (i) => rows.nth(i).locator(".tick"),
-  all = p.locator("#list .th .tick"),
-  title = () => p.locator("#list .bar h1").innerText(),
-  bar = () => p.locator("#list .bar button").evaluateAll((x) => x.map((e) => e.getAttribute("aria-label")).join());
-let calls = [],
-  hold = 0;
+  await p.mouse.move(5, 5);
+  await p.evaluate((h) => {
+    location.hash = encodeURIComponent(h);
+  }, h);
+  await p.waitForTimeout(500);
+};
+const rows = p.locator("#list .row");
+const tick = (i) => rows.nth(i).locator(".tick");
+const all = p.locator("#list .th .tick");
+const title = () => p.locator("#list .bar h1").innerText();
+const bar = () => p.locator("#list .bar button").evaluateAll((x) => x.map((e) => e.getAttribute("aria-label")).join());
+let calls = [];
+let hold = 0;
 await p.route("**/api/batch", async (r) => {
   calls.push(r.request().postDataJSON().steps);
   await r.continue();

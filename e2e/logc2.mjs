@@ -45,8 +45,8 @@ await bin.waitFor();
   const t = await p.locator("#list > .bar").innerText();
   ok("shows the size", /[1-9]\d* KB/.test(t), t);
 }
-const box = p.locator("dialog.box"),
-  act = box.getByRole("button", { name: "Clean", exact: true });
+const box = p.locator("dialog.box");
+const act = box.getByRole("button", { name: "Clean", exact: true });
 await bin.click();
 await p.waitForTimeout(400);
 ok("nothing is old", await act.isDisabled());

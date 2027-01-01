@@ -11,30 +11,30 @@ p.on("pageerror", (e) => ok("page error " + e.message, false));
 p.on("dialog", (d) => d.accept());
 const corner = async (n, name, pane = "#read") => {
   const x = p
-      .locator(pane + " .bar")
-      .first()
-      .getByRole("button", { name, exact: true }),
-    v = await x.evaluate((e, pane) => {
-      const a = e.getBoundingClientRect(),
-        r = document.querySelector(pane).getBoundingClientRect(),
-        all = [...e.closest(".bar").querySelectorAll("button")];
-      window.why = [
-        all.at(-1) === e,
-        r.right - a.right,
-        a.top - r.top,
-        all
-          .filter((q) => q.getBoundingClientRect().right > r.right)
-          .map((q) => q.ariaLabel + q.getBoundingClientRect().right),
-        r.right,
-        document.querySelector(pane).scrollWidth,
-      ];
-      return (
-        all.at(-1) === e &&
-        r.right - a.right < 24 &&
-        a.top - r.top < 24 &&
-        all.every((q) => q.getBoundingClientRect().right <= r.right)
-      );
-    }, pane);
+    .locator(pane + " .bar")
+    .first()
+    .getByRole("button", { name, exact: true });
+  const v = await x.evaluate((e, pane) => {
+    const a = e.getBoundingClientRect();
+    const r = document.querySelector(pane).getBoundingClientRect();
+    const all = [...e.closest(".bar").querySelectorAll("button")];
+    window.why = [
+      all.at(-1) === e,
+      r.right - a.right,
+      a.top - r.top,
+      all
+        .filter((q) => q.getBoundingClientRect().right > r.right)
+        .map((q) => q.ariaLabel + q.getBoundingClientRect().right),
+      r.right,
+      document.querySelector(pane).scrollWidth,
+    ];
+    return (
+      all.at(-1) === e &&
+      r.right - a.right < 24 &&
+      a.top - r.top < 24 &&
+      all.every((q) => q.getBoundingClientRect().right <= r.right)
+    );
+  }, pane);
   ok(n, v);
   if (!v) console.log(JSON.stringify(await p.evaluate(() => window.why)));
   await p.screenshot({ path: `${S}/cl-${n}.png` });

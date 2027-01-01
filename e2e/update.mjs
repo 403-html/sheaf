@@ -1,16 +1,16 @@
 // The button for a new version, and the switch. The answers are made up, because a demo has no updates.
 import { chromium } from "playwright";
-const [S, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const [S, url] = process.argv.slice(2);
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 p.setDefaultTimeout(8000);
 const ok = (n, v, x = "") => {
   console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
   if (!v) process.exitCode = 1;
 };
 p.on("pageerror", (e) => ok("page error " + e.message, false));
-let u = { now: "0.1.0", version: "", step: "", byHand: false },
-  bad = false;
+let u = { now: "0.1.0", version: "", step: "", byHand: false };
+let bad = false;
 const asked = [];
 await p.route("**/api/state", async (r) => {
   const s = await (await r.fetch()).json();
@@ -25,12 +25,12 @@ await p.route("**/api/window/update", async (r) => {
   if (Do === "get" && !u.byHand) u = { ...u, step: "ready" };
   await r.fulfill({ json: u });
 });
-const btn = p.locator("#renewal"),
-  said = p.locator("#toast"),
-  again = async () => {
-    await p.reload();
-    await p.locator("#status:not(.on)").waitFor({ timeout: 25000 });
-  };
+const btn = p.locator("#renewal");
+const said = p.locator("#toast");
+const again = async () => {
+  await p.reload();
+  await p.locator("#status:not(.on)").waitFor({ timeout: 25000 });
+};
 await p.goto(url + "&window");
 await said.filter({ hasText: "new" }).waitFor({ timeout: 25000 });
 await p.evaluate(() =>

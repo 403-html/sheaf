@@ -1,8 +1,8 @@
 // A mail opens next to the draft, and the draft stays.
 import { chromium } from "playwright";
-const [out, url] = process.argv.slice(2),
-  b = await chromium.launch(),
-  p = await b.newPage({ viewport: { width: 1400, height: 860 } });
+const [out, url] = process.argv.slice(2);
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
 p.setDefaultTimeout(8000);
 const ok = (n, v, x = "") => {
   console.log(v ? "ok  " : "FAIL", n, v ? "" : x);
@@ -10,15 +10,15 @@ const ok = (n, v, x = "") => {
 };
 p.on("dialog", (d) => d.accept());
 p.on("pageerror", (e) => ok("page error " + e.message, false));
-const form = p.locator("form.compose"),
-  read = p.locator("#read"),
-  box = (s) => p.locator(s).boundingBox(),
-  row = (i) => p.locator(".row.mail").nth(i),
-  text = () => p.inputValue("[name=text]"),
-  to = (h) =>
-    p.evaluate((h) => {
-      location.hash = h;
-    }, h);
+const form = p.locator("form.compose");
+const read = p.locator("#read");
+const box = (s) => p.locator(s).boundingBox();
+const row = (i) => p.locator(".row.mail").nth(i);
+const text = () => p.inputValue("[name=text]");
+const to = (h) =>
+  p.evaluate((h) => {
+    location.hash = h;
+  }, h);
 const size = async (w, h) => {
   await p.setViewportSize({ width: w, height: h });
   await p.waitForTimeout(200);
@@ -35,8 +35,8 @@ await row(0).click();
 await read.locator("h2").waitFor();
 ok("no question", !(await p.locator("dialog.box").count()));
 ok("the draft stays", (await text()) === "My plan");
-let m = await box("#read"),
-  d = await box("#draft");
+let m = await box("#read");
+let d = await box("#draft");
 ok("normal window: the mail is above", m.y + m.height <= d.y && Math.abs(m.x - d.x) < 2);
 await p.screenshot({ path: out + "/beside-normal.png" });
 await size(1920, 1000);
@@ -47,10 +47,10 @@ await p.screenshot({ path: out + "/beside-wide.png" });
 ok(
   "the address stays in its place",
   await p.locator("#draft .writer").evaluate((e) => {
-    const a = e.getBoundingClientRect(),
-      t = e.querySelector(".turn").getBoundingClientRect(),
-      n = e.querySelector(".name").getBoundingClientRect(),
-      next = e.parentElement.querySelector(".ib").getBoundingClientRect();
+    const a = e.getBoundingClientRect();
+    const t = e.querySelector(".turn").getBoundingClientRect();
+    const n = e.querySelector(".name").getBoundingClientRect();
+    const next = e.parentElement.querySelector(".ib").getBoundingClientRect();
     return a.right <= next.left && n.right <= t.left + 1 && Math.abs(t.top + t.height / 2 - a.top - a.height / 2) < 4;
   }),
 );
@@ -69,12 +69,12 @@ await p.locator("#cut").dblclick();
 ok("double click resets", Math.abs((await box("#read")).width - m.width) < 4);
 // The handles move the two. The other one takes the space that is left.
 const place = async () => {
-    const m = await box("#read"),
-      d = await box("#draft");
-    return Math.abs(m.y - d.y) < 2 ? (m.x < d.x ? "left" : "right") : m.y < d.y ? "above" : "below";
-  },
-  desk = await box("#desk"),
-  hold = (s) => p.locator(s + " .mover");
+  const m = await box("#read");
+  const d = await box("#draft");
+  return Math.abs(m.y - d.y) < 2 ? (m.x < d.x ? "left" : "right") : m.y < d.y ? "above" : "below";
+};
+const desk = await box("#desk");
+const hold = (s) => p.locator(s + " .mover");
 const drag = async (s, x, y, drop = true) => {
   const g = await hold(s).boundingBox();
   await p.mouse.move(g.x + 8, g.y + 12);
