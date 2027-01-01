@@ -298,11 +298,10 @@ var (
 )
 
 func (r *reader) read(node *xhtml.Node, state mood) string {
-	switch node.Type {
-	case xhtml.TextNode:
+	if node.Type == xhtml.TextNode {
 		return readText(node.Data, state.pre)
-	case xhtml.ElementNode, xhtml.DocumentNode:
-	default:
+	}
+	if node.Type != xhtml.ElementNode && node.Type != xhtml.DocumentNode {
 		return ""
 	}
 	style := strings.ToLower(attrOf(node.Attr, "style"))
@@ -321,19 +320,25 @@ func (r *reader) read(node *xhtml.Node, state mood) string {
 		r.lost = true
 	}
 	inside := state.in(node.Data, style)
-	mark := ""
-	if inside.bold && !state.bold && headSize(node.Data) == 0 {
-		mark = bold
-	}
-	if inside.italic && !state.italic {
-		mark += "*"
-	}
-	inside.bold = inside.bold || headSize(node.Data) > 0 // a heading is bold already
+	isHead := headSize(node.Data) > 0
+	mark := state.markTo(inside, isHead)
+	inside.bold = inside.bold || isHead // a heading is bold already
 	content := r.children(node, inside)
 	if mark != "" {
 		content = around(content, mark)
 	}
 	return block(node, content)
+}
+
+// markTo is what stands around a text that changes the mood.
+func (m mood) markTo(next mood, isHead bool) (mark string) {
+	if next.bold && !m.bold && !isHead {
+		mark = bold
+	}
+	if next.italic && !m.italic {
+		mark += "*"
+	}
+	return mark
 }
 
 func readText(text string, pre bool) string {

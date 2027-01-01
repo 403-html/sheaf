@@ -1,7 +1,6 @@
 import { PORT } from "../base/values.js";
 import { srv, tr } from "../base/l10n.js";
 import { el, icon, menu, select, skeleton, toast, toggle } from "../base/ui.js";
-import { api } from "../core/api.js";
 import { stuck } from "../core/groups.js";
 import { savePref } from "../core/look.js";
 import { run } from "../core/run.js";
